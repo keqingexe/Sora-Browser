@@ -4,7 +4,9 @@ import {
   Check,
   ChevronDown,
   Cpu,
+  ExternalLink,
   FolderOpen,
+  Github,
   Globe,
   Lock,
   Palette,
@@ -35,6 +37,7 @@ interface SettingsViewProps {
   onClearBrowsingData: () => void;
   onOpenUserDataFolder: () => void;
   onOpenAbout: () => void;
+  onOpenDeveloperGithub: () => void;
 }
 
 const THEMES: {
@@ -224,10 +227,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onClearBrowsingData,
   onOpenUserDataFolder,
   onOpenAbout,
+  onOpenDeveloperGithub,
 }) => {
   const { preference, setLanguage, t } = useTranslation();
   const [certModalOpen, setCertModalOpen] = useState(false);
   const [certSearch, setCertSearch] = useState('');
+  const [avatarFailed, setAvatarFailed] = useState(false);
 
   const filteredCerts = useMemo(() => {
     const list = certificates?.rootCertificates ?? [];
@@ -656,6 +661,61 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               className="rounded-xl border border-white/10 bg-white/[0.05] px-4 py-2 text-xs text-[var(--v-muted)] transition-all hover:border-[var(--v-accent-solid)] hover:bg-white/[0.09] hover:text-[var(--v-text)]"
             >
               {t('aboutLicenses')}
+            </button>
+          </div>
+        </section>
+
+        {/* 5. Geliştirici / Developer Card */}
+        <section className="space-y-3">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--v-muted)]">
+            <Github className="h-4 w-4 text-[var(--v-accent-to)]" />
+            <span>{t('developerSection')}</span>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, var(--v-accent-from), var(--v-accent-to))',
+                }}
+                className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full p-[2px] shadow-lg"
+              >
+                {avatarFailed ? (
+                  <div className="flex h-full w-full items-center justify-center rounded-full bg-[var(--v-surface)] font-serif text-base font-semibold text-[var(--v-text)]">
+                    YK
+                  </div>
+                ) : (
+                  <img
+                    src="https://github.com/keqingexe.png?size=160"
+                    alt="Yuheng Keqing"
+                    onError={() => setAvatarFailed(true)}
+                    className="h-full w-full rounded-full object-cover bg-[var(--v-surface)]"
+                  />
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="truncate text-sm font-semibold text-[var(--v-text)]">
+                    Yuheng Keqing
+                  </span>
+                  <span className="shrink-0 rounded-md border border-white/10 bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--v-accent-to)]">
+                    @keqingexe
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-[var(--v-muted)]">
+                  {t('developerBio')}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenDeveloperGithub}
+              className="vellum-accent-gradient inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-lg transition-opacity hover:opacity-90"
+            >
+              <Github className="h-4 w-4" />
+              <span>{t('visitGithubProfile')}</span>
+              <ExternalLink className="h-3.5 w-3.5 opacity-85" />
             </button>
           </div>
         </section>

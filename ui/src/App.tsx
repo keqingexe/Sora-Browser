@@ -1245,6 +1245,7 @@ export const App: React.FC = () => {
             onOpenUserDataFolder={() => {
               vesperIpc.send({ domain: 'settings', payload: { action: 'openUserDataFolder' } });
             }}
+            onOpenDeveloperGithub={() => handleNewTab('https://github.com/keqingexe')}
             onRemoveHistoryEntry={removeHistoryEntry}
             onClearHistory={clearHistory}
             onLoadUnpackedExtension={() => {

@@ -51,6 +51,7 @@ interface WebViewportProps {
   onRequestCertificates: () => void;
   onClearBrowsingData: () => void;
   onOpenUserDataFolder: () => void;
+  onOpenDeveloperGithub: () => void;
   onTogglePinSite: (id: string) => void;
   onRemoveSite: (id: string) => void;
   onRemoveHistoryEntry: (id: string) => void;
@@ -93,6 +94,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
   onRequestCertificates,
   onClearBrowsingData,
   onOpenUserDataFolder,
+  onOpenDeveloperGithub,
   onTogglePinSite,
   onRemoveSite,
   onRemoveHistoryEntry,
@@ -494,6 +496,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
         onClearBrowsingData={onClearBrowsingData}
         onOpenUserDataFolder={onOpenUserDataFolder}
         onOpenAbout={() => onNavigate('vesper://about')}
+        onOpenDeveloperGithub={onOpenDeveloperGithub}
       />
     );
   }
