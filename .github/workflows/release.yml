@@ -32,7 +32,7 @@ jobs:
           if [ ! -f electron/assets/icons/icon.png ]; then
             convert -background none electron/assets/icons/icon.svg -resize 512x512 electron/assets/icons/icon.png
           fi
-          cp -f electron/assets/icons/icon.png ui/src/assets/logo.png
+          mkdir -p ui/src/assets && cp -f electron/assets/icons/icon.png ui/src/assets/logo.png
 
       - name: Build React UI (Zero Sourcemaps)
         working-directory: ui
