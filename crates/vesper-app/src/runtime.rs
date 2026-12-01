@@ -1,0 +1,477 @@
+//! VesperBrowser Core Runtime Orchestrator
+//!
+//! Connects CEF Chrome Runtime, SQLite persistence (`rusqlite`),
+//! Rust ad-blocking (`adblock-rust`), and Tab Hibernation into one IPC dispatcher.
+
+use crate::media::MediaSessionState;
+use serde_json::{json, Value};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+use vesper_cef::{CefEngineHost, CefRuntimeConfig};
+use vesper_ipc::{
+    BookmarkCommand, DownloadCommand, ExtensionCommand, HistoryCommand, IpcCommand, MediaCommand,
+    PermissionCommand, ShieldCommand, TabCommand, WindowCommand,
+};
+use vesper_storage::{SessionTabRecord, SqliteStorage};
+use vesper_tabs::{TabLifecycle, TabManager};
+
+pub struct RuntimeBootInfo {
+    pub chrome_enabled: bool,
+    pub cache_dir: String,
+    pub db_path: String,
+    pub tab_count: usize,
+    pub gpu_flags: Vec<String>,
+    pub ffmpeg_path: Option<String>,
+    pub widevine_path: Option<String>,
+}
+
+enum RuntimeMessage {
+    Dispatch {
+        command: IpcCommand,
+        reply: mpsc::Sender<Result<Value, String>>,
+    },
+    DispatchAsync {
+        command: IpcCommand,
+    },
+    PersistSession,
+}
+
+/// Thread-safe, cloneable handle to the single-threaded VesperRuntime actor.
+/// Keeps CEF, `adblock-rust`, and `rusqlite` safely pinned to one dedicated thread.
+#[derive(Clone)]
+pub struct RuntimeHandle {
+    tx: mpsc::Sender<RuntimeMessage>,
+}
+
+impl RuntimeHandle {
+    pub fn spawn(in_memory: bool) -> Result<(Self, RuntimeBootInfo), String> {
+        let (boot_tx, boot_rx) = mpsc::channel::<Result<RuntimeBootInfo, String>>();
+        let (tx, rx) = mpsc::channel::<RuntimeMessage>();
+
+        thread::spawn(move || {
+            let mut runtime = match VesperRuntime::boot(in_memory) {
+                Ok(rt) => {
+                    let info = RuntimeBootInfo {
+                        chrome_enabled: rt.engine.is_chrome_runtime_enabled(),
+                        cache_dir: rt
+                            .engine
+                            .config()
+                            .map(|c| c.cache_path.display().to_string())
+                            .unwrap_or_default(),
+                        db_path: rt
+                            .storage
+                            .db_path()
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_else(|| ":memory:".to_string()),
+                        tab_count: rt.tabs.tab_count(),
+                        gpu_flags: rt
+                            .engine
+                            .config()
+                            .map(|c| c.media.chromium_switches())
+                            .unwrap_or_default(),
+                        ffmpeg_path: rt
+                            .engine
+                            .config()
+                            .and_then(|c| c.media.ffmpeg_lib_path.as_ref())
+                            .map(|p| p.display().to_string()),
+                        widevine_path: rt
+                            .engine
+                            .config()
+                            .and_then(|c| c.media.widevine_cdm_path.as_ref())
+                            .map(|p| p.display().to_string()),
+                    };
+                    let _ = boot_tx.send(Ok(info));
+                    rt
+                }
+                Err(err) => {
+                    let _ = boot_tx.send(Err(err));
+                    return;
+                }
+            };
+
+            while let Ok(msg) = rx.recv() {
+                match msg {
+                    RuntimeMessage::Dispatch { command, reply } => {
+                        let _ = reply.send(runtime.dispatch(command));
+                    }
+                    RuntimeMessage::DispatchAsync { command } => {
+                        let _ = runtime.dispatch(command);
+                    }
+                    RuntimeMessage::PersistSession => {
+                        runtime.persist_open_session();
+                    }
+                }
+            }
+        });
+
+        let boot_info = boot_rx
+            .recv()
+            .map_err(|_| "Runtime actor terminated during boot".to_string())??;
+        Ok((Self { tx }, boot_info))
+    }
+
+    pub fn dispatch(&self, command: IpcCommand) -> Result<Value, String> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.tx
+            .send(RuntimeMessage::Dispatch {
+                command,
+                reply: reply_tx,
+            })
+            .map_err(|_| "Runtime actor channel closed".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "Runtime actor failed to reply".to_string())?
+    }
+
+    /// Fire-and-forget non-blocking IPC dispatch so the GUI event loop never stalls.
+    pub fn dispatch_async(&self, command: IpcCommand) {
+        let _ = self.tx.send(RuntimeMessage::DispatchAsync { command });
+    }
+
+    pub fn persist_open_session(&self) {
+        let _ = self.tx.send(RuntimeMessage::PersistSession);
+    }
+}
+
+pub struct VesperRuntime {
+    pub engine: CefEngineHost,
+    pub tabs: TabManager,
+    pub storage: SqliteStorage,
+    pub media_session: MediaSessionState,
+    pub is_maximized: bool,
+}
+
+impl VesperRuntime {
+    pub fn boot(in_memory: bool) -> Result<Self, String> {
+        let mut engine = CefEngineHost::new();
+        engine.initialize(CefRuntimeConfig::default())?;
+
+        let storage = if in_memory {
+            SqliteStorage::open_in_memory()
+        } else {
+            SqliteStorage::open_default()
+        }
+        .map_err(|e| format!("SQLite initialization failed: {e}"))?;
+
+        let mut tabs = TabManager::new(Duration::from_secs(600));
+
+        // Restore previous session if available; otherwise open New Tab.
+        let restored = storage.restore_session().unwrap_or_default();
+        if restored.is_empty() {
+            let initial_tab = tabs.create_tab("vesper://newtab", "Yeni Sekme", true);
+            engine.create_browser_view(&initial_tab, "vesper://newtab")?;
+        } else {
+            for (idx, item) in restored.iter().enumerate() {
+                let id = tabs.create_tab(item.url.clone(), item.title.clone(), idx == 0);
+                if item.is_sleeping && idx != 0 {
+                    tabs.hibernate_tab(&id, item.thumbnail_data_url.clone());
+                } else {
+                    engine.create_browser_view(&id, &item.url)?;
+                }
+            }
+        }
+
+        Ok(Self {
+            engine,
+            tabs,
+            storage,
+            media_session: MediaSessionState::new(),
+            is_maximized: false,
+        })
+    }
+
+    pub fn persist_open_session(&mut self) {
+        let records: Vec<SessionTabRecord> = self
+            .tabs
+            .ordered_tabs()
+            .into_iter()
+            .enumerate()
+            .map(|(position, tab)| SessionTabRecord {
+                tab_id: tab.id.clone(),
+                url: tab.url.clone(),
+                title: tab.title.clone(),
+                position,
+                pinned: tab.pinned,
+                is_sleeping: tab.lifecycle == TabLifecycle::Sleeping,
+                thumbnail_data_url: tab.thumbnail_data_url.clone(),
+            })
+            .collect();
+        let _ = self.storage.save_session(&records);
+    }
+
+    pub fn dispatch(&mut self, command: IpcCommand) -> Result<Value, String> {
+        match command {
+            IpcCommand::Window(win_cmd) => match win_cmd {
+                WindowCommand::ToggleMaximize => {
+                    self.is_maximized = !self.is_maximized;
+                    Ok(json!({ "isMaximized": self.is_maximized }))
+                }
+                WindowCommand::ResizeViewport { rect } => {
+                    self.engine.resize_viewport(rect);
+                    Ok(json!({ "viewport": rect }))
+                }
+                WindowCommand::SetOverlayFocus { focused } => {
+                    self.engine.set_overlay_focus(focused);
+                    Ok(json!({ "overlayFocused": focused }))
+                }
+                WindowCommand::Minimize | WindowCommand::Close | WindowCommand::StartDrag => {
+                    self.persist_open_session();
+                    Ok(json!({ "ok": true }))
+                }
+            },
+
+            IpcCommand::Tab(tab_cmd) => match tab_cmd {
+                TabCommand::Create { url, activate } => {
+                    let id = self.tabs.create_tab(url.clone(), "Yeni Sekme", activate);
+                    self.engine.create_browser_view(&id, &url)?;
+                    self.persist_open_session();
+                    Ok(json!({ "tabId": id }))
+                }
+                TabCommand::Close { tab_id } => {
+                    self.tabs.close_tab(&tab_id);
+                    self.persist_open_session();
+                    Ok(json!({ "closed": tab_id }))
+                }
+                TabCommand::Activate { tab_id } => {
+                    if let Some(woke) = self.tabs.activate_tab(&tab_id) {
+                        if woke {
+                            let _ = self.engine.wake_hibernated_browser(&tab_id);
+                        }
+                    }
+                    Ok(json!({ "activeTabId": tab_id }))
+                }
+                TabCommand::Navigate { tab_id, url } => {
+                    let final_url = self.engine.navigate(&tab_id, &url)?;
+                    if let Some(host) = extract_hostname(&final_url) {
+                        let _ = self.storage.record_visit(&final_url, &host, &host);
+                    }
+                    self.persist_open_session();
+                    Ok(json!({ "url": final_url }))
+                }
+                TabCommand::Sleep {
+                    tab_id,
+                    thumbnail_data_url,
+                } => {
+                    if self.tabs.hibernate_tab(&tab_id, thumbnail_data_url.clone()) {
+                        self.engine
+                            .close_browser_for_hibernation(&tab_id, thumbnail_data_url)?;
+                        self.persist_open_session();
+                    }
+                    Ok(json!({ "savedRamMb": self.tabs.total_saved_ram_mb() }))
+                }
+                TabCommand::Wake { tab_id } => {
+                    self.tabs.activate_tab(&tab_id);
+                    let url = self.engine.wake_hibernated_browser(&tab_id)?;
+                    Ok(json!({ "url": url }))
+                }
+                TabCommand::SleepInactive => {
+                    let suspended = self.tabs.sweep_idle_tabs();
+                    for id in &suspended {
+                        let _ = self.engine.close_browser_for_hibernation(id, None);
+                    }
+                    self.persist_open_session();
+                    Ok(json!({ "suspended": suspended }))
+                }
+                TabCommand::Reorder { tab_ids } => {
+                    self.tabs.reorder(&tab_ids);
+                    self.persist_open_session();
+                    Ok(json!({ "reordered": true }))
+                }
+                TabCommand::FindInPage { tab_id, query, .. } => {
+                    self.engine.find_in_page(&tab_id, &query);
+                    Ok(json!({ "events": self.engine.poll_events() }))
+                }
+                TabCommand::StopFinding { tab_id } => {
+                    self.engine.stop_finding(&tab_id);
+                    Ok(json!({ "ok": true }))
+                }
+                TabCommand::OpenDevTools { tab_id } => {
+                    self.engine.open_devtools(&tab_id)?;
+                    Ok(json!({ "devtools": true }))
+                }
+                TabCommand::Print { tab_id } => {
+                    self.engine.print_page(&tab_id)?;
+                    Ok(json!({ "printing": true }))
+                }
+                TabCommand::GoBack { .. }
+                | TabCommand::GoForward { .. }
+                | TabCommand::Reload { .. }
+                | TabCommand::Stop { .. } => Ok(json!({ "ok": true })),
+            },
+
+            IpcCommand::Bookmark(bm_cmd) => match bm_cmd {
+                BookmarkCommand::Add { title, url, folder } => {
+                    let id = format!("bm-{}", url.len());
+                    self.storage
+                        .add_bookmark(&id, &title, &url, &folder)
+                        .map_err(|e| e.to_string())?;
+                    Ok(json!({ "id": id }))
+                }
+                BookmarkCommand::Remove { bookmark_id } => {
+                    let removed = self
+                        .storage
+                        .remove_bookmark(&bookmark_id)
+                        .map_err(|e| e.to_string())?;
+                    Ok(json!({ "removed": removed }))
+                }
+                BookmarkCommand::List => {
+                    let list = self.storage.list_bookmarks().map_err(|e| e.to_string())?;
+                    Ok(json!({ "bookmarks": list }))
+                }
+            },
+
+            IpcCommand::History(hist_cmd) => match hist_cmd {
+                HistoryCommand::RecordVisit { url, title } => {
+                    if let Some(host) = extract_hostname(&url) {
+                        self.storage
+                            .record_visit(&url, &host, &title)
+                            .map_err(|e| e.to_string())?;
+                    }
+                    Ok(json!({ "ok": true }))
+                }
+                HistoryCommand::TopSites { limit } => {
+                    let sites = self
+                        .storage
+                        .top_sites(limit)
+                        .map_err(|e| e.to_string())?;
+                    Ok(json!({ "topSites": sites }))
+                }
+                HistoryCommand::TogglePinSite { site_id } => {
+                    let updated = self
+                        .storage
+                        .toggle_pin_site(&site_id)
+                        .map_err(|e| e.to_string())?;
+                    Ok(json!({ "updated": updated }))
+                }
+                HistoryCommand::RemoveSite { site_id } => {
+                    let removed = self
+                        .storage
+                        .remove_site(&site_id)
+                        .map_err(|e| e.to_string())?;
+                    Ok(json!({ "removed": removed }))
+                }
+            },
+
+            IpcCommand::Download(dl_cmd) => match dl_cmd {
+                DownloadCommand::Start { url, filename } => {
+                    let item = self.engine.start_download(&url, &filename);
+                    Ok(json!({ "download": item }))
+                }
+                DownloadCommand::Cancel { download_id } => {
+                    let cancelled = self.engine.cancel_download(&download_id);
+                    Ok(json!({ "cancelled": cancelled }))
+                }
+                DownloadCommand::List => Ok(json!({ "downloads": self.engine.downloads() })),
+                DownloadCommand::Pause { .. }
+                | DownloadCommand::Resume { .. }
+                | DownloadCommand::RevealInFolder { .. } => Ok(json!({ "ok": true })),
+            },
+
+            IpcCommand::Permission(PermissionCommand::Respond {
+                request_id,
+                allow,
+                remember,
+            }) => {
+                if let Some(pending) = self.engine.resolve_permission(&request_id) {
+                    if remember {
+                        let kind_str = format!("{:?}", pending.kind).to_lowercase();
+                        let _ = self
+                            .storage
+                            .save_permission(&pending.origin, &kind_str, allow);
+                    }
+                }
+                Ok(json!({ "resolved": request_id, "allowed": allow }))
+            }
+
+            IpcCommand::Shield(shield_cmd) => match shield_cmd {
+                ShieldCommand::SetEnabled { enabled } => {
+                    self.engine.privacy_mut().set_enabled(enabled);
+                    Ok(json!({ "stats": self.engine.privacy().stats() }))
+                }
+                ShieldCommand::SetHttpsUpgrade { enabled } => {
+                    self.engine.privacy_mut().set_https_upgrade_enabled(enabled);
+                    Ok(json!({ "stats": self.engine.privacy().stats() }))
+                }
+                ShieldCommand::GetStats => Ok(json!({ "stats": self.engine.privacy().stats() })),
+            },
+
+            IpcCommand::Extension(ext_cmd) => match ext_cmd {
+                ExtensionCommand::List => Ok(json!({ "extensions": self.engine.extensions() })),
+                ExtensionCommand::OpenPopup { extension_id } => {
+                    let popup = self.engine.open_extension_popup(&extension_id);
+                    Ok(json!({ "popupUrl": popup }))
+                }
+                ExtensionCommand::InstallFromStore { store_id, name } => {
+                    Ok(json!({ "queued": true, "storeId": store_id, "name": name }))
+                }
+            },
+
+            IpcCommand::Media(media_cmd) => match media_cmd {
+                MediaCommand::SetVolumeBoost {
+                    tab_id,
+                    gain_percent,
+                    bass_boost,
+                } => {
+                    self.media_session.tab_id = Some(tab_id);
+                    self.media_session.volume_percent = gain_percent.min(300);
+                    self.media_session.bass_boost = bass_boost;
+                    Ok(json!({ "media": self.media_session }))
+                }
+                MediaCommand::SetMuted { tab_id, muted } => {
+                    self.tabs.set_muted(&tab_id, muted);
+                    self.media_session.muted = muted;
+                    Ok(json!({ "muted": muted }))
+                }
+                MediaCommand::SetAudioOnly { tab_id, enabled } => {
+                    self.media_session.tab_id = Some(tab_id);
+                    self.media_session.audio_only = enabled;
+                    Ok(json!({ "audioOnly": enabled }))
+                }
+                MediaCommand::TogglePip { .. } | MediaCommand::Transport { .. } => {
+                    Ok(json!({ "ok": true }))
+                }
+                MediaCommand::UpdateMediaUsage {
+                    tab_id,
+                    is_audible,
+                    has_video,
+                    uses_capture_device,
+                } => {
+                    self.tabs
+                        .set_media_usage(&tab_id, is_audible, has_video, uses_capture_device);
+                    Ok(json!({ "protected": is_audible || has_video || uses_capture_device }))
+                }
+                MediaCommand::UpdateSessionMetadata {
+                    tab_id,
+                    title,
+                    artist,
+                    is_playing,
+                } => {
+                    self.media_session.tab_id = Some(tab_id);
+                    self.media_session.title = title;
+                    self.media_session.artist = artist;
+                    self.media_session.is_playing = is_playing;
+                    Ok(json!({ "media": self.media_session }))
+                }
+            },
+        }
+    }
+}
+
+fn extract_hostname(url: &str) -> Option<String> {
+    let without_scheme = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let host = without_scheme
+        .split('/')
+        .next()?
+        .split(':')
+        .next()?
+        .trim_start_matches("www.")
+        .to_lowercase();
+    if host.is_empty() {
+        None
+    } else {
+        Some(host)
+    }
+}

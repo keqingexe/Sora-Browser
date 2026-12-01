@@ -1,0 +1,250 @@
+//! VesperBrowser Typed IPC Protocol
+//!
+//! Serializes all commands (React UI -> Rust/CEF Core) and events (Rust/CEF Core -> React UI)
+//! for frameless window control, dual-layer viewport resizing, focus transfer, tabs, hibernation,
+//! downloads, find-in-page, DevTools, permissions, privacy shields, and Chrome MV3 extensions.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ViewportRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PermissionKind {
+    Camera,
+    Microphone,
+    Geolocation,
+    Notifications,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DownloadState {
+    InProgress,
+    Paused,
+    Completed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaTransportAction {
+    PlayPause,
+    Next,
+    Previous,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum WindowCommand {
+    Minimize,
+    ToggleMaximize,
+    Close,
+    StartDrag,
+    ResizeViewport { rect: ViewportRect },
+    SetOverlayFocus { focused: bool },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum TabCommand {
+    Create { url: String, activate: bool },
+    Close { tab_id: String },
+    Activate { tab_id: String },
+    Navigate { tab_id: String, url: String },
+    GoBack { tab_id: String },
+    GoForward { tab_id: String },
+    Reload { tab_id: String, ignore_cache: bool },
+    Stop { tab_id: String },
+    Sleep { tab_id: String, thumbnail_data_url: Option<String> },
+    Wake { tab_id: String },
+    SleepInactive,
+    Reorder { tab_ids: Vec<String> },
+    FindInPage {
+        tab_id: String,
+        query: String,
+        forward: bool,
+        match_case: bool,
+        find_next: bool,
+    },
+    StopFinding { tab_id: String },
+    OpenDevTools { tab_id: String },
+    Print { tab_id: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum BookmarkCommand {
+    Add { title: String, url: String, folder: String },
+    Remove { bookmark_id: String },
+    List,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum HistoryCommand {
+    RecordVisit { url: String, title: String },
+    TopSites { limit: usize },
+    TogglePinSite { site_id: String },
+    RemoveSite { site_id: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum DownloadCommand {
+    Start { url: String, filename: String },
+    Pause { download_id: String },
+    Resume { download_id: String },
+    Cancel { download_id: String },
+    RevealInFolder { download_id: String },
+    List,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum PermissionCommand {
+    Respond {
+        request_id: String,
+        allow: bool,
+        remember: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum ShieldCommand {
+    SetEnabled { enabled: bool },
+    SetHttpsUpgrade { enabled: bool },
+    GetStats,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum ExtensionCommand {
+    List,
+    OpenPopup { extension_id: String },
+    InstallFromStore { store_id: String, name: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum MediaCommand {
+    SetVolumeBoost {
+        tab_id: String,
+        gain_percent: u16,
+        bass_boost: bool,
+    },
+    SetMuted {
+        tab_id: String,
+        muted: bool,
+    },
+    SetAudioOnly {
+        tab_id: String,
+        enabled: bool,
+    },
+    TogglePip {
+        tab_id: String,
+    },
+    Transport {
+        tab_id: String,
+        control: MediaTransportAction,
+    },
+    UpdateMediaUsage {
+        tab_id: String,
+        is_audible: bool,
+        has_video: bool,
+        uses_capture_device: bool,
+    },
+    UpdateSessionMetadata {
+        tab_id: String,
+        title: String,
+        artist: String,
+        is_playing: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "domain", content = "payload", rename_all = "camelCase")]
+pub enum IpcCommand {
+    Window(WindowCommand),
+    Tab(TabCommand),
+    Bookmark(BookmarkCommand),
+    History(HistoryCommand),
+    Download(DownloadCommand),
+    Permission(PermissionCommand),
+    Shield(ShieldCommand),
+    Extension(ExtensionCommand),
+    Media(MediaCommand),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "event", rename_all = "camelCase")]
+pub enum IpcEvent {
+    WindowStateChanged {
+        is_maximized: bool,
+        is_focused: bool,
+    },
+    ViewportResized {
+        rect: ViewportRect,
+    },
+    TabLoadingChanged {
+        tab_id: String,
+        is_loading: bool,
+        progress: u8,
+    },
+    TabTitleChanged {
+        tab_id: String,
+        title: String,
+    },
+    TabUrlChanged {
+        tab_id: String,
+        url: String,
+    },
+    TabPopupRequested {
+        source_tab_id: String,
+        target_url: String,
+    },
+    TabHibernated {
+        tab_id: String,
+        is_sleeping: bool,
+        saved_ram_mb: u32,
+        thumbnail_data_url: Option<String>,
+    },
+    FindInPageResult {
+        tab_id: String,
+        active_match: u32,
+        total_matches: u32,
+    },
+    DownloadUpdated {
+        download_id: String,
+        filename: String,
+        url: String,
+        save_path: String,
+        received_bytes: u64,
+        total_bytes: u64,
+        speed_bytes_per_sec: u64,
+        state: DownloadState,
+    },
+    PermissionRequested {
+        request_id: String,
+        origin: String,
+        kind: PermissionKind,
+    },
+    ShieldStatsUpdated {
+        tab_id: Option<String>,
+        blocked_on_tab: u64,
+        total_blocked: u64,
+        https_upgrades: u64,
+        enabled: bool,
+    },
+    ExtensionPopupOpened {
+        extension_id: String,
+        popup_url: String,
+    },
+}

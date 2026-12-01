@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Vellum Medya &amp; Ses Motoru</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        user-select: none;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+        font-family: 'Plus Jakarta Sans', 'Segoe UI', Inter, system-ui, sans-serif;
+        color: #f8fafc;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .panel {
+        width: 330px;
+        margin: 4px;
+        padding: 16px;
+        border-radius: 16px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(19, 22, 32, 0.96);
+        box-shadow: 0 20px 44px rgba(0, 0, 0, 0.65);
+      }
+
+      .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 12px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      }
+
+      .title-wrap {
+        min-width: 0;
+        padding-right: 8px;
+      }
+
+      .title-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .title {
+        font-size: 14.5px;
+        font-weight: 600;
+        color: #f8fafc;
+        letter-spacing: 0.01em;
+      }
+
+      .subtitle {
+        margin-top: 3px;
+        font-size: 11.5px;
+        color: #94a3b8;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .icon-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        border: none;
+        border-radius: 8px;
+        background: transparent;
+        color: #94a3b8;
+        cursor: pointer;
+        transition: background-color 0.15s ease, color 0.15s ease;
+      }
+
+      .icon-btn:hover {
+        background: rgba(255, 255, 255, 0.09);
+        color: #f8fafc;
+      }
+
+      .card {
+        margin-top: 12px;
+        padding: 10px 12px;
+        border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.05);
+      }
+
+      .transport-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .label-muted {
+        font-size: 12px;
+        color: #94a3b8;
+      }
+
+      .transport-actions {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .play-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        border: none;
+        border-radius: 9px;
+        background: linear-gradient(90deg, #ff5e5b, #ff9966);
+        color: #ffffff;
+        cursor: pointer;
+        box-shadow: 0 6px 16px rgba(255, 94, 91, 0.28);
+        transition: opacity 0.15s ease;
+      }
+
+      .play-btn:hover {
+        opacity: 0.92;
+      }
+
+      .vol-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 12px;
+      }
+
+      .mute-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        border: none;
+        background: transparent;
+        color: #f8fafc;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .mute-btn:hover {
+        color: #ff9966;
+      }
+
+      .vol-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .vol-val {
+        font-family: 'JetBrains Mono', ui-monospace, monospace;
+        font-size: 12px;
+        color: #ff9966;
+        font-weight: 600;
+      }
+
+      .reset-btn {
+        border: none;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.06);
+        color: #94a3b8;
+        font-size: 10px;
+        padding: 2px 6px;
+        cursor: pointer;
+      }
+
+      .reset-btn:hover {
+        background: rgba(255, 255, 255, 0.12);
+        color: #f8fafc;
+      }
+
+      .range-input {
+        width: 100%;
+        margin-top: 11px;
+        height: 6px;
+        accent-color: #ff5e5b;
+        cursor: pointer;
+      }
+
+      .ticks {
+        margin-top: 6px;
+        display: flex;
+        justify-content: space-between;
+        font-family: 'JetBrains Mono', ui-monospace, monospace;
+        font-size: 10px;
+        color: rgba(148, 163, 184, 0.72);
+      }
+
+      .bass-row {
+        margin-top: 12px;
+        padding-top: 10px;
+        border-top: 1px solid rgba(255, 255, 255, 0.1);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .bass-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12px;
+        color: #94a3b8;
+      }
+
+      .switch {
+        position: relative;
+        width: 36px;
+        height: 20px;
+        border: none;
+        border-radius: 9999px;
+        background: rgba(255, 255, 255, 0.12);
+        cursor: pointer;
+        transition: background 0.18s ease;
+      }
+
+      .switch.active {
+        background: linear-gradient(90deg, #ff5e5b, #ff9966);
+      }
+
+      .switch-thumb {
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 16px;
+        height: 16px;
+        border-radius: 9999px;
+        background: #ffffff;
+        transition: transform 0.18s ease;
+      }
+
+      .switch.active .switch-thumb {
+        transform: translateX(16px);
+      }
+
+      .bottom-grid {
+        margin-top: 12px;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+
+      .action-pill {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        padding: 9px 10px;
+        border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.05);
+        color: #94a3b8;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+      }
+
+      .action-pill:hover {
+        border-color: rgba(255, 142, 83, 0.5);
+        background: rgba(255, 255, 255, 0.09);
+        color: #f8fafc;
+      }
+
+      .action-pill.active {
+        border-color: rgba(255, 107, 107, 0.65);
+        background: rgba(255, 94, 91, 0.16);
+        color: #ff9966;
+      }
+
+      .coral {
+        color: #ff9966;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="panel">
+      <div class="header">
+        <div class="title-wrap">
+          <div class="title-row">
+            <svg class="coral" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" />
+            </svg>
+            <span id="lbl-title" class="title">Medya &amp; Ses Motoru</span>
+          </div>
+          <div id="tab-title" class="subtitle">Aktif Sekme</div>
+        </div>
+        <button id="btn-close" class="icon-btn" title="Kapat" aria-label="Kapat">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="card transport-row">
+        <span id="lbl-playback" class="label-muted">Oynatma Kontrolü</span>
+        <div class="transport-actions">
+          <button id="btn-prev" class="icon-btn" title="Önceki">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="19 20 9 12 19 4 19 20" />
+              <line x1="5" x2="5" y1="19" y2="5" />
+            </svg>
+          </button>
+          <button id="btn-play" class="play-btn" title="Oynat / Duraklat">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="6 3 20 12 6 21 6 3" />
+            </svg>
+          </button>
+          <button id="btn-next" class="icon-btn" title="Sonraki">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="5 4 15 12 5 20 5 4" />
+              <line x1="19" x2="19" y1="5" y2="19" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="vol-top">
+          <button id="btn-mute" class="mute-btn">
+            <svg id="vol-icon" class="coral" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            </svg>
+            <span id="lbl-volume">Ses Yükseltici</span>
+          </button>
+          <div class="vol-right">
+            <span id="vol-label" class="vol-val">100%</span>
+            <button id="btn-reset" class="reset-btn" style="display: none;">Sıfırla</button>
+          </div>
+        </div>
+
+        <input id="vol-range" class="range-input" type="range" min="0" max="300" step="5" value="100" />
+
+        <div class="ticks">
+          <span>0%</span>
+          <span>100%</span>
+          <span>200%</span>
+          <span>300%</span>
+        </div>
+
+        <div class="bass-row">
+          <span class="bass-label">
+            <svg class="coral" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="21" x2="14" y1="4" y2="4" />
+              <line x1="10" x2="3" y1="4" y2="4" />
+              <line x1="21" x2="12" y1="12" y2="12" />
+              <line x1="8" x2="3" y1="12" y2="12" />
+              <line x1="21" x2="16" y1="20" y2="20" />
+              <line x1="12" x2="3" y1="20" y2="20" />
+              <line x1="14" x2="14" y1="2" y2="6" />
+              <line x1="8" x2="8" y1="10" y2="14" />
+              <line x1="16" x2="16" y1="18" y2="22" />
+            </svg>
+            <span id="lbl-bass">Bas Güçlendirme (Bass Boost)</span>
+          </span>
+          <button id="btn-bass" class="switch" aria-label="Bas Güçlendirme">
+            <span class="switch-thumb"></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="bottom-grid">
+        <button id="btn-audio-only" class="action-pill">
+          <svg class="coral" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" />
+          </svg>
+          <span id="lbl-audio-only">Saf Ses</span>
+        </button>
+
+        <button id="btn-pip" class="action-pill">
+          <svg class="coral" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4" />
+            <rect width="10" height="7" x="12" y="13" rx="2" />
+          </svg>
+          <span id="lbl-pip">PiP Pencere</span>
+        </button>
+      </div>
+    </div>
+
+    <script>
+      const state = {
+        tabId: '',
+        title: 'Aktif Sekme',
+        volumePercent: 100,
+        bassBoost: false,
+        audioOnly: false,
+        isMuted: false,
+      };
+
+      const elTitle = document.getElementById('tab-title');
+      const elVolLabel = document.getElementById('vol-label');
+      const elVolRange = document.getElementById('vol-range');
+      const elReset = document.getElementById('btn-reset');
+      const elBass = document.getElementById('btn-bass');
+      const elAudioOnly = document.getElementById('btn-audio-only');
+
+      function sendIpc(cmd) {
+        if (window.__VESPER_IPC__) {
+          window.__VESPER_IPC__.postMessage(JSON.stringify(cmd));
+        }
+      }
+
+      function render() {
+        elTitle.textContent = state.title || 'Aktif Sekme';
+        const effectiveVol = state.isMuted ? 0 : state.volumePercent;
+        elVolRange.value = String(effectiveVol);
+        elVolLabel.textContent = effectiveVol + '%';
+        elReset.style.display = state.volumePercent !== 100 || state.isMuted ? 'inline-block' : 'none';
+        elBass.classList.toggle('active', Boolean(state.bassBoost));
+        elAudioOnly.classList.toggle('active', Boolean(state.audioOnly));
+      }
+
+      window.__VELLUM_SET_MEDIA_STATE__ = function (next) {
+        if (!next) return;
+        if (typeof next.tabId === 'string') state.tabId = next.tabId;
+        if (typeof next.title === 'string') state.title = next.title;
+        if (typeof next.volumePercent === 'number') state.volumePercent = next.volumePercent;
+        if (typeof next.bassBoost === 'boolean') state.bassBoost = next.bassBoost;
+        if (typeof next.audioOnly === 'boolean') state.audioOnly = next.audioOnly;
+        if (typeof next.isMuted === 'boolean') state.isMuted = next.isMuted;
+        if (next.labels && typeof next.labels === 'object') {
+          const L = next.labels;
+          if (L.title) document.getElementById('lbl-title').textContent = L.title;
+          if (L.playbackControl) document.getElementById('lbl-playback').textContent = L.playbackControl;
+          if (L.volumeBooster) document.getElementById('lbl-volume').textContent = L.volumeBooster;
+          if (L.reset) elReset.textContent = L.reset;
+          if (L.bassBoost) document.getElementById('lbl-bass').textContent = L.bassBoost;
+          if (L.audioOnly) document.getElementById('lbl-audio-only').textContent = L.audioOnly;
+          if (L.pipWindow) document.getElementById('lbl-pip').textContent = L.pipWindow;
+        }
+        render();
+      };
+
+      document.getElementById('btn-close').addEventListener('click', () => {
+        sendIpc({ domain: 'window', payload: { action: 'closeMediaPopover' } });
+      });
+
+      document.getElementById('btn-prev').addEventListener('click', () => {
+        sendIpc({ domain: 'media', payload: { action: 'transport', tab_id: state.tabId, control: 'previous' } });
+      });
+
+      document.getElementById('btn-play').addEventListener('click', () => {
+        sendIpc({ domain: 'media', payload: { action: 'transport', tab_id: state.tabId, control: 'playPause' } });
+      });
+
+      document.getElementById('btn-next').addEventListener('click', () => {
+        sendIpc({ domain: 'media', payload: { action: 'transport', tab_id: state.tabId, control: 'next' } });
+      });
+
+      document.getElementById('btn-mute').addEventListener('click', () => {
+        state.isMuted = !state.isMuted;
+        render();
+        sendIpc({ domain: 'media', payload: { action: 'setMuted', tab_id: state.tabId, muted: state.isMuted } });
+      });
+
+      elVolRange.addEventListener('input', (e) => {
+        const val = Number(e.target.value);
+        state.volumePercent = val;
+        state.isMuted = val === 0;
+        render();
+        sendIpc({
+          domain: 'media',
+          payload: {
+            action: 'setVolumeBoost',
+            tab_id: state.tabId,
+            gain_percent: val,
+            bass_boost: state.bassBoost,
+          },
+        });
+      });
+
+      elReset.addEventListener('click', () => {
+        state.volumePercent = 100;
+        state.isMuted = false;
+        render();
+        sendIpc({ domain: 'media', payload: { action: 'setMuted', tab_id: state.tabId, muted: false } });
+        sendIpc({
+          domain: 'media',
+          payload: {
+            action: 'setVolumeBoost',
+            tab_id: state.tabId,
+            gain_percent: 100,
+            bass_boost: state.bassBoost,
+          },
+        });
+      });
+
+      elBass.addEventListener('click', () => {
+        state.bassBoost = !state.bassBoost;
+        render();
+        sendIpc({
+          domain: 'media',
+          payload: {
+            action: 'setVolumeBoost',
+            tab_id: state.tabId,
+            gain_percent: state.isMuted ? 0 : state.volumePercent,
+            bass_boost: state.bassBoost,
+          },
+        });
+      });
+
+      elAudioOnly.addEventListener('click', () => {
+        state.audioOnly = !state.audioOnly;
+        render();
+        sendIpc({
+          domain: 'media',
+          payload: { action: 'setAudioOnly', tab_id: state.tabId, enabled: state.audioOnly },
+        });
+      });
+
+      document.getElementById('btn-pip').addEventListener('click', () => {
+        sendIpc({ domain: 'media', payload: { action: 'togglePip', tab_id: state.tabId } });
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          sendIpc({ domain: 'window', payload: { action: 'closeMediaPopover' } });
+        }
+      });
+
+      render();
+    </script>
+  </body>
+</html>

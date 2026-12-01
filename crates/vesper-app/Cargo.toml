@@ -1,0 +1,20 @@
+[package]
+name = "vesper-app"
+version.workspace = true
+edition.workspace = true
+description = "VesperBrowser standalone desktop executable with embedded UI, frameless OS window, native WebView, SQLite, adblock, and CEF Chrome Runtime"
+
+[dependencies]
+rust-embed = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tao = "0.30"
+wry = { version = "0.47", features = ["devtools"] }
+vesper-ipc = { path = "../vesper-ipc" }
+vesper-tabs = { path = "../vesper-tabs" }
+vesper-storage = { path = "../vesper-storage" }
+vesper-privacy = { path = "../vesper-privacy" }
+vesper-cef = { path = "../vesper-cef" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"

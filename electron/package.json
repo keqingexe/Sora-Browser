@@ -1,0 +1,102 @@
+{
+  "name": "vellum-browser-desktop",
+  "version": "0.4.0",
+  "private": true,
+  "description": "Vellum Browser — Privacy-Hardened Electron + Chromium Desktop Shell",
+  "author": "Yuheng Keqing (@keqingexe)",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dev": "VESPER_DEV=1 electron .",
+    "check": "node --check main.cjs && node --check preload.cjs && node --check privacy.cjs && node --check mediaScript.cjs && node --check crxInstaller.cjs && node --check extensionPreload.cjs",
+    "protect": "node scripts/protect.cjs",
+    "build:linux": "npm run protect && electron-builder --linux",
+    "build:win": "npm run protect && electron-builder --win"
+  },
+  "build": {
+    "appId": "dev.keqingexe.vellumbrowser",
+    "productName": "Vellum Browser",
+    "executableName": "vellum-browser",
+    "copyright": "Copyright © 2026 Yuheng Keqing (@keqingexe). All Rights Reserved.",
+    "asar": true,
+    "afterPack": "scripts/afterPack.cjs",
+    "directories": {
+      "output": "dist-release"
+    },
+    "files": [
+      {
+        "from": "build-protected",
+        "to": ".",
+        "filter": [
+          "**/*"
+        ]
+      },
+      "package.json",
+      "!*.cjs",
+      "!*.html",
+      "!scripts/**/*",
+      "!dist-release/**/*"
+    ],
+    "linux": {
+      "icon": "assets/icons/icon.png",
+      "category": "Network;WebBrowser;",
+      "mimeTypes": [
+        "x-scheme-handler/http",
+        "x-scheme-handler/https",
+        "text/html",
+        "application/xhtml+xml"
+      ],
+      "desktop": {
+        "entry": {
+          "Name": "Vellum Browser",
+          "GenericName": "Web Browser",
+          "StartupWMClass": "vellum-browser"
+        }
+      },
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    },
+    "protocols": [
+      {
+        "name": "HTTP Protocol",
+        "schemes": [
+          "http",
+          "https"
+        ]
+      }
+    ],
+    "win": {
+      "icon": "assets/icons/icon.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "mac": {
+      "icon": "assets/icons/icon.icns",
+      "category": "public.app-category.utilities",
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    }
+  },
+  "dependencies": {
+    "bytenode": "^1.5.7",
+    "electron-chrome-extensions": "latest"
+  },
+  "devDependencies": {
+    "@electron/fuses": "^1.8.0",
+    "electron": "^35.0.0",
+    "electron-builder": "^26.18.0",
+    "javascript-obfuscator": "^4.1.1"
+  }
+}

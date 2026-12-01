@@ -1,0 +1,53 @@
+Vellum Browser — Proprietary Software License
+Copyright (c) 2026 Yuheng Keqing (@keqingexe). All Rights Reserved.
+
+PROPRIETARY AND CONFIDENTIAL NOTICE
+All source code, compiled binaries, installers, packages, user interface
+designs, visual assets, icons, stylesheets, documentation, and associated
+materials contained in or distributed with Vellum Browser ("the Software")
+are the exclusive intellectual property of Yuheng Keqing (@keqingexe)
+("the Copyright Holder").
+
+1. NO OPEN-SOURCE LICENSE GRANTED
+   The Software is closed-source, proprietary software. Nothing in this
+   repository, its release artifacts, or accompanying documentation grants
+   any open-source license, public domain dedication, or implied permission
+   to use, copy, modify, or redistribute the Software.
+
+2. STRICT RESTRICTIONS
+   Without prior express written authorization from the Copyright Holder,
+   you may NOT:
+   (a) Copy, reproduce, mirror, host, publish, transmit, or redistribute
+       the Software — in source code or compiled/packaged form — in whole
+       or in part, through any medium or platform.
+   (b) Modify, adapt, translate, patch, or create derivative works based
+       upon the Software or any of its components.
+   (c) Reverse engineer, decompile, disassemble, decrypt, or otherwise
+       attempt to derive or reconstruct source code, internal protocols,
+       or proprietary architecture from any compiled binary or package.
+   (d) Sell, resell, sublicense, rent, lease, lend, or commercially exploit
+       the Software or bundle it into third-party products or services.
+   (e) Remove, obscure, or alter any copyright, trademark, branding, or
+       proprietary notices within the Software.
+
+3. OFFICIAL DISTRIBUTION ONLY
+   Authorized binary builds of Vellum Browser are distributed exclusively
+   through official releases published by Yuheng Keqing (@keqingexe).
+   Unauthorized forks, re-uploads, repackaged installers, and third-party
+   pull requests are not permitted.
+
+4. TERMINATION
+   Any breach of these terms automatically terminates any limited right to
+   execute official binary releases, and you must immediately cease use of
+   and destroy all copies of the Software in your possession.
+
+5. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+   OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT.
+   IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES,
+   OR OTHER LIABILITY ARISING FROM THE USE OF OR INABILITY TO USE THE
+   SOFTWARE.
+
+All rights not expressly granted herein are strictly reserved by
+Yuheng Keqing (@keqingexe).

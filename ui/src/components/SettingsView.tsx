@@ -1,0 +1,769 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  Check,
+  ChevronDown,
+  Cpu,
+  FolderOpen,
+  Globe,
+  Lock,
+  Palette,
+  Search,
+  Shield,
+  ShieldCheck,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useTranslation } from '../i18n/LanguageContext';
+import { SUPPORTED_LANGUAGES, type LanguagePreference } from '../i18n/translations';
+import type {
+  CertificateSummary,
+  SearchEngineId,
+  SleepTimeoutOption,
+  ThemeId,
+  VellumSettings,
+} from '../types/browser';
+
+interface SettingsViewProps {
+  settings: VellumSettings;
+  isDefaultBrowser: boolean;
+  certificates: CertificateSummary | null;
+  browsingDataClearedAt: number | null;
+  onUpdateSettings: (patch: Partial<VellumSettings>) => void;
+  onSetDefaultBrowser: () => void;
+  onRequestCertificates: () => void;
+  onClearBrowsingData: () => void;
+  onOpenUserDataFolder: () => void;
+  onOpenAbout: () => void;
+}
+
+const THEMES: {
+  id: ThemeId;
+  name: string;
+  subtitleKey: 'themeMidnightDesc' | 'themeVioletDesc' | 'themeEmeraldDesc' | 'themeZenDesc';
+  bg: string;
+  surface: string;
+  accentFrom: string;
+  accentTo: string;
+}[] = [
+  {
+    id: 'midnight-coral',
+    name: 'Midnight Ember & Electric Coral',
+    subtitleKey: 'themeMidnightDesc',
+    bg: '#0B0C10',
+    surface: '#131620',
+    accentFrom: '#FF5E5B',
+    accentTo: '#FF9966',
+  },
+  {
+    id: 'cyber-violet',
+    name: 'Cyber Violet & Amethyst',
+    subtitleKey: 'themeVioletDesc',
+    bg: '#090712',
+    surface: '#130F24',
+    accentFrom: '#8B5CF6',
+    accentTo: '#EC4899',
+  },
+  {
+    id: 'emerald-gold',
+    name: 'Emerald & Liquid Gold',
+    subtitleKey: 'themeEmeraldDesc',
+    bg: '#07110E',
+    surface: '#0E1E19',
+    accentFrom: '#10B981',
+    accentTo: '#F59E0B',
+  },
+  {
+    id: 'zen-noir',
+    name: 'Zen Noir & Cream',
+    subtitleKey: 'themeZenDesc',
+    bg: '#121212',
+    surface: '#1B1B1B',
+    accentFrom: '#D1CFC0',
+    accentTo: '#B8B2A1',
+  },
+];
+
+const SEARCH_ENGINES: { id: SearchEngineId; label: string }[] = [
+  { id: 'duckduckgo', label: 'DuckDuckGo (Gizlilik Odaklı)' },
+  { id: 'google', label: 'Google' },
+  { id: 'brave', label: 'Brave Search' },
+  { id: 'startpage', label: 'Startpage' },
+];
+
+const SLEEP_OPTIONS: { value: SleepTimeoutOption; label: string }[] = [
+  { value: '5', label: '5 dakika' },
+  { value: '15', label: '15 dakika' },
+  { value: '30', label: '30 dakika' },
+  { value: 'off', label: 'Kapalı' },
+];
+
+const ToggleSwitch: React.FC<{
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  ariaLabel: string;
+}> = ({ checked, onChange, ariaLabel }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    aria-label={ariaLabel}
+    onClick={() => onChange(!checked)}
+    style={
+      checked
+        ? { background: 'linear-gradient(90deg, var(--v-accent-from), var(--v-accent-to))' }
+        : undefined
+    }
+    className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
+      checked ? '' : 'bg-white/15'
+    }`}
+  >
+    <span
+      className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${
+        checked ? 'left-[18px]' : 'left-0.5'
+      }`}
+    />
+  </button>
+);
+
+const CustomDropdown: React.FC<{
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  minWidthClass?: string;
+}> = ({ value, options, onChange, disabled = false, minWidthClass = 'min-w-[200px]' }) => {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [open]);
+
+  const selectedLabel = options.find((o) => o.value === value)?.label ?? value;
+
+  return (
+    <div ref={containerRef} className={`relative ${minWidthClass}`}>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen((v) => !v)}
+        className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-medium text-[var(--v-text)] transition-colors disabled:opacity-40 ${
+          open
+            ? 'border-[var(--v-accent-solid)] bg-[var(--v-input-bg)]'
+            : 'border-white/15 bg-[var(--v-input-bg)] hover:border-white/30'
+        }`}
+      >
+        <span className="truncate">{selectedLabel}</span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 text-[var(--v-muted)] transition-transform ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+
+      <AnimatePresence>
+        {open && !disabled && (
+          <motion.div
+            initial={{ opacity: 0, y: -4, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, scale: 0.98 }}
+            transition={{ duration: 0.14 }}
+            className="absolute right-0 top-[calc(100%+6px)] z-50 max-h-64 w-full min-w-[210px] overflow-y-auto rounded-xl border border-white/15 bg-[var(--v-surface)] p-1 shadow-2xl"
+          >
+            {options.map((opt) => {
+              const isSelected = opt.value === value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
+                    isSelected
+                      ? 'bg-white/[0.1] font-semibold text-[var(--v-accent-to)]'
+                      : 'text-[var(--v-text)] hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <span className="truncate">{opt.label}</span>
+                  {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--v-accent-to)]" />}
+                </button>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  settings,
+  isDefaultBrowser,
+  certificates,
+  browsingDataClearedAt,
+  onUpdateSettings,
+  onSetDefaultBrowser,
+  onRequestCertificates,
+  onClearBrowsingData,
+  onOpenUserDataFolder,
+  onOpenAbout,
+}) => {
+  const { preference, setLanguage, t } = useTranslation();
+  const [certModalOpen, setCertModalOpen] = useState(false);
+  const [certSearch, setCertSearch] = useState('');
+
+  const filteredCerts = useMemo(() => {
+    const list = certificates?.rootCertificates ?? [];
+    const q = certSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (c) =>
+        c.subject.toLowerCase().includes(q) ||
+        c.issuer.toLowerCase().includes(q) ||
+        c.fingerprint256.toLowerCase().includes(q)
+    );
+  }, [certificates, certSearch]);
+
+  const handleOpenCertModal = () => {
+    onRequestCertificates();
+    setCertModalOpen(true);
+  };
+
+  return (
+    <motion.div
+      key="vellum-settings-page"
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="vellum-radial-bg h-full overflow-y-auto p-6 sm:p-10 text-[var(--v-text)]"
+    >
+      <div className="mx-auto max-w-3xl space-y-8 pb-12">
+        {/* Header */}
+        <div className="border-b border-white/10 pb-5">
+          <span className="font-mono text-[11px] tracking-[0.16em] text-[var(--v-accent-to)]">
+            vellum://settings
+          </span>
+          <h1 className="mt-1.5 font-serif text-3xl font-medium text-[var(--v-text)]">
+            {t('settingsCenterTitle')}
+          </h1>
+          <p className="mt-1 text-xs text-[var(--v-muted)]">
+            {t('settingsCenterSubtitle')}
+          </p>
+        </div>
+
+        {/* 1. Görünüm & Dil */}
+        <section className="space-y-3.5">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--v-muted)]">
+            <Palette className="h-4 w-4 text-[var(--v-accent-to)]" />
+            <span>{t('appearanceAndLanguage')}</span>
+          </div>
+
+          {/* App Language Selector */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+            <div className="flex items-center gap-3">
+              <Globe className="h-4 w-4 shrink-0 text-[var(--v-accent-to)]" />
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('appLanguage')}
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {t('appLanguageDesc')}
+                </div>
+              </div>
+            </div>
+            <CustomDropdown
+              value={preference}
+              onChange={(v) => setLanguage(v as LanguagePreference)}
+              minWidthClass="min-w-[220px]"
+              options={[
+                { value: 'auto', label: t('systemDefaultAuto') },
+                ...SUPPORTED_LANGUAGES.map((item) => ({
+                  value: item.code,
+                  label: item.nativeName,
+                })),
+              ]}
+            />
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {THEMES.map((tItem) => {
+              const isSelected = settings.theme === tItem.id;
+              return (
+                <button
+                  key={tItem.id}
+                  type="button"
+                  onClick={() => onUpdateSettings({ theme: tItem.id })}
+                  style={
+                    isSelected
+                      ? {
+                          borderColor: tItem.accentFrom,
+                          boxShadow: `0 0 20px ${tItem.accentFrom}33`,
+                        }
+                      : undefined
+                  }
+                  className={`flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition-all ${
+                    isSelected
+                      ? 'bg-white/[0.08]'
+                      : 'border-white/10 bg-white/[0.04] hover:border-white/25 hover:bg-white/[0.07]'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      style={{ backgroundColor: tItem.bg }}
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15"
+                    >
+                      <span
+                        style={{
+                          background: `linear-gradient(135deg, ${tItem.accentFrom}, ${tItem.accentTo})`,
+                        }}
+                        className="h-5 w-5 rounded-full shadow"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-semibold text-[var(--v-text)]">
+                        {tItem.name}
+                      </div>
+                      <div className="mt-0.5 truncate text-[11px] text-[var(--v-muted)]">
+                        {t(tItem.subtitleKey)}
+                      </div>
+                    </div>
+                  </div>
+                  {isSelected && (
+                    <span
+                      style={{
+                        background: `linear-gradient(135deg, ${tItem.accentFrom}, ${tItem.accentTo})`,
+                      }}
+                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white"
+                    >
+                      <Check className="h-3 w-3" />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('compactSidebar')}
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {t('compactSidebarDesc')}
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={settings.compactSidebar}
+                onChange={(v) => onUpdateSettings({ compactSidebar: v })}
+                ariaLabel={t('compactSidebar')}
+              />
+            </div>
+
+            <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('floatingFrame')}
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {t('floatingFrameDesc')}
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={settings.floatingFramePadding}
+                onChange={(v) => onUpdateSettings({ floatingFramePadding: v })}
+                ariaLabel={t('floatingFrame')}
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* 2. Arama & Başlangıç */}
+        <section className="space-y-3">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--v-muted)]">
+            <Search className="h-4 w-4 text-[var(--v-accent-to)]" />
+            <span>{t('searchAndStartup')}</span>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('defaultBrowserTitle')}
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {t('defaultBrowserDesc')}
+                </div>
+              </div>
+              {isDefaultBrowser ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/35 bg-[#10B981]/15 px-3 py-1 text-xs font-medium text-[#34D399]">
+                  {t('isDefaultBrowserBadge')}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onSetDefaultBrowser}
+                  className="vellum-accent-gradient rounded-xl px-4 py-2 text-xs font-semibold shadow-md transition-opacity hover:opacity-90"
+                >
+                  {t('makeDefaultBrowser')}
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('defaultSearchEngine')}
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {t('defaultSearchEngineDesc')}
+                </div>
+              </div>
+              <CustomDropdown
+                value={settings.searchEngine}
+                onChange={(v) => onUpdateSettings({ searchEngine: v as SearchEngineId })}
+                minWidthClass="min-w-[220px]"
+                options={SEARCH_ENGINES.map((engine) => ({
+                  value: engine.id,
+                  label: engine.label,
+                }))}
+              />
+            </div>
+
+            <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('showQuickAccess')}
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {t('showQuickAccessDesc')}
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={settings.showQuickAccess}
+                onChange={(v) => onUpdateSettings({ showQuickAccess: v })}
+                ariaLabel={t('showQuickAccess')}
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* 3. Gizlilik, Güvenlik & Sertifikalar */}
+        <section className="space-y-3">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--v-muted)]">
+            <Shield className="h-4 w-4 text-[#10B981]" />
+            <span>{t('privacySecurityCerts')}</span>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('httpsOnly')}
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {t('httpsOnlyDesc')}
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={settings.httpsOnly}
+                onChange={(v) => onUpdateSettings({ httpsOnly: v })}
+                ariaLabel={t('httpsOnly')}
+              />
+            </div>
+
+            <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('webrtcProtection')}
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {t('webrtcProtectionDesc')}
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={settings.webrtcProtection}
+                onChange={(v) => onUpdateSettings({ webrtcProtection: v })}
+                ariaLabel={t('webrtcProtection')}
+              />
+            </div>
+
+            <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('blockThirdPartyCookies')}
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {t('blockThirdPartyCookiesDesc')}
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={settings.blockThirdPartyCookies}
+                onChange={(v) => onUpdateSettings({ blockThirdPartyCookies: v })}
+                ariaLabel={t('blockThirdPartyCookies')}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('certManager')}
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {t('certManagerDesc')}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleOpenCertModal}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--v-text)] transition-colors hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
+              >
+                <Lock className="h-3.5 w-3.5 text-[#10B981]" />
+                {t('viewCertificates')}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('clearBrowsingData')}
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {t('clearBrowsingDataDesc')}
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5">
+                {browsingDataClearedAt && (
+                  <span className="text-[11px] font-medium text-[#34D399]">
+                    {t('cleared')}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={onClearBrowsingData}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#FF5E5B]/40 bg-[#FF5E5B]/15 px-3.5 py-2 text-xs font-medium text-[#FF9966] transition-colors hover:bg-[#FF5E5B] hover:text-white"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {t('clearDataBtn')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 4. Performans & Motor */}
+        <section className="space-y-3">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--v-muted)]">
+            <Cpu className="h-4 w-4 text-[var(--v-accent-to)]" />
+            <span>{t('performanceAndEngine')}</span>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('memorySaver')}
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {t('memorySaverDesc')}
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <CustomDropdown
+                  disabled={!settings.memorySaverEnabled}
+                  value={settings.memorySaverMinutes}
+                  onChange={(v) =>
+                    onUpdateSettings({
+                      memorySaverMinutes: v as SleepTimeoutOption,
+                    })
+                  }
+                  minWidthClass="min-w-[120px]"
+                  options={SLEEP_OPTIONS.map((opt) => ({
+                    value: opt.value,
+                    label:
+                      opt.value === '5'
+                        ? t('minutes5')
+                        : opt.value === '15'
+                          ? t('minutes15')
+                          : opt.value === '30'
+                            ? t('minutes30')
+                            : t('off'),
+                  }))}
+                />
+                <ToggleSwitch
+                  checked={settings.memorySaverEnabled}
+                  onChange={(v) => onUpdateSettings({ memorySaverEnabled: v })}
+                  ariaLabel={t('memorySaver')}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('gpuAcceleration')}
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {t('gpuAccelerationDesc')}
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/35 bg-[#10B981]/15 px-3 py-1 font-mono text-[11px] font-medium text-[#34D399]">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {t('gpuActive')}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('userProfileData')}
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {t('userProfileDataDesc')}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenUserDataFolder}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--v-text)] transition-colors hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
+              >
+                <FolderOpen className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />
+                {t('openUserDataFolder')}
+              </button>
+            </div>
+          </div>
+
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={onOpenAbout}
+              className="rounded-xl border border-white/10 bg-white/[0.05] px-4 py-2 text-xs text-[var(--v-muted)] transition-all hover:border-[var(--v-accent-solid)] hover:bg-white/[0.09] hover:text-[var(--v-text)]"
+            >
+              {t('aboutLicenses')}
+            </button>
+          </div>
+        </section>
+      </div>
+
+      {/* Sertifika Görüntüleyici Modal */}
+      <AnimatePresence>
+        {certModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setCertModalOpen(false)}
+              className="fixed inset-0 bg-black/70"
+            />
+
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              className="relative z-10 flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[var(--v-surface)] text-[var(--v-text)] shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+                <div className="flex items-center gap-2.5">
+                  <Lock className="h-4 w-4 text-[#10B981]" />
+                  <div>
+                    <h2 className="text-sm font-semibold text-[var(--v-text)]">
+                      SSL / TLS Sertifika Görüntüleyici
+                    </h2>
+                    <p className="text-[11px] text-[var(--v-muted)]">
+                      Sistemde {certificates?.totalRootCount ?? 0} güvenilir kök sertifika otoritesi kayıtlı
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCertModalOpen(false)}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {certificates?.activeSite && (
+                <div className="border-b border-white/10 bg-white/[0.03] px-5 py-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[var(--v-muted)]">Son Ziyaret Edilen Site Bağlantısı:</span>
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          certificates.activeSite.secure ? 'bg-[#10B981]' : 'bg-[#FF5E5B]'
+                        }`}
+                      />
+                      {certificates.activeSite.host} ({certificates.activeSite.protocol})
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div className="border-b border-white/10 px-5 py-3">
+                <div className="flex h-9 items-center gap-2.5 rounded-xl border border-white/10 bg-[var(--v-input-bg)] px-3">
+                  <Search className="h-3.5 w-3.5 text-[var(--v-muted)]" />
+                  <input
+                    type="text"
+                    value={certSearch}
+                    onChange={(e) => setCertSearch(e.target.value)}
+                    placeholder="Kök sertifika otoritesi veya parmak izi ara..."
+                    className="w-full bg-transparent text-xs text-[var(--v-text)] placeholder-[var(--v-muted)]/70 outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex-1 space-y-2 overflow-y-auto p-5">
+                {filteredCerts.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-[var(--v-muted)]">
+                    {certificates
+                      ? 'Eşleşen sertifika bulunamadı.'
+                      : 'Sertifika listesi yükleniyor...'}
+                  </div>
+                ) : (
+                  filteredCerts.map((cert, idx) => (
+                    <div
+                      key={`${cert.fingerprint256}-${idx}`}
+                      className="rounded-xl border border-white/10 bg-white/[0.04] p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-semibold text-[var(--v-text)]">
+                          {cert.subject}
+                        </span>
+                        <span className="shrink-0 rounded-md bg-[#10B981]/15 px-2 py-0.5 font-mono text-[10px] text-[#34D399]">
+                          Güvenilir Kök
+                        </span>
+                      </div>
+                      <div className="mt-1 truncate text-[11px] text-[var(--v-muted)]">
+                        {cert.validFrom} — {cert.validTo}
+                      </div>
+                      <div className="mt-1 truncate font-mono text-[10px] text-[var(--v-muted)]/75">
+                        SHA-256: {cert.fingerprint256}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </motion.div>
+  );
+};

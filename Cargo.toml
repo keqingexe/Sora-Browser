@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/vesper-ipc",
+    "crates/vesper-storage",
+    "crates/vesper-privacy",
+    "crates/vesper-tabs",
+    "crates/vesper-cef",
+    "crates/vesper-app",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"

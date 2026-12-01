@@ -1,0 +1,126 @@
+name: Vellum Browser — Protected Release (Linux & Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Build Protected Linux (AppImage + deb)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install ImageMagick & Xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick xvfb
+
+      - name: Generate icons from SVG if missing
+        run: |
+          if [ ! -f electron/assets/icons/icon.png ]; then
+            convert -background none electron/assets/icons/icon.svg -resize 512x512 electron/assets/icons/icon.png
+          fi
+          cp -f electron/assets/icons/icon.png ui/src/assets/logo.png
+
+      - name: Build React UI (Zero Sourcemaps)
+        working-directory: ui
+        run: |
+          npm install
+          npm run build
+
+      - name: Install Electron & Protection Dependencies
+        working-directory: electron
+        run: npm install
+
+      - name: Obfuscate, Compile V8 Bytecode (.jsc), Apply Fuses & Package Linux
+        working-directory: electron
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1280x960x24" npm run build:linux
+
+      - name: Upload Linux Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vellum-linux
+          path: |
+            electron/dist-release/*.AppImage
+            electron/dist-release/*.deb
+
+  build-windows:
+    name: Build Protected Windows (NSIS + Portable EXE)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Generate Windows ICO from SVG if missing
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "electron/assets/icons/icon.ico")) {
+            choco install imagemagick -y --no-progress
+            magick -background none electron/assets/icons/icon.svg -define icon:auto-resize=256,128,64,48,32,16 electron/assets/icons/icon.ico
+          }
+
+      - name: Build React UI (Zero Sourcemaps)
+        working-directory: ui
+        run: |
+          npm install
+          npm run build
+
+      - name: Install Electron & Protection Dependencies
+        working-directory: electron
+        run: npm install
+
+      - name: Obfuscate, Compile V8 Bytecode (.jsc), Apply Fuses & Package Windows
+        working-directory: electron
+        run: npm run build:win
+
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vellum-windows
+          path: |
+            electron/dist-release/*.exe
+
+  publish-release:
+    name: Publish Official GitHub Release
+    needs: [build-linux, build-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Linux Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: vellum-linux
+          path: release-assets/linux
+
+      - name: Download Windows Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: vellum-windows
+          path: release-assets/windows
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          files: |
+            release-assets/linux/*
+            release-assets/windows/*

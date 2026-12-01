@@ -1,0 +1,12 @@
+/target
+**/*.rs.bk
+node_modules/
+ui/dist/
+ui/.vite/
+*.db
+*.db-shm
+*.db-wal
+UserData/
+.DS_Store
+.vscode/
+.idea/
