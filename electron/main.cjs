@@ -37,6 +37,41 @@ app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'default_public_interface_only');
 app.commandLine.appendSwitch('enable-web-bluetooth');
 app.commandLine.appendSwitch('enable-experimental-web-platform-features');
+app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
+
+function buildCleanChromeUserAgent() {
+  const chromeVersion = process.versions.chrome || '135.0.0.0';
+  const rawFallback = typeof app.userAgentFallback === 'string' ? app.userAgentFallback : '';
+  if (rawFallback) {
+    const cleaned = rawFallback
+      .replace(/\s*Electron\/[^\s]+/gi, '')
+      .replace(/\s*Vellum(?:Browser)?(?:-[^\s/]+)?\/[^\s]+/gi, '')
+      .replace(/\s*vellum-browser-desktop\/[^\s]+/gi, '')
+      .replace(/\s*vesper-browser-desktop\/[^\s]+/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if (/Chrome\/\d+/i.test(cleaned) && !/Electron|Vellum/i.test(cleaned)) {
+      return cleaned;
+    }
+  }
+  const osToken =
+    process.platform === 'win32'
+      ? 'Windows NT 10.0; Win64; x64'
+      : process.platform === 'darwin'
+        ? 'Macintosh; Intel Mac OS X 10_15_7'
+        : 'X11; Linux x86_64';
+  return `Mozilla/5.0 (${osToken}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion} Safari/537.36`;
+}
+
+const CLEAN_CHROME_UA = buildCleanChromeUserAgent();
+app.userAgentFallback = CLEAN_CHROME_UA;
+app.on('web-contents-created', (_event, contents) => {
+  try {
+    contents.setUserAgent(CLEAN_CHROME_UA);
+  } catch {
+    // Ignore
+  }
+});
 
 let pendingLaunchUrl = null;
 
@@ -63,89 +98,190 @@ if (!gotSingleInstanceLock) {
   });
 }
 
-function checkIsDefaultBrowser() {
+function runExecFile(cmd, args, timeout = 3500) {
   return new Promise((resolve) => {
-    if (process.platform === 'linux') {
-      execFile('xdg-settings', ['get', 'default-web-browser'], { timeout: 2500 }, (err, stdout) => {
-        if (!err && typeof stdout === 'string' && /vellum/i.test(stdout)) {
-          resolve(true);
-          return;
-        }
-        resolve(
-          app.isDefaultProtocolClient('http') && app.isDefaultProtocolClient('https')
-        );
+    execFile(cmd, args, { timeout }, (err, stdout, stderr) => {
+      resolve({
+        ok: !err,
+        stdout: typeof stdout === 'string' ? stdout.trim() : '',
+        stderr: typeof stderr === 'string' ? stderr.trim() : '',
       });
-      return;
-    }
-    resolve(app.isDefaultProtocolClient('http') && app.isDefaultProtocolClient('https'));
+    });
   });
 }
 
-function setAsDefaultBrowser() {
-  return new Promise((resolve) => {
-    try {
-      app.setAsDefaultProtocolClient('http');
-      app.setAsDefaultProtocolClient('https');
-    } catch {
-      // Ignore
+function updateLinuxMimeAppsList(desktopFileName) {
+  try {
+    const configDir = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+    fs.mkdirSync(configDir, { recursive: true });
+    const mimeAppsPath = path.join(configDir, 'mimeapps.list');
+    const existing = fs.existsSync(mimeAppsPath) ? fs.readFileSync(mimeAppsPath, 'utf8') : '';
+    const lines = existing ? existing.split(/\r?\n/) : [];
+    const targetMimes = [
+      'x-scheme-handler/http',
+      'x-scheme-handler/https',
+      'text/html',
+      'application/xhtml+xml',
+    ];
+
+    let sectionStart = lines.findIndex((l) => l.trim() === '[Default Applications]');
+    if (sectionStart === -1) {
+      if (lines.length > 0 && lines[lines.length - 1].trim() !== '') lines.push('');
+      lines.push('[Default Applications]');
+      sectionStart = lines.length - 1;
     }
 
-    if (process.platform === 'win32') {
-      // Windows 10/11 requires user confirmation in System Default Apps settings
-      shell.openExternal('ms-settings:defaultapps').catch(() => {});
-      resolve({ ok: true, openedSettings: true });
-      return;
-    }
-
-    if (process.platform === 'linux') {
-      try {
-        const appsDir = path.join(os.homedir(), '.local', 'share', 'applications');
-        fs.mkdirSync(appsDir, { recursive: true });
-        const desktopFileName = 'vellum-browser.desktop';
-        const desktopPath = path.join(appsDir, desktopFileName);
-        const execCmd = process.env.APPIMAGE
-          ? `"${process.env.APPIMAGE}" %U`
-          : app.isPackaged
-            ? `"${process.execPath}" %U`
-            : `"${process.execPath}" "${path.resolve(__dirname)}" %U`;
-        const iconPath = path.join(__dirname, 'assets', 'icons', 'icon.png');
-        const desktopEntry = [
-          '[Desktop Entry]',
-          'Version=1.0',
-          'Type=Application',
-          'Name=Vellum Browser',
-          'GenericName=Web Browser',
-          'Comment=Privacy-focused Zen desktop web browser',
-          `Exec=${execCmd}`,
-          `Icon=${fs.existsSync(iconPath) ? iconPath : 'web-browser'}`,
-          'Terminal=false',
-          'Categories=Network;WebBrowser;',
-          'MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;',
-          'StartupWMClass=vellum-browser',
-          '',
-        ].join('\n');
-        fs.writeFileSync(desktopPath, desktopEntry, 'utf8');
-
-        execFile('xdg-settings', ['set', 'default-web-browser', desktopFileName], { timeout: 3500 }, () => {
-          execFile(
-            'xdg-mime',
-            ['default', desktopFileName, 'x-scheme-handler/http', 'x-scheme-handler/https', 'text/html'],
-            { timeout: 3500 },
-            async () => {
-              const isDef = await checkIsDefaultBrowser();
-              resolve({ ok: true, isDefault: isDef, openedSettings: false });
-            }
-          );
-        });
-        return;
-      } catch {
-        resolve({ ok: false, isDefault: false, openedSettings: false });
-        return;
+    let sectionEnd = lines.length;
+    for (let i = sectionStart + 1; i < lines.length; i += 1) {
+      if (/^\s*\[.+\]\s*$/.test(lines[i])) {
+        sectionEnd = i;
+        break;
       }
     }
 
-    resolve({ ok: true, isDefault: true, openedSettings: false });
-  });
+    const sectionLines = lines.slice(sectionStart + 1, sectionEnd);
+    const updatedKeys = new Set();
+    const nextSection = sectionLines.map((line) => {
+      const idx = line.indexOf('=');
+      if (idx === -1) return line;
+      const key = line.slice(0, idx).trim();
+      if (targetMimes.includes(key)) {
+        updatedKeys.add(key);
+        return `${key}=${desktopFileName}`;
+      }
+      return line;
+    });
+
+    for (const mime of targetMimes) {
+      if (!updatedKeys.has(mime)) {
+        nextSection.push(`${mime}=${desktopFileName}`);
+      }
+    }
+
+    const finalLines = [
+      ...lines.slice(0, sectionStart + 1),
+      ...nextSection,
+      ...lines.slice(sectionEnd),
+    ];
+    fs.writeFileSync(mimeAppsPath, finalLines.join('\n').replace(/\n*$/, '\n'), 'utf8');
+  } catch {
+    // Ignore mimeapps.list write errors
+  }
+}
+
+function checkLinuxMimeAppsDefault() {
+  try {
+    const configDir = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+    const mimeAppsPath = path.join(configDir, 'mimeapps.list');
+    if (!fs.existsSync(mimeAppsPath)) return false;
+    const raw = fs.readFileSync(mimeAppsPath, 'utf8');
+    return /x-scheme-handler\/http\s*=\s*[^\n]*vellum/i.test(raw);
+  } catch {
+    return false;
+  }
+}
+
+async function checkIsDefaultBrowser() {
+  if (process.platform === 'linux') {
+    const xdgRes = await runExecFile('xdg-settings', ['get', 'default-web-browser'], 2500);
+    if (xdgRes.ok && xdgRes.stdout) {
+      return /vellum/i.test(xdgRes.stdout);
+    }
+    const mimeRes = await runExecFile('xdg-mime', ['query', 'default', 'x-scheme-handler/http'], 2500);
+    if (mimeRes.ok && mimeRes.stdout) {
+      return /vellum/i.test(mimeRes.stdout);
+    }
+    if (checkLinuxMimeAppsDefault()) {
+      return true;
+    }
+    return app.isDefaultProtocolClient('http') && app.isDefaultProtocolClient('https');
+  }
+  return app.isDefaultProtocolClient('http') && app.isDefaultProtocolClient('https');
+}
+
+async function setAsDefaultBrowser() {
+  try {
+    app.setAsDefaultProtocolClient('http');
+    app.setAsDefaultProtocolClient('https');
+  } catch {
+    // Ignore
+  }
+
+  if (process.platform === 'win32') {
+    // Windows 10/11 requires user confirmation in System Default Apps settings
+    shell.openExternal('ms-settings:defaultapps').catch(() => {});
+    return { ok: true, openedSettings: true };
+  }
+
+  if (process.platform === 'linux') {
+    try {
+      const appsDir = path.join(os.homedir(), '.local', 'share', 'applications');
+      fs.mkdirSync(appsDir, { recursive: true });
+      const desktopFileName = 'vellum-browser.desktop';
+      const desktopPath = path.join(appsDir, desktopFileName);
+
+      // Extract icon outside ASAR/AppImage mount so desktop environments always find it
+      let resolvedIcon = 'web-browser';
+      try {
+        const srcIcon = path.join(__dirname, 'assets', 'icons', 'icon.png');
+        if (fs.existsSync(srcIcon)) {
+          const iconsDir = path.join(os.homedir(), '.local', 'share', 'icons', 'hicolor', '512x512', 'apps');
+          fs.mkdirSync(iconsDir, { recursive: true });
+          const destIcon = path.join(iconsDir, 'vellum-browser.png');
+          fs.writeFileSync(destIcon, fs.readFileSync(srcIcon));
+          resolvedIcon = destIcon;
+        }
+      } catch {
+        // Keep fallback icon
+      }
+
+      const execCmd = process.env.APPIMAGE
+        ? `"${process.env.APPIMAGE}" %U`
+        : app.isPackaged
+          ? `"${process.execPath}" %U`
+          : `"${process.execPath}" "${path.resolve(__dirname)}" %U`;
+
+      const desktopEntry = [
+        '[Desktop Entry]',
+        'Version=1.0',
+        'Type=Application',
+        'Name=Vellum Browser',
+        'GenericName=Web Browser',
+        'Comment=Privacy-focused Zen desktop web browser',
+        `Exec=${execCmd}`,
+        `Icon=${resolvedIcon}`,
+        'Terminal=false',
+        'Categories=Network;WebBrowser;',
+        'MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;',
+        'StartupWMClass=vellum-browser',
+        '',
+      ].join('\n');
+
+      fs.writeFileSync(desktopPath, desktopEntry, { encoding: 'utf8', mode: 0o644 });
+
+      await runExecFile('update-desktop-database', [appsDir], 2500);
+      await runExecFile('xdg-settings', ['set', 'default-web-browser', desktopFileName], 3500);
+      await runExecFile(
+        'xdg-mime',
+        ['default', desktopFileName, 'x-scheme-handler/http', 'x-scheme-handler/https'],
+        3500
+      );
+      await runExecFile(
+        'xdg-mime',
+        ['default', desktopFileName, 'text/html', 'application/xhtml+xml'],
+        2500
+      );
+      // Direct FreeDesktop mimeapps.list fallback for Arch / Hyprland / Sway / minimal WMs
+      updateLinuxMimeAppsList(desktopFileName);
+
+      const isDef = await checkIsDefaultBrowser();
+      return { ok: true, isDefault: isDef, openedSettings: false };
+    } catch {
+      return { ok: false, isDefault: false, openedSettings: false };
+    }
+  }
+
+  return { ok: true, isDefault: true, openedSettings: false };
 }
 
 let mainWindow = null;
@@ -809,8 +945,6 @@ function emitHistoryVisit(tabId, webContents) {
   });
 }
 
-const CLEAN_CHROME_UA = `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome || '130.0.0.0'} Safari/537.36`;
-
 const VELLUM_WEBSTORE_BRIDGE_SCRIPT = `
 (function() {
   if (window.__VELLUM_WEBSTORE_BRIDGE__) return;
@@ -1233,6 +1367,7 @@ function getOrCreateTabView(tabId) {
 
   view = new WebContentsView({
     webPreferences: {
+      preload: path.join(__dirname, 'tabPreload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -2134,6 +2269,16 @@ async function createMainWindow() {
   mainWindow.on('unmaximize', scheduleResizeUiView);
   mainWindow.on('enter-full-screen', scheduleResizeUiView);
   mainWindow.on('leave-full-screen', scheduleResizeUiView);
+  mainWindow.on('focus', () => {
+    checkIsDefaultBrowser().then((isDefault) => {
+      if (uiView && !uiView.webContents.isDestroyed()) {
+        uiView.webContents.send('vellum-ui-event', {
+          type: 'default-browser-status',
+          isDefault,
+        });
+      }
+    });
+  });
   mainWindow.contentView.on('bounds-changed', resizeUiView);
   mainWindow.on('closed', () => {
     detachMediaPopoverView();

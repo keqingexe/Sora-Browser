@@ -11,7 +11,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "VESPER_DEV=1 electron .",
-    "check": "node --check main.cjs && node --check preload.cjs && node --check privacy.cjs && node --check mediaScript.cjs && node --check crxInstaller.cjs && node --check extensionPreload.cjs",
+    "check": "node --check main.cjs && node --check preload.cjs && node --check tabPreload.cjs && node --check privacy.cjs && node --check mediaScript.cjs && node --check crxInstaller.cjs && node --check extensionPreload.cjs",
     "protect": "node scripts/protect.cjs",
     "build:linux": "npm run protect && electron-builder --linux",
     "build:win": "npm run protect && electron-builder --win"

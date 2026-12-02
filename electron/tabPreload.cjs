@@ -1,0 +1,83 @@
+'use strict';
+
+const { webFrame } = require('electron');
+
+const chromeFull = process.versions.chrome || '135.0.0.0';
+const chromeMajor = chromeFull.split('.')[0] || '135';
+const platformName =
+  process.platform === 'win32'
+    ? 'Windows'
+    : process.platform === 'darwin'
+      ? 'macOS'
+      : 'Linux';
+
+const stealthPatch = `
+(function() {
+  try {
+    Object.defineProperty(Navigator.prototype, 'webdriver', {
+      get: () => false,
+      configurable: true,
+    });
+  } catch (_) {}
+
+  try {
+    const cleanBrands = [
+      { brand: 'Chromium', version: ${JSON.stringify(chromeMajor)} },
+      { brand: 'Google Chrome', version: ${JSON.stringify(chromeMajor)} },
+      { brand: 'Not:A-Brand', version: '24' },
+    ];
+    const cleanFullBrands = [
+      { brand: 'Chromium', version: ${JSON.stringify(chromeFull)} },
+      { brand: 'Google Chrome', version: ${JSON.stringify(chromeFull)} },
+      { brand: 'Not:A-Brand', version: '24.0.0.0' },
+    ];
+    const plat = ${JSON.stringify(platformName)};
+    const origUAData = navigator.userAgentData;
+    const patchedUAData = {
+      brands: cleanBrands,
+      mobile: false,
+      platform: plat,
+      getHighEntropyValues: async (hints) => {
+        let base = {};
+        if (origUAData && typeof origUAData.getHighEntropyValues === 'function') {
+          try {
+            base = await origUAData.getHighEntropyValues(hints);
+          } catch (_) {}
+        }
+        return Object.assign({}, base, {
+          brands: cleanBrands,
+          fullVersionList: cleanFullBrands,
+          mobile: false,
+          platform: plat,
+          uaFullVersion: ${JSON.stringify(chromeFull)},
+        });
+      },
+      toJSON: () => ({
+        brands: cleanBrands,
+        mobile: false,
+        platform: plat,
+      }),
+    };
+    Object.defineProperty(Navigator.prototype, 'userAgentData', {
+      get: () => patchedUAData,
+      configurable: true,
+    });
+  } catch (_) {}
+
+  try {
+    if (!window.chrome) {
+      Object.defineProperty(window, 'chrome', {
+        value: { runtime: {} },
+        writable: true,
+        configurable: true,
+      });
+    }
+  } catch (_) {}
+})();
+`;
+
+try {
+  webFrame.executeJavaScript(stealthPatch, true).catch(() => {});
+} catch {
+  // Ignore if webFrame is unavailable
+}

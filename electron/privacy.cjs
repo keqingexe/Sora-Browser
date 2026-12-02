@@ -236,7 +236,6 @@ const BLOCKED_TELEMETRY_DOMAINS = [
   'cdn.segment.com',
   'amplitude.com',
   'api.amplitude.com',
-  'jnn-pa.googleapis.com',
   'sentry.io',
   'browser-intake-datadoghq.com',
   'logrocket.io',
@@ -515,23 +514,78 @@ function attachPrivacyShield(targetSession, hooks = {}) {
     callback({});
   });
 
-  // 2. Strip Third-Party Tracking Cookies + Global Privacy Control (Sec-GPC: 1) + Clean Chrome Client Hints
+  const chromeFull = process.versions.chrome || '135.0.0.0';
+  const chromeMajor = chromeFull.split('.')[0] || '135';
+  const secPlatform =
+    process.platform === 'win32'
+      ? '"Windows"'
+      : process.platform === 'darwin'
+        ? '"macOS"'
+        : '"Linux"';
+  const cleanSecChUa = `"Chromium";v="${chromeMajor}", "Google Chrome";v="${chromeMajor}", "Not:A-Brand";v="24"`;
+  const cleanSecChUaFull = `"Chromium";v="${chromeFull}", "Google Chrome";v="${chromeFull}", "Not:A-Brand";v="24.0.0.0"`;
+
+  function isGoogleAuthHost(hostname) {
+    const h = (hostname || '').toLowerCase();
+    return (
+      h === 'accounts.google.com' ||
+      h === 'accounts.youtube.com' ||
+      h === 'apis.google.com' ||
+      h.endsWith('.googleusercontent.com') ||
+      h.endsWith('.gstatic.com') ||
+      h === 'gstatic.com'
+    );
+  }
+
+  function stripElectronFromUa(ua) {
+    if (typeof ua !== 'string' || !ua) return ua;
+    return ua
+      .replace(/\s*Electron\/[^\s]+/gi, '')
+      .replace(/\s*Vellum(?:Browser)?(?:-[^\s/]+)?\/[^\s]+/gi, '')
+      .replace(/\s*vellum-browser-desktop\/[^\s]+/gi, '')
+      .replace(/\s*vesper-browser-desktop\/[^\s]+/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+
+  // 2. Strip Third-Party Tracking Cookies + Global Privacy Control (Sec-GPC: 1) + Clean Chrome UA & Client Hints
   targetSession.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
     const headers = { ...details.requestHeaders };
     headers['Sec-GPC'] = '1';
     headers['DNT'] = '1';
-    if (headers['Sec-CH-UA'] && /electron/i.test(headers['Sec-CH-UA'])) {
-      headers['Sec-CH-UA'] = '"Chromium";v="130", "Google Chrome";v="130", "Not?A_Brand";v="99"';
+
+    if (headers['User-Agent']) {
+      headers['User-Agent'] = stripElectronFromUa(headers['User-Agent']);
     }
-    if (headers['sec-ch-ua'] && /electron/i.test(headers['sec-ch-ua'])) {
-      headers['sec-ch-ua'] = '"Chromium";v="130", "Google Chrome";v="130", "Not?A_Brand";v="99"';
+    if (headers['user-agent']) {
+      headers['user-agent'] = stripElectronFromUa(headers['user-agent']);
     }
+
+    if ('Sec-CH-UA' in headers) headers['Sec-CH-UA'] = cleanSecChUa;
+    if ('sec-ch-ua' in headers) headers['sec-ch-ua'] = cleanSecChUa;
+    if ('Sec-CH-UA-Full-Version-List' in headers) {
+      headers['Sec-CH-UA-Full-Version-List'] = cleanSecChUaFull;
+    }
+    if ('sec-ch-ua-full-version-list' in headers) {
+      headers['sec-ch-ua-full-version-list'] = cleanSecChUaFull;
+    }
+    if ('Sec-CH-UA-Platform' in headers) headers['Sec-CH-UA-Platform'] = secPlatform;
+    if ('sec-ch-ua-platform' in headers) headers['sec-ch-ua-platform'] = secPlatform;
+    if ('Sec-CH-UA-Mobile' in headers) headers['Sec-CH-UA-Mobile'] = '?0';
+    if ('sec-ch-ua-mobile' in headers) headers['sec-ch-ua-mobile'] = '?0';
 
     if (state.enabled && state.blockThirdPartyCookies && details.referrer) {
       try {
-        const reqDomain = getBaseDomain(new URL(details.url).hostname);
-        const refDomain = getBaseDomain(new URL(details.referrer).hostname);
-        if (reqDomain !== refDomain && details.resourceType !== 'mainFrame') {
+        const reqHost = new URL(details.url).hostname;
+        const refHost = new URL(details.referrer).hostname;
+        const reqDomain = getBaseDomain(reqHost);
+        const refDomain = getBaseDomain(refHost);
+        if (
+          reqDomain !== refDomain &&
+          details.resourceType !== 'mainFrame' &&
+          !isGoogleAuthHost(reqHost) &&
+          !isGoogleAuthHost(refHost)
+        ) {
           delete headers['Cookie'];
           delete headers['cookie'];
         }
@@ -557,9 +611,11 @@ function attachPrivacyShield(targetSession, hooks = {}) {
 
     if (details.referrer) {
       try {
-        const reqDomain = getBaseDomain(new URL(details.url).hostname);
-        const refDomain = getBaseDomain(new URL(details.referrer).hostname);
-        if (reqDomain !== refDomain) {
+        const reqHost = new URL(details.url).hostname;
+        const refHost = new URL(details.referrer).hostname;
+        const reqDomain = getBaseDomain(reqHost);
+        const refDomain = getBaseDomain(refHost);
+        if (reqDomain !== refDomain && !isGoogleAuthHost(reqHost) && !isGoogleAuthHost(refHost)) {
           const responseHeaders = { ...details.responseHeaders };
           delete responseHeaders['set-cookie'];
           delete responseHeaders['Set-Cookie'];

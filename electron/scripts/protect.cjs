@@ -27,6 +27,7 @@ const BYTECODE_MODULES = [
 
 const OBFUSCATED_ONLY_MODULES = [
   'preload.cjs',
+  'tabPreload.cjs',
   'extensionPreload.cjs',
 ];
 
