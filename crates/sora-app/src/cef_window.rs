@@ -370,15 +370,18 @@ fn sync_cef_layout_and_tabs() {
             width: 1360,
             height: 860,
         });
+        let w = if win_bounds.width >= 100 { win_bounds.width } else { 1360 };
+        let h = if win_bounds.height >= 100 { win_bounds.height } else { 860 };
 
         if let Some(ref ui_view) = st.ui_view {
             let full = Rect {
                 x: 0,
                 y: 0,
-                width: win_bounds.width.max(1),
-                height: win_bounds.height.max(1),
+                width: w,
+                height: h,
             };
             ui_view.set_bounds(Some(&full));
+            ui_view.set_visible(1);
         }
 
         let active_is_external = st
@@ -956,6 +959,16 @@ wrap_task! {
     }
 }
 
+wrap_task! {
+    struct CefLayoutSyncTask;
+
+    impl Task {
+        fn execute(&self) {
+            sync_cef_layout_and_tabs();
+        }
+    }
+}
+
 wrap_app! {
     struct SoraCefApp {
         url: String,
@@ -984,6 +997,7 @@ wrap_app! {
             {
                 switches.push(("no-sandbox", None));
                 switches.push(("disable-gpu-sandbox", None));
+                switches.push(("disable-gpu-vsync", None));
                 switches.push(("enable-unsafe-swiftshader", None));
                 if std::env::var_os("DISPLAY").is_some() {
                     switches.push(("ozone-platform", Some("x11")));
@@ -2128,6 +2142,12 @@ wrap_window_delegate! {
             };
             let title = CefString::from("Sora Browser");
             window.set_title(Some(&title));
+            window.set_background_color(0xFF0A0C12);
+            let initial_size = Size {
+                width: 1360,
+                height: 860,
+            };
+            window.set_size(Some(&initial_size));
 
             if let Some(bv) = self.browser_view.borrow().as_ref() {
                 let mut view: View = bv.into();
@@ -2139,7 +2159,12 @@ wrap_window_delegate! {
                 });
             }
             window.show();
+            window.layout();
             sync_cef_layout_and_tabs();
+            let mut t1 = CefLayoutSyncTask::new();
+            let _ = cef::post_delayed_task(ThreadId::UI, Some(&mut t1), 150);
+            let mut t2 = CefLayoutSyncTask::new();
+            let _ = cef::post_delayed_task(ThreadId::UI, Some(&mut t2), 500);
         }
 
         fn on_window_destroyed(&self, _window: Option<&mut Window>) {
