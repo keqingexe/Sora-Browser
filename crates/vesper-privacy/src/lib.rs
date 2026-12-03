@@ -363,16 +363,18 @@ pub fn content_webview_adblock_script() -> String {
   `;
   (document.head || document.documentElement).appendChild(style);
 
-  // Auto-skip YouTube video ads if a pre-roll ad element appears
-  setInterval(function() {{
-    const skipBtn = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern');
-    if (skipBtn) skipBtn.click();
-    const adShowing = document.querySelector('.ad-showing video');
-    if (adShowing && isFinite(adShowing.duration) && adShowing.duration > 0) {{
-      adShowing.muted = true;
-      adShowing.currentTime = adShowing.duration;
-    }}
-  }}, 500);
+  // Auto-skip YouTube video ads ONLY on youtube.com (avoids polling DOM on all other sites)
+  if (/(^|\.)youtube\.com$/i.test(window.location.hostname)) {{
+    setInterval(function() {{
+      const skipBtn = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern');
+      if (skipBtn) skipBtn.click();
+      const adShowing = document.querySelector('.ad-showing video');
+      if (adShowing && isFinite(adShowing.duration) && adShowing.duration > 0) {{
+        adShowing.muted = true;
+        adShowing.currentTime = adShowing.duration;
+      }}
+    }}, 500);
+  }}
 }})();"#
     )
 }

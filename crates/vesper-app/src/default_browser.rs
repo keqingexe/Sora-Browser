@@ -201,6 +201,23 @@ pub fn set_as_default_browser() -> (bool, bool) {
                 "application/xhtml+xml",
             ])
             .status();
+        let _ = Command::new("gio")
+            .args(["mime", "x-scheme-handler/http", DESKTOP_FILE_NAME])
+            .status();
+        let _ = Command::new("gio")
+            .args(["mime", "x-scheme-handler/https", DESKTOP_FILE_NAME])
+            .status();
+        let _ = Command::new("kwriteconfig6")
+            .args([
+                "--file",
+                "kdeglobals",
+                "--group",
+                "General",
+                "--key",
+                "BrowserApplication",
+                DESKTOP_FILE_NAME,
+            ])
+            .status();
 
         update_mimeapps_list(DESKTOP_FILE_NAME);
         return (check_is_default_browser(), false);
@@ -208,6 +225,37 @@ pub fn set_as_default_browser() -> (bool, bool) {
 
     #[cfg(target_os = "windows")]
     {
+        let exe = env::current_exe()
+            .unwrap_or_else(|_| PathBuf::from("vellum-browser.exe"))
+            .display()
+            .to_string();
+        let open_cmd = format!("\"{exe}\" \"%1\"");
+        let icon_val = format!("{exe},0");
+        let exe_quoted = format!("\"{exe}\"");
+        let reg_ops: &[&[&str]] = &[
+            &["add", r"HKCU\Software\Clients\StartMenuInternet\VellumBrowser", "/ve", "/d", "Vellum Browser", "/f"],
+            &["add", r"HKCU\Software\Clients\StartMenuInternet\VellumBrowser\DefaultIcon", "/ve", "/d", &icon_val, "/f"],
+            &["add", r"HKCU\Software\Clients\StartMenuInternet\VellumBrowser\shell\open\command", "/ve", "/d", &exe_quoted, "/f"],
+            &["add", r"HKCU\Software\Clients\StartMenuInternet\VellumBrowser\Capabilities", "/v", "ApplicationName", "/d", "Vellum Browser", "/f"],
+            &["add", r"HKCU\Software\Clients\StartMenuInternet\VellumBrowser\Capabilities", "/v", "ApplicationDescription", "/d", "Privacy-first Zen desktop web browser", "/f"],
+            &["add", r"HKCU\Software\Clients\StartMenuInternet\VellumBrowser\Capabilities", "/v", "ApplicationIcon", "/d", &icon_val, "/f"],
+            &["add", r"HKCU\Software\Clients\StartMenuInternet\VellumBrowser\Capabilities\URLAssociations", "/v", "http", "/d", "VellumBrowserURL", "/f"],
+            &["add", r"HKCU\Software\Clients\StartMenuInternet\VellumBrowser\Capabilities\URLAssociations", "/v", "https", "/d", "VellumBrowserURL", "/f"],
+            &["add", r"HKCU\Software\Clients\StartMenuInternet\VellumBrowser\Capabilities\FileAssociations", "/v", ".htm", "/d", "VellumBrowserHTML", "/f"],
+            &["add", r"HKCU\Software\Clients\StartMenuInternet\VellumBrowser\Capabilities\FileAssociations", "/v", ".html", "/d", "VellumBrowserHTML", "/f"],
+            &["add", r"HKCU\Software\Clients\StartMenuInternet\VellumBrowser\Capabilities\FileAssociations", "/v", ".xhtml", "/d", "VellumBrowserHTML", "/f"],
+            &["add", r"HKCU\Software\RegisteredApplications", "/v", "Vellum Browser", "/d", r"Software\Clients\StartMenuInternet\VellumBrowser\Capabilities", "/f"],
+            &["add", r"HKCU\Software\Classes\VellumBrowserURL", "/ve", "/d", "Vellum Browser URL", "/f"],
+            &["add", r"HKCU\Software\Classes\VellumBrowserURL", "/v", "URL Protocol", "/d", "", "/f"],
+            &["add", r"HKCU\Software\Classes\VellumBrowserURL\DefaultIcon", "/ve", "/d", &icon_val, "/f"],
+            &["add", r"HKCU\Software\Classes\VellumBrowserURL\shell\open\command", "/ve", "/d", &open_cmd, "/f"],
+            &["add", r"HKCU\Software\Classes\VellumBrowserHTML", "/ve", "/d", "Vellum Browser HTML Document", "/f"],
+            &["add", r"HKCU\Software\Classes\VellumBrowserHTML\DefaultIcon", "/ve", "/d", &icon_val, "/f"],
+            &["add", r"HKCU\Software\Classes\VellumBrowserHTML\shell\open\command", "/ve", "/d", &open_cmd, "/f"],
+        ];
+        for args in reg_ops {
+            let _ = Command::new("reg.exe").args(*args).status();
+        }
         let _ = Command::new("cmd")
             .args(["/C", "start", "", "ms-settings:defaultapps"])
             .spawn();

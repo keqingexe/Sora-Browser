@@ -198,6 +198,37 @@ async function checkIsDefaultBrowser() {
   return app.isDefaultProtocolClient('http') && app.isDefaultProtocolClient('https');
 }
 
+async function registerWindowsDefaultBrowserCapabilities() {
+  const exePath = process.execPath;
+  const openCmd = `"${exePath}" "%1"`;
+  const iconVal = `${exePath},0`;
+  const regOps = [
+    ['add', 'HKCU\\Software\\Clients\\StartMenuInternet\\VellumBrowser', '/ve', '/d', 'Vellum Browser', '/f'],
+    ['add', 'HKCU\\Software\\Clients\\StartMenuInternet\\VellumBrowser\\DefaultIcon', '/ve', '/d', iconVal, '/f'],
+    ['add', 'HKCU\\Software\\Clients\\StartMenuInternet\\VellumBrowser\\shell\\open\\command', '/ve', '/d', `"${exePath}"`, '/f'],
+    ['add', 'HKCU\\Software\\Clients\\StartMenuInternet\\VellumBrowser\\Capabilities', '/v', 'ApplicationName', '/d', 'Vellum Browser', '/f'],
+    ['add', 'HKCU\\Software\\Clients\\StartMenuInternet\\VellumBrowser\\Capabilities', '/v', 'ApplicationDescription', '/d', 'Privacy-first Zen desktop web browser', '/f'],
+    ['add', 'HKCU\\Software\\Clients\\StartMenuInternet\\VellumBrowser\\Capabilities', '/v', 'ApplicationIcon', '/d', iconVal, '/f'],
+    ['add', 'HKCU\\Software\\Clients\\StartMenuInternet\\VellumBrowser\\Capabilities\\URLAssociations', '/v', 'http', '/d', 'VellumBrowserURL', '/f'],
+    ['add', 'HKCU\\Software\\Clients\\StartMenuInternet\\VellumBrowser\\Capabilities\\URLAssociations', '/v', 'https', '/d', 'VellumBrowserURL', '/f'],
+    ['add', 'HKCU\\Software\\Clients\\StartMenuInternet\\VellumBrowser\\Capabilities\\FileAssociations', '/v', '.htm', '/d', 'VellumBrowserHTML', '/f'],
+    ['add', 'HKCU\\Software\\Clients\\StartMenuInternet\\VellumBrowser\\Capabilities\\FileAssociations', '/v', '.html', '/d', 'VellumBrowserHTML', '/f'],
+    ['add', 'HKCU\\Software\\Clients\\StartMenuInternet\\VellumBrowser\\Capabilities\\FileAssociations', '/v', '.xhtml', '/d', 'VellumBrowserHTML', '/f'],
+    ['add', 'HKCU\\Software\\Clients\\StartMenuInternet\\VellumBrowser\\Capabilities\\FileAssociations', '/v', '.webp', '/d', 'VellumBrowserHTML', '/f'],
+    ['add', 'HKCU\\Software\\RegisteredApplications', '/v', 'Vellum Browser', '/d', 'Software\\Clients\\StartMenuInternet\\VellumBrowser\\Capabilities', '/f'],
+    ['add', 'HKCU\\Software\\Classes\\VellumBrowserURL', '/ve', '/d', 'Vellum Browser URL', '/f'],
+    ['add', 'HKCU\\Software\\Classes\\VellumBrowserURL', '/v', 'URL Protocol', '/d', '', '/f'],
+    ['add', 'HKCU\\Software\\Classes\\VellumBrowserURL\\DefaultIcon', '/ve', '/d', iconVal, '/f'],
+    ['add', 'HKCU\\Software\\Classes\\VellumBrowserURL\\shell\\open\\command', '/ve', '/d', openCmd, '/f'],
+    ['add', 'HKCU\\Software\\Classes\\VellumBrowserHTML', '/ve', '/d', 'Vellum Browser HTML Document', '/f'],
+    ['add', 'HKCU\\Software\\Classes\\VellumBrowserHTML\\DefaultIcon', '/ve', '/d', iconVal, '/f'],
+    ['add', 'HKCU\\Software\\Classes\\VellumBrowserHTML\\shell\\open\\command', '/ve', '/d', openCmd, '/f'],
+  ];
+  for (const args of regOps) {
+    await runExecFile('reg.exe', args, 2500);
+  }
+}
+
 async function setAsDefaultBrowser() {
   try {
     app.setAsDefaultProtocolClient('http');
@@ -207,7 +238,9 @@ async function setAsDefaultBrowser() {
   }
 
   if (process.platform === 'win32') {
-    // Windows 10/11 requires user confirmation in System Default Apps settings
+    // Register full Windows 10/11 StartMenuInternet + RegisteredApplications capabilities
+    // so "Set default" appears for Vellum Browser inside System Default Apps settings.
+    await registerWindowsDefaultBrowserCapabilities();
     shell.openExternal('ms-settings:defaultapps').catch(() => {});
     return { ok: true, openedSettings: true };
   }
@@ -269,6 +302,13 @@ async function setAsDefaultBrowser() {
         'xdg-mime',
         ['default', desktopFileName, 'text/html', 'application/xhtml+xml'],
         2500
+      );
+      await runExecFile('gio', ['mime', 'x-scheme-handler/http', desktopFileName], 2000);
+      await runExecFile('gio', ['mime', 'x-scheme-handler/https', desktopFileName], 2000);
+      await runExecFile(
+        'kwriteconfig6',
+        ['--file', 'kdeglobals', '--group', 'General', '--key', 'BrowserApplication', desktopFileName],
+        2000
       );
       // Direct FreeDesktop mimeapps.list fallback for Arch / Hyprland / Sway / minimal WMs
       updateLinuxMimeAppsList(desktopFileName);
