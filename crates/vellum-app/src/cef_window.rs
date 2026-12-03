@@ -982,7 +982,14 @@ wrap_app! {
             ];
             #[cfg(target_os = "linux")]
             {
-                switches.push(("ozone-platform", Some("x11")));
+                switches.push(("no-sandbox", None));
+                switches.push(("disable-gpu-sandbox", None));
+                switches.push(("enable-unsafe-swiftshader", None));
+                if std::env::var_os("DISPLAY").is_some() {
+                    switches.push(("ozone-platform", Some("x11")));
+                } else {
+                    switches.push(("ozone-platform-hint", Some("auto")));
+                }
                 switches.push(("disable-accelerated-video-decode", None));
                 switches.push(("disable-gpu-memory-buffer-video-frames", None));
             }
