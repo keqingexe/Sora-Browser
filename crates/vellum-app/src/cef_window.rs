@@ -14,15 +14,113 @@ use crate::server;
 use cef::{args::Args, rc::*, *};
 use serde_json::{json, Value};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Instant;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use vellum_ipc::{
     DeviceCommand, DownloadCommand, ExtensionCommand, IpcCommand, MediaCommand, SettingsCommand,
-    TabCommand, ViewportRect, WindowCommand,
+    ShieldCommand, TabCommand, ViewportRect, WindowCommand,
 };
 use vellum_storage::resolve_user_data_dir;
+
+struct CefShieldConfig {
+    enabled: bool,
+    https_upgrade: bool,
+    disabled_sites: HashSet<String>,
+}
+
+static CEF_SHIELD_CFG: OnceLock<Mutex<CefShieldConfig>> = OnceLock::new();
+
+fn cef_shield_cfg() -> &'static Mutex<CefShieldConfig> {
+    CEF_SHIELD_CFG.get_or_init(|| {
+        Mutex::new(CefShieldConfig {
+            enabled: true,
+            https_upgrade: true,
+            disabled_sites: HashSet::new(),
+        })
+    })
+}
+
+thread_local! {
+    static IO_PRIVACY_ENGINE: RefCell<vellum_privacy::PrivacyEngine> =
+        RefCell::new(vellum_privacy::PrivacyEngine::new());
+}
+
+fn is_extra_ad_or_tracker_url(url: &str) -> Option<&'static str> {
+    let lower = url.to_lowercase();
+    if lower.contains("doubleclick.net")
+        || lower.contains("googlesyndication.com")
+        || lower.contains("googleadservices.com")
+        || lower.contains("adservice.google.")
+        || lower.contains("/pagead/")
+        || lower.contains("/api/stats/ads")
+        || lower.contains("/get_midroll_info")
+        || lower.contains("/ptracking")
+        || lower.contains("ads.youtube.com")
+        || lower.contains("taboola.com")
+        || lower.contains("outbrain.com")
+        || lower.contains("amazon-adsystem.com")
+        || lower.contains("criteo.com")
+        || lower.contains("adnxs.com")
+        || lower.contains("rubiconproject.com")
+        || lower.contains("pubmatic.com")
+    {
+        return Some("Reklam");
+    }
+    if lower.contains("google-analytics.com")
+        || lower.contains("googletagmanager.com")
+        || lower.contains("connect.facebook.net")
+        || lower.contains("pixel.facebook.com")
+        || lower.contains("hotjar.com")
+        || lower.contains("mixpanel.com")
+        || lower.contains("segment.io")
+        || lower.contains("clarity.ms")
+        || lower.contains("scorecardresearch.com")
+    {
+        return Some("İzleyici");
+    }
+    if lower.contains("sentry.io")
+        || lower.contains("datadoghq.com")
+        || lower.contains("newrelic.com")
+        || lower.contains("/log_event")
+    {
+        return Some("Telemetri");
+    }
+    None
+}
+
+fn classify_blocked_category(url: &str) -> &'static str {
+    let lower = url.to_lowercase();
+    if lower.contains("analytics")
+        || lower.contains("pixel")
+        || lower.contains("track")
+        || lower.contains("hotjar")
+        || lower.contains("clarity")
+        || lower.contains("facebook")
+    {
+        "İzleyici"
+    } else if lower.contains("sentry")
+        || lower.contains("telemetry")
+        || lower.contains("metrics")
+        || lower.contains("beacon")
+        || lower.contains("log_event")
+    {
+        "Telemetri"
+    } else {
+        "Reklam"
+    }
+}
+
+fn shield_enabled_for_host(host: &str) -> bool {
+    let Ok(guard) = cef_shield_cfg().lock() else {
+        return true;
+    };
+    if !guard.enabled {
+        return false;
+    }
+    !guard.disabled_sites.contains(&host.to_lowercase())
+}
 
 #[derive(Clone)]
 struct CefDownloadRecord {
@@ -786,6 +884,31 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
             }
             _ => {}
         },
+        IpcCommand::Shield(shield_cmd) => match shield_cmd {
+            ShieldCommand::SetEnabled { enabled } => {
+                if let Ok(mut guard) = cef_shield_cfg().lock() {
+                    guard.enabled = enabled;
+                }
+            }
+            ShieldCommand::SetSiteEnabled { site, enabled } => {
+                let host = extract_origin_host(&site);
+                if !host.is_empty() {
+                    if let Ok(mut guard) = cef_shield_cfg().lock() {
+                        if enabled {
+                            guard.disabled_sites.remove(&host);
+                        } else {
+                            guard.disabled_sites.insert(host);
+                        }
+                    }
+                }
+            }
+            ShieldCommand::SetHttpsUpgrade { enabled } => {
+                if let Ok(mut guard) = cef_shield_cfg().lock() {
+                    guard.https_upgrade = enabled;
+                }
+            }
+            ShieldCommand::GetStats => {}
+        },
         _ => {}
     }
 }
@@ -1512,6 +1635,14 @@ wrap_load_handler! {
                 let notify_code = CefString::from(notify_js.as_str());
                 frame.execute_java_script(Some(&notify_code), Some(&u), 0);
 
+                // Inject cosmetic + YouTube ad-blocker script when Shield is enabled for this site
+                let host = extract_origin_host(&url);
+                if shield_enabled_for_host(&host) {
+                    let adblock_js = vellum_privacy::content_webview_adblock_script();
+                    let adblock_code = CefString::from(adblock_js.as_str());
+                    frame.execute_java_script(Some(&adblock_code), Some(&u), 0);
+                }
+
                 let ext_bundle = vellum_extensions::build_content_scripts_bundle_for_url(&url);
                 if !ext_bundle.is_empty() {
                     let ext_code = CefString::from(ext_bundle.as_str());
@@ -1787,6 +1918,121 @@ wrap_download_handler! {
     }
 }
 
+wrap_resource_request_handler! {
+    struct SoraTabResourceRequestHandler {
+        tab_id: String,
+    }
+
+    impl ResourceRequestHandler {
+        fn on_before_resource_load(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _callback: Option<&mut Callback>,
+        ) -> ReturnValue {
+            let Some(req) = request else {
+                return ReturnValue::CONTINUE;
+            };
+            let req_url = CefString::from(&req.url()).to_string();
+            if !is_external_web_url(&req_url) || is_sensitive_auth_url(&req_url) {
+                return ReturnValue::CONTINUE;
+            }
+            let req_host = extract_origin_host(&req_url);
+            if req_host == "localhost" || req_host == "127.0.0.1" || req_host.is_empty() {
+                return ReturnValue::CONTINUE;
+            }
+
+            let source_url = frame
+                .map(|f| CefString::from(&f.url()).to_string())
+                .filter(|u| is_external_web_url(u))
+                .unwrap_or_else(|| CefString::from(&req.first_party_for_cookies()).to_string());
+            let source_host = extract_origin_host(&source_url);
+            if is_sensitive_auth_url(&source_url) {
+                return ReturnValue::CONTINUE;
+            }
+
+            let is_enabled = {
+                let Ok(guard) = cef_shield_cfg().lock() else {
+                    return ReturnValue::CONTINUE;
+                };
+                guard.enabled
+                    && (source_host.is_empty() || !guard.disabled_sites.contains(&source_host))
+            };
+            if !is_enabled {
+                return ReturnValue::CONTINUE;
+            }
+
+            let blocked_category: Option<&'static str> =
+                if let Some(cat) = is_extra_ad_or_tracker_url(&req_url) {
+                    Some(cat)
+                } else {
+                    IO_PRIVACY_ENGINE.with(|cell| {
+                        let decision = cell.borrow_mut().inspect_request(
+                            &self.tab_id,
+                            &req_url,
+                            &source_url,
+                            "other",
+                        );
+                        if decision.should_block {
+                            Some(classify_blocked_category(&req_url))
+                        } else {
+                            None
+                        }
+                    })
+                };
+
+            if let Some(category) = blocked_category {
+                let ts = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                emit_cef_ui_event(
+                    "ui",
+                    json!({
+                        "type": "shield-blocked",
+                        "tabId": self.tab_id,
+                        "entry": {
+                            "url": req_url,
+                            "domain": req_host,
+                            "category": category,
+                            "timestamp": ts
+                        }
+                    }),
+                );
+                return ReturnValue::CANCEL;
+            }
+
+            ReturnValue::CONTINUE
+        }
+    }
+}
+
+wrap_request_handler! {
+    struct SoraTabRequestHandler {
+        tab_id: String,
+    }
+
+    impl RequestHandler {
+        fn resource_request_handler(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _request: Option<&mut Request>,
+            is_navigation: i32,
+            is_download: i32,
+            _request_initiator: Option<&CefString>,
+            _disable_default_handling: Option<&mut i32>,
+        ) -> Option<ResourceRequestHandler> {
+            if is_navigation == 0 && is_download == 0 {
+                Some(SoraTabResourceRequestHandler::new(self.tab_id.clone()))
+            } else {
+                None
+            }
+        }
+    }
+}
+
 wrap_client! {
     struct SoraTabClient {
         tab_id: String,
@@ -1807,6 +2053,10 @@ wrap_client! {
 
         fn permission_handler(&self) -> Option<PermissionHandler> {
             Some(SoraTabPermissionHandler::new())
+        }
+
+        fn request_handler(&self) -> Option<RequestHandler> {
+            Some(SoraTabRequestHandler::new(self.tab_id.clone()))
         }
     }
 }
