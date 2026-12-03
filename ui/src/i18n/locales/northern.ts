@@ -189,6 +189,9 @@ export const NORTHERN_LOCALES: Record<'sv' | 'no' | 'da' | 'fi' | 'pl' | 'cs', T
     minutes15: '15 min',
     minutes30: '30 min',
     off: 'Av',
+    newTabBackgroundTitle: 'Bakgrundsbild för Ny flik',
+    newTabBackgroundDesc: 'Välj en egen bild från din dator som bakgrund på Ny flik.',
+    chooseWallpaperBtn: 'Välj foto',
   },
   no: {
     newTab: 'Ny fane',
@@ -378,6 +381,9 @@ export const NORTHERN_LOCALES: Record<'sv' | 'no' | 'da' | 'fi' | 'pl' | 'cs', T
     minutes15: '15 min',
     minutes30: '30 min',
     off: 'Av',
+    newTabBackgroundTitle: 'Bakgrunnsbilde for Ny fane',
+    newTabBackgroundDesc: 'Velg et eget bilde fra datamaskinen som bakgrunn på Ny fane.',
+    chooseWallpaperBtn: 'Velg bilde',
   },
   da: {
     newTab: 'Ny fane',
@@ -567,6 +573,9 @@ export const NORTHERN_LOCALES: Record<'sv' | 'no' | 'da' | 'fi' | 'pl' | 'cs', T
     minutes15: '15 min',
     minutes30: '30 min',
     off: 'Fra',
+    newTabBackgroundTitle: 'Baggrundsbillede til Ny fane',
+    newTabBackgroundDesc: 'Vælg et brugerdefineret billede fra din computer til Ny fane-baggrunden.',
+    chooseWallpaperBtn: 'Vælg foto',
   },
   fi: {
     newTab: 'Uusi välilehti',
@@ -756,6 +765,9 @@ export const NORTHERN_LOCALES: Record<'sv' | 'no' | 'da' | 'fi' | 'pl' | 'cs', T
     minutes15: '15 min',
     minutes30: '30 min',
     off: 'Pois',
+    newTabBackgroundTitle: 'Uuden välilehden taustakuva',
+    newTabBackgroundDesc: 'Valitse oma kuva tietokoneeltasi uuden välilehden taustaksi.',
+    chooseWallpaperBtn: 'Valitse kuva',
   },
   pl: {
     newTab: 'Nowa karta',
@@ -945,6 +957,9 @@ export const NORTHERN_LOCALES: Record<'sv' | 'no' | 'da' | 'fi' | 'pl' | 'cs', T
     minutes15: '15 min',
     minutes30: '30 min',
     off: 'Wyłączone',
+    newTabBackgroundTitle: 'Zdjęcie tła nowej karty',
+    newTabBackgroundDesc: 'Wybierz własny obraz z komputera jako tło nowej karty.',
+    chooseWallpaperBtn: 'Wybierz zdjęcie',
   },
   cs: {
     newTab: 'Nová karta',
@@ -1134,5 +1149,8 @@ export const NORTHERN_LOCALES: Record<'sv' | 'no' | 'da' | 'fi' | 'pl' | 'cs', T
     minutes15: '15 min',
     minutes30: '30 min',
     off: 'Vypnuto',
+    newTabBackgroundTitle: 'Obrázek na pozadí nové karty',
+    newTabBackgroundDesc: 'Vyberte vlastní obrázek z počítače pro pozadí nové karty.',
+    chooseWallpaperBtn: 'Vybrat fotku',
   },
 };

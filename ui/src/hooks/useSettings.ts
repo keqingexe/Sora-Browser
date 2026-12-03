@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { vesperIpc } from '../ipc/vesperBridge';
+import { vellumIpc } from '../ipc/vellumBridge';
 import type { VellumSettings } from '../types/browser';
 
 const STORAGE_KEY = 'vellum.settings.v1';
 
 export const DEFAULT_SETTINGS: VellumSettings = {
   theme: 'midnight-coral',
+  newTabBackground: null,
   compactSidebar: false,
   floatingFramePadding: true,
   searchEngine: 'duckduckgo',
@@ -44,7 +45,7 @@ export function useSettings() {
       document.documentElement.dataset.theme = settings.theme;
     }
 
-    vesperIpc.send({
+    vellumIpc.send({
       domain: 'settings',
       payload: {
         action: 'apply',

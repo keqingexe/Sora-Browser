@@ -163,6 +163,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
         topSites={topSites}
         history={history}
         showQuickAccess={settings.showQuickAccess}
+        backgroundImage={settings.newTabBackground}
         onNavigate={onNavigate}
         onTogglePinSite={onTogglePinSite}
         onRemoveSite={onRemoveSite}

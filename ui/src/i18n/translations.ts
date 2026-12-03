@@ -249,6 +249,9 @@ const TR_TRANSLATIONS: TranslationDict = {
   minutes15: '15 dakika',
   minutes30: '30 dakika',
   off: 'Kapalı',
+  newTabBackgroundTitle: 'Yeni Sekme Arka Plan Fotoğrafı',
+  newTabBackgroundDesc: 'Yeni Sekme ekranının arka planı için bilgisayarınızdan özel bir fotoğraf seçin.',
+  chooseWallpaperBtn: 'Fotoğraf Seç',
 };
 
 const TRANSLATIONS: Record<LanguageCode, TranslationDict> = {

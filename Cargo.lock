@@ -3390,7 +3390,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "vellum-app"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "cef",
  "gtk",
@@ -3410,7 +3410,7 @@ dependencies = [
 
 [[package]]
 name = "vellum-cef"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "serde",
  "vellum-ipc",
@@ -3420,7 +3420,7 @@ dependencies = [
 
 [[package]]
 name = "vellum-extensions"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3429,14 +3429,14 @@ dependencies = [
 
 [[package]]
 name = "vellum-ipc"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "vellum-privacy"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "adblock",
  "serde",
@@ -3444,7 +3444,7 @@ dependencies = [
 
 [[package]]
 name = "vellum-storage"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "directories",
  "rusqlite",
@@ -3454,14 +3454,14 @@ dependencies = [
 
 [[package]]
 name = "vellum-tabs"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "vellum-updater"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "serde",
  "serde_json",

@@ -189,6 +189,9 @@ export const WESTERN_LOCALES: Record<'de' | 'fr' | 'es' | 'it' | 'pt' | 'nl', Tr
     minutes15: '15 Min.',
     minutes30: '30 Min.',
     off: 'Aus',
+    newTabBackgroundTitle: 'Neuer-Tab-Hintergrundbild',
+    newTabBackgroundDesc: 'Wähle ein eigenes Bild von deinem Computer für den Neuer-Tab-Hintergrund.',
+    chooseWallpaperBtn: 'Foto wählen',
   },
   fr: {
     newTab: 'Nouvel onglet',
@@ -378,6 +381,9 @@ export const WESTERN_LOCALES: Record<'de' | 'fr' | 'es' | 'it' | 'pt' | 'nl', Tr
     minutes15: '15 min',
     minutes30: '30 min',
     off: 'Désactivé',
+    newTabBackgroundTitle: 'Image d\'arrière-plan du Nouvel onglet',
+    newTabBackgroundDesc: 'Choisissez une image personnalisée depuis votre ordinateur pour l\'arrière-plan.',
+    chooseWallpaperBtn: 'Choisir une photo',
   },
   es: {
     newTab: 'Nueva pestaña',
@@ -567,6 +573,9 @@ export const WESTERN_LOCALES: Record<'de' | 'fr' | 'es' | 'it' | 'pt' | 'nl', Tr
     minutes15: '15 min',
     minutes30: '30 min',
     off: 'Desactivado',
+    newTabBackgroundTitle: 'Foto de fondo de Nueva pestaña',
+    newTabBackgroundDesc: 'Elige una imagen personalizada de tu ordenador para el fondo de Nueva pestaña.',
+    chooseWallpaperBtn: 'Elegir foto',
   },
   it: {
     newTab: 'Nuova scheda',
@@ -756,6 +765,9 @@ export const WESTERN_LOCALES: Record<'de' | 'fr' | 'es' | 'it' | 'pt' | 'nl', Tr
     minutes15: '15 min',
     minutes30: '30 min',
     off: 'Disattivo',
+    newTabBackgroundTitle: 'Foto di sfondo Nuova scheda',
+    newTabBackgroundDesc: 'Scegli un\'immagine personalizzata dal tuo computer per lo sfondo di Nuova scheda.',
+    chooseWallpaperBtn: 'Scegli foto',
   },
   pt: {
     newTab: 'Nova aba',
@@ -945,6 +957,9 @@ export const WESTERN_LOCALES: Record<'de' | 'fr' | 'es' | 'it' | 'pt' | 'nl', Tr
     minutes15: '15 min',
     minutes30: '30 min',
     off: 'Desativado',
+    newTabBackgroundTitle: 'Foto de fundo da Nova aba',
+    newTabBackgroundDesc: 'Escolha uma imagem personalizada do seu computador para o fundo da Nova aba.',
+    chooseWallpaperBtn: 'Escolher foto',
   },
   nl: {
     newTab: 'Nieuw tabblad',
@@ -1134,5 +1149,8 @@ export const WESTERN_LOCALES: Record<'de' | 'fr' | 'es' | 'it' | 'pt' | 'nl', Tr
     minutes15: '15 min',
     minutes30: '30 min',
     off: 'Uit',
+    newTabBackgroundTitle: 'Achtergrondfoto Nieuw tabblad',
+    newTabBackgroundDesc: 'Kies een eigen afbeelding van je computer voor de achtergrond van Nieuw tabblad.',
+    chooseWallpaperBtn: 'Foto kiezen',
   },
 };

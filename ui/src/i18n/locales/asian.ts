@@ -189,6 +189,9 @@ export const ASIAN_LOCALES: Record<'ja' | 'ko' | 'zh' | 'id' | 'vi', Translation
     minutes15: '15分',
     minutes30: '30分',
     off: 'オフ',
+    newTabBackgroundTitle: '新しいタブの背景画像',
+    newTabBackgroundDesc: '新しいタブの背景用にパソコンからカスタム画像を選択します。',
+    chooseWallpaperBtn: '画像を選択',
   },
   ko: {
     newTab: '새 탭',
@@ -378,6 +381,9 @@ export const ASIAN_LOCALES: Record<'ja' | 'ko' | 'zh' | 'id' | 'vi', Translation
     minutes15: '15분',
     minutes30: '30분',
     off: '끔',
+    newTabBackgroundTitle: '새 탭 배경 사진',
+    newTabBackgroundDesc: '새 탭 배경으로 사용할 이미지를 컴퓨터에서 선택하세요.',
+    chooseWallpaperBtn: '사진 선택',
   },
   zh: {
     newTab: '新标签页',
@@ -567,6 +573,9 @@ export const ASIAN_LOCALES: Record<'ja' | 'ko' | 'zh' | 'id' | 'vi', Translation
     minutes15: '15 分钟',
     minutes30: '30 分钟',
     off: '关闭',
+    newTabBackgroundTitle: '新标签页背景图片',
+    newTabBackgroundDesc: '从电脑中选择自定义图片作为新标签页背景。',
+    chooseWallpaperBtn: '选择图片',
   },
   id: {
     newTab: 'Tab Baru',
@@ -756,6 +765,9 @@ export const ASIAN_LOCALES: Record<'ja' | 'ko' | 'zh' | 'id' | 'vi', Translation
     minutes15: '15 mnt',
     minutes30: '30 mnt',
     off: 'Mati',
+    newTabBackgroundTitle: 'Foto Latar Belakang Tab Baru',
+    newTabBackgroundDesc: 'Pilih gambar khusus dari komputer Anda untuk latar belakang Tab Baru.',
+    chooseWallpaperBtn: 'Pilih Foto',
   },
   vi: {
     newTab: 'Thẻ mới',
@@ -945,5 +957,8 @@ export const ASIAN_LOCALES: Record<'ja' | 'ko' | 'zh' | 'id' | 'vi', Translation
     minutes15: '15 phút',
     minutes30: '30 phút',
     off: 'Tắt',
+    newTabBackgroundTitle: 'Ảnh nền Thẻ mới',
+    newTabBackgroundDesc: 'Chọn ảnh tùy chỉnh từ máy tính làm hình nền cho trang Thẻ mới.',
+    chooseWallpaperBtn: 'Chọn ảnh',
   },
 };

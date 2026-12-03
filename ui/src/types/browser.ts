@@ -100,6 +100,7 @@ export type SleepTimeoutOption = '5' | '15' | '30' | 'off';
 
 export interface VellumSettings {
   theme: ThemeId;
+  newTabBackground?: string | null;
   compactSidebar: boolean;
   floatingFramePadding: boolean;
   searchEngine: SearchEngineId;

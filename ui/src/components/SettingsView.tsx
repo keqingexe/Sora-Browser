@@ -10,6 +10,7 @@ import {
   FolderOpen,
   Github,
   Globe,
+  Image as ImageIcon,
   Instagram,
   Lock,
   Mail,
@@ -283,6 +284,43 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [backupPassphrase, setBackupPassphrase] = useState('');
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [emailCopied, setEmailCopied] = useState(false);
+  const wallpaperInputRef = useRef<HTMLInputElement>(null);
+
+  const handleWallpaperSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : null;
+      if (!dataUrl) return;
+      const img = new window.Image();
+      img.onload = () => {
+        const maxDim = 1920;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          const ratio = Math.min(maxDim / w, maxDim / h);
+          w = Math.round(w * ratio);
+          h = Math.round(h * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, w, h);
+          const compressed = canvas.toDataURL('image/jpeg', 0.88);
+          onUpdateSettings({ newTabBackground: compressed });
+        } else {
+          onUpdateSettings({ newTabBackground: dataUrl });
+        }
+      };
+      img.onerror = () => onUpdateSettings({ newTabBackground: dataUrl });
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  };
 
   const filteredCerts = useMemo(() => {
     const list = certificates?.rootCertificates ?? [];
@@ -412,6 +450,58 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
               );
             })}
+          </div>
+
+          {/* Custom New Tab Background Wallpaper Picker (right under Themes) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+            <div className="flex items-center gap-3 min-w-0">
+              {settings.newTabBackground ? (
+                <img
+                  src={settings.newTabBackground}
+                  alt="Wallpaper"
+                  className="h-10 w-16 shrink-0 rounded-lg border border-white/15 object-cover"
+                />
+              ) : (
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/[0.05]">
+                  <ImageIcon className="h-4 w-4 text-[var(--v-accent-to)]" />
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('newTabBackgroundTitle')}
+                </div>
+                <div className="mt-0.5 text-xs text-[var(--v-muted)]">
+                  {t('newTabBackgroundDesc')}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <input
+                ref={wallpaperInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleWallpaperSelected}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => wallpaperInputRef.current?.click()}
+                className="vellum-accent-gradient inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold shadow transition-opacity hover:opacity-90"
+              >
+                <ImageIcon className="h-3.5 w-3.5" />
+                {t('chooseWallpaperBtn')}
+              </button>
+              {settings.newTabBackground && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ newTabBackground: null })}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#FF5E5B]/35 bg-[#FF5E5B]/15 px-3 py-2 text-xs font-medium text-[#FF9966] transition-colors hover:bg-[#FF5E5B] hover:text-white"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {t('remove')}
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="space-y-2">

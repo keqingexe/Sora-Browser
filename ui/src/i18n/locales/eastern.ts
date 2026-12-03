@@ -189,6 +189,9 @@ export const EASTERN_LOCALES: Record<'ru' | 'uk' | 'el' | 'ar' | 'hi', Translati
     minutes15: '15 мин',
     minutes30: '30 мин',
     off: 'Выкл',
+    newTabBackgroundTitle: 'Фоновое изображение новой вкладки',
+    newTabBackgroundDesc: 'Выберите собственное изображение с компьютера для фона новой вкладки.',
+    chooseWallpaperBtn: 'Выбрать фото',
   },
   uk: {
     newTab: 'Нова вкладка',
@@ -378,6 +381,9 @@ export const EASTERN_LOCALES: Record<'ru' | 'uk' | 'el' | 'ar' | 'hi', Translati
     minutes15: '15 хв',
     minutes30: '30 хв',
     off: 'Вимк',
+    newTabBackgroundTitle: 'Фонове зображення нової вкладки',
+    newTabBackgroundDesc: 'Виберіть власне зображення з комп\'ютера для фону нової вкладки.',
+    chooseWallpaperBtn: 'Вибрати фото',
   },
   el: {
     newTab: 'Νέα καρτέλα',
@@ -567,6 +573,9 @@ export const EASTERN_LOCALES: Record<'ru' | 'uk' | 'el' | 'ar' | 'hi', Translati
     minutes15: '15 λεπ.',
     minutes30: '30 λεπ.',
     off: 'Ανενεργό',
+    newTabBackgroundTitle: 'Φωτογραφία φόντου νέας καρτέλας',
+    newTabBackgroundDesc: 'Επιλέξτε μια προσαρμοσμένη εικόνα από τον υπολογιστή σας για το φόντο.',
+    chooseWallpaperBtn: 'Επιλογή φωτογραφίας',
   },
   ar: {
     newTab: 'لسان جديد',
@@ -756,6 +765,9 @@ export const EASTERN_LOCALES: Record<'ru' | 'uk' | 'el' | 'ar' | 'hi', Translati
     minutes15: '15 دقيقة',
     minutes30: '30 دقيقة',
     off: 'متوقف',
+    newTabBackgroundTitle: 'صورة خلفية اللسان الجديد',
+    newTabBackgroundDesc: 'اختر صورة مخصصة من جهازك لخلفية صفحة اللسان الجديد.',
+    chooseWallpaperBtn: 'اختر صورة',
   },
   hi: {
     newTab: 'नया टैब',
@@ -945,5 +957,8 @@ export const EASTERN_LOCALES: Record<'ru' | 'uk' | 'el' | 'ar' | 'hi', Translati
     minutes15: '15 मिनट',
     minutes30: '30 मिनट',
     off: 'बंद',
+    newTabBackgroundTitle: 'नए टैब की पृष्ठभूमि फ़ोटो',
+    newTabBackgroundDesc: 'नए टैब की पृष्ठभूमि के लिए अपने कंप्यूटर से एक कस्टम छवि चुनें।',
+    chooseWallpaperBtn: 'फ़ोटो चुनें',
   },
 };

@@ -139,8 +139,15 @@ fn handle_connection(
         let body = request.split("\r\n\r\n").nth(1).unwrap_or("").trim();
         let response_json = match serde_json::from_str::<IpcCommand>(body) {
             Ok(cmd) => {
-                let is_ext_mutation = matches!(cmd, IpcCommand::Extension(_));
-                if !is_ext_mutation {
+                let is_post_dispatch = matches!(
+                    cmd,
+                    IpcCommand::Extension(_)
+                        | IpcCommand::Settings(
+                            vellum_ipc::SettingsCommand::SetNotificationPermission { .. }
+                                | vellum_ipc::SettingsCommand::RemoveNotificationPermission { .. }
+                        )
+                );
+                if !is_post_dispatch {
                     if let Some(ref hook) = ipc_hook {
                         hook(cmd.clone());
                     }
@@ -149,7 +156,7 @@ fn handle_connection(
                     Ok(val) => serde_json::json!({ "ok": true, "data": val }).to_string(),
                     Err(err) => serde_json::json!({ "ok": false, "error": err }).to_string(),
                 };
-                if is_ext_mutation {
+                if is_post_dispatch {
                     if let Some(ref hook) = ipc_hook {
                         hook(cmd);
                     }

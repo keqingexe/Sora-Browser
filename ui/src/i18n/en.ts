@@ -186,6 +186,9 @@ export const EN_TRANSLATIONS = {
   minutes15: '15 min',
   minutes30: '30 min',
   off: 'Off',
+  newTabBackgroundTitle: 'New Tab Background Photo',
+  newTabBackgroundDesc: 'Choose a custom image from your computer for the New Tab background.',
+  chooseWallpaperBtn: 'Choose Photo',
 } as const;
 
 export type TranslationKey = keyof typeof EN_TRANSLATIONS;

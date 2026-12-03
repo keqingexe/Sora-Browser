@@ -453,6 +453,36 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     emit_cef_ui_event("ui", json!({ "type": "site-ssl-info", "cert": cert }));
                 });
             }
+            SettingsCommand::GetNotificationPermissions
+            | SettingsCommand::SetNotificationPermission { .. }
+            | SettingsCommand::RemoveNotificationPermission { .. } => {
+                let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                if let Some(rt) = rt {
+                    std::thread::spawn(move || {
+                        if let Ok(val) = rt.dispatch(IpcCommand::Settings(
+                            SettingsCommand::GetNotificationPermissions,
+                        )) {
+                            let sites = val.get("sites").cloned().unwrap_or(json!([]));
+                            emit_cef_ui_event(
+                                "ui",
+                                json!({
+                                    "type": "notification-permissions-data",
+                                    "sites": sites
+                                }),
+                            );
+                        }
+                    });
+                }
+            }
+            SettingsCommand::TestNotification => {
+                emit_cef_ui_event("ui", json!({ "type": "play-notification-sound" }));
+                std::thread::spawn(|| {
+                    default_browser::send_os_notification(
+                        "Sora Browser",
+                        "Modern bildirim sistemi ve sesi aktif!",
+                    );
+                });
+            }
             _ => {}
         },
         IpcCommand::Device(DeviceCommand::Scan { kind }) => {
@@ -699,6 +729,61 @@ wrap_task! {
     }
 }
 
+fn cef_web_notification_bridge_script(initial_permission: &str) -> String {
+    let perm_json =
+        serde_json::to_string(initial_permission).unwrap_or_else(|_| "\"default\"".to_string());
+    format!(
+        r#"(function() {{
+  if (window.__SORA_NOTIFY_BRIDGE__) return;
+  window.__SORA_NOTIFY_BRIDGE__ = true;
+  let currentPerm = {perm_json};
+  function SoraNotification(title, options) {{
+    this.title = String(title || 'Sora Browser');
+    this.body = String((options && options.body) || '');
+    this.icon = (options && options.icon) || '';
+    this.onclick = null;
+    this.onclose = null;
+    this.onerror = null;
+    this.onshow = null;
+    if (currentPerm !== 'denied') {{
+      try {{
+        console.info('__SORA_NOTIFY__:' + JSON.stringify({{
+          origin: location.hostname || location.origin,
+          title: this.title,
+          body: this.body
+        }}));
+      }} catch (_) {{}}
+      setTimeout(() => {{
+        if (typeof this.onshow === 'function') {{ try {{ this.onshow(); }} catch (_) {{}} }}
+      }}, 10);
+    }}
+  }}
+  SoraNotification.prototype.close = function() {{
+    if (typeof this.onclose === 'function') {{ try {{ this.onclose(); }} catch (_) {{}} }}
+  }};
+  Object.defineProperty(SoraNotification, 'permission', {{
+    get: function() {{ return currentPerm; }},
+    configurable: true
+  }});
+  SoraNotification.requestPermission = function(cb) {{
+    if (currentPerm !== 'denied') {{
+      currentPerm = 'granted';
+      try {{
+        console.info('__SORA_NOTIFY_PERM__:' + (location.hostname || location.origin));
+      }} catch (_) {{}}
+    }}
+    if (typeof cb === 'function') {{
+      try {{ cb(currentPerm); }} catch (_) {{}}
+    }}
+    return Promise.resolve(currentPerm);
+  }};
+  try {{
+    window.Notification = SoraNotification;
+  }} catch (_) {{}}
+}})();"#
+    )
+}
+
 wrap_display_handler! {
     struct SoraTabDisplayHandler;
 
@@ -715,6 +800,88 @@ wrap_display_handler! {
                 return 0;
             };
             let msg = msg_cef.to_string();
+            if let Some(origin) = msg.strip_prefix("__SORA_NOTIFY_PERM__:") {
+                let origin = origin.trim().to_string();
+                let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                if let Some(rt) = rt {
+                    std::thread::spawn(move || {
+                        let _ = rt.dispatch(IpcCommand::Settings(
+                            SettingsCommand::SetNotificationPermission {
+                                origin,
+                                permission: "granted".to_string(),
+                            },
+                        ));
+                        if let Ok(val) = rt.dispatch(IpcCommand::Settings(
+                            SettingsCommand::GetNotificationPermissions,
+                        )) {
+                            let sites = val.get("sites").cloned().unwrap_or(json!([]));
+                            emit_cef_ui_event(
+                                "ui",
+                                json!({ "type": "notification-permissions-data", "sites": sites }),
+                            );
+                        }
+                    });
+                }
+                return 1;
+            }
+            if let Some(payload_raw) = msg.strip_prefix("__SORA_NOTIFY__:") {
+                if let Ok(v) = serde_json::from_str::<Value>(payload_raw) {
+                    let origin = v.get("origin").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    let title = v.get("title").and_then(|x| x.as_str()).unwrap_or("Sora Browser").to_string();
+                    let body = v.get("body").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                    std::thread::spawn(move || {
+                        let mut blocked = false;
+                        if let Some(ref rt) = rt {
+                            if let Ok(val) = rt.dispatch(IpcCommand::Settings(
+                                SettingsCommand::GetNotificationPermissions,
+                            )) {
+                                if let Some(arr) = val.get("sites").and_then(|s| s.as_array()) {
+                                    let mut found = false;
+                                    for item in arr {
+                                        let o = item.get("origin").and_then(|x| x.as_str()).unwrap_or("");
+                                        let p = item.get("permission").and_then(|x| x.as_str()).unwrap_or("");
+                                        if !origin.is_empty() && o.eq_ignore_ascii_case(&origin) {
+                                            found = true;
+                                            if p == "denied" {
+                                                blocked = true;
+                                            }
+                                            break;
+                                        }
+                                    }
+                                    if !found && !origin.is_empty() {
+                                        let _ = rt.dispatch(IpcCommand::Settings(
+                                            SettingsCommand::SetNotificationPermission {
+                                                origin: origin.clone(),
+                                                permission: "granted".to_string(),
+                                            },
+                                        ));
+                                        if let Ok(updated) = rt.dispatch(IpcCommand::Settings(
+                                            SettingsCommand::GetNotificationPermissions,
+                                        )) {
+                                            let sites = updated.get("sites").cloned().unwrap_or(json!([]));
+                                            emit_cef_ui_event(
+                                                "ui",
+                                                json!({ "type": "notification-permissions-data", "sites": sites }),
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if !blocked {
+                            emit_cef_ui_event("ui", json!({ "type": "play-notification-sound" }));
+                            let display_title = if origin.is_empty() {
+                                title
+                            } else {
+                                format!("{title} · {origin}")
+                            };
+                            default_browser::send_os_notification(&display_title, &body);
+                        }
+                    });
+                }
+                return 1;
+            }
             if let Some(ext_id) = msg.strip_prefix("__SORA_INSTALL__:") {
                 let ext_id = ext_id.trim().to_string();
                 let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
@@ -781,6 +948,11 @@ wrap_load_handler! {
                 let media_js = CefString::from(vellum_media_engine_script());
                 let u = CefString::from("");
                 frame.execute_java_script(Some(&media_js), Some(&u), 0);
+
+                // Inject real OS Notification + Sound bridge (WhatsApp Web, Discord, Gmail, etc.)
+                let notify_js = cef_web_notification_bridge_script("granted");
+                let notify_code = CefString::from(notify_js.as_str());
+                frame.execute_java_script(Some(&notify_code), Some(&u), 0);
 
                 let ext_bundle = vellum_extensions::build_content_scripts_bundle_for_url(&url);
                 if !ext_bundle.is_empty() {

@@ -9,6 +9,7 @@ interface NewTabViewProps {
   topSites: TopSiteItem[];
   history: HistoryEntry[];
   showQuickAccess?: boolean;
+  backgroundImage?: string | null;
   onNavigate: (url: string) => void;
   onTogglePinSite: (id: string) => void;
   onRemoveSite: (id: string) => void;
@@ -46,6 +47,7 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
   topSites,
   history,
   showQuickAccess = true,
+  backgroundImage = null,
   onNavigate,
   onTogglePinSite,
   onRemoveSite,
@@ -105,12 +107,29 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
   };
 
   return (
-    <div className="vellum-radial-bg flex h-full w-full flex-col items-center justify-center overflow-y-auto px-6 py-10 text-[var(--v-text)]">
+    <div
+      style={
+        backgroundImage
+          ? {
+              backgroundImage: `url(${backgroundImage})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+              backgroundRepeat: 'no-repeat',
+            }
+          : undefined
+      }
+      className={`relative flex h-full w-full flex-col items-center justify-center overflow-y-auto px-6 py-10 text-[var(--v-text)] ${
+        backgroundImage ? '' : 'vellum-radial-bg'
+      }`}
+    >
+      {backgroundImage && (
+        <div className="pointer-events-none absolute inset-0 bg-black/45" />
+      )}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 320, damping: 30 }}
-        className="flex w-full max-w-[680px] flex-col items-center"
+        className="relative z-10 flex w-full max-w-[680px] flex-col items-center"
       >
         {/* Top Center: Geometric "S" Emblem + Wide-Tracked SORA Wordmark */}
         <SoraLogo size={50} />
