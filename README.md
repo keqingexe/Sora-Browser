@@ -96,7 +96,6 @@ Sora supports browser-based hardware configurators (such as *Wooting Wootility*,
 ## Developer
 
 - **Author & Maintainer:** Yuheng Keqing (`@keqingexe`)
-- **GitHub:** [https://github.com/keqingexe](https://github.com/keqingexe)
 - **Instagram:** [@kaiser.der_nacht](https://www.instagram.com/kaiser.der_nacht/)
 - **Contact:** `yuhengkeqing.exe@gmail.com`
 
