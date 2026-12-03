@@ -1258,6 +1258,8 @@ wrap_download_handler! {
                 .to_string();
             let target_str = target_path.to_string_lossy().to_string();
 
+            let notify_name = final_filename.clone();
+
             CEF_STATE.with(|cell| {
                 let mut st = cell.borrow_mut();
                 if !st.download_order.contains(&id) {
@@ -1281,6 +1283,10 @@ wrap_download_handler! {
             let cef_target = CefString::from(target_str.as_str());
             cb.cont(Some(&cef_target), 0);
             emit_downloads_snapshot(true);
+            emit_cef_ui_event("ui", json!({ "type": "play-notification-sound" }));
+            std::thread::spawn(move || {
+                default_browser::send_os_notification("İndirme Başladı", &notify_name);
+            });
             1
         }
 

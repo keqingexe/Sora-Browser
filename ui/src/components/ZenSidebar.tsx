@@ -55,6 +55,7 @@ interface ZenSidebarProps {
   updateStatus?: UpdateStatusInfo | null;
   onInstallUpdate?: () => void;
   downloadsOpen: boolean;
+  activeDownloadCount?: number;
   mediaOpen: boolean;
   onSelectWorkspace: (ws: WorkspaceId) => void;
   onSelectTab: (tabId: string) => void;
@@ -131,6 +132,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
   updateStatus = null,
   onInstallUpdate,
   downloadsOpen,
+  activeDownloadCount = 0,
   mediaOpen,
   onSelectWorkspace,
   onSelectTab,
@@ -913,13 +915,20 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             type="button"
             onClick={onToggleDownloads}
             title={t('downloads')}
-            className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
+            className={`relative flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
               downloadsOpen
                 ? 'vellum-accent-gradient shadow-md'
-                : 'text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]'
+                : activeDownloadCount > 0
+                  ? 'bg-[var(--v-accent-soft)] text-[var(--v-accent-to)] ring-1 ring-[var(--v-accent-border)]'
+                  : 'text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]'
             }`}
           >
-            <Download className="h-4 w-4" />
+            <Download className={`h-4 w-4 ${activeDownloadCount > 0 && !downloadsOpen ? 'animate-bounce' : ''}`} />
+            {activeDownloadCount > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full vellum-accent-gradient px-1 text-[9px] font-bold shadow">
+                {activeDownloadCount}
+              </span>
+            )}
           </button>
 
           <button

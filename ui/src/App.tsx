@@ -1245,6 +1245,7 @@ export const App: React.FC = () => {
             }
           }}
           downloadsOpen={downloadsOpen}
+          activeDownloadCount={downloads.filter((d) => d.status === 'inprogress').length}
           mediaOpen={mediaOpen}
           onSelectWorkspace={handleSelectWorkspace}
           onSelectTab={handleSelectTab}
