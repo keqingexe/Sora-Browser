@@ -836,7 +836,7 @@ wrap_app! {
                 ("disable-blink-features", Some("AutomationControlled")),
                 (
                     "disable-features",
-                    Some("Vulkan,GlicActor,ActorUi,VaapiVideoDecodeLinuxGL"),
+                    Some("Vulkan,GlicActor,ActorUi,VaapiVideoDecodeLinuxGL,ThirdPartyStoragePartitioning,TrackingProtection3pcd"),
                 ),
                 ("disable-background-mode", None),
             ];
