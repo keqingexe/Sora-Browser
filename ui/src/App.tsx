@@ -179,13 +179,16 @@ function loadInitialTabsWithPinned(): BrowserTab[] {
   }
 }
 
+const LEGACY_DEFAULT_BOOKMARK_IDS = new Set(['bm-1', 'bm-2', 'bm-3', 'bm-4']);
+
 function loadPersistedBookmarks(): BookmarkItem[] {
   if (typeof window === 'undefined') return INITIAL_BOOKMARKS;
   try {
     const raw = window.localStorage.getItem(BOOKMARKS_KEY);
     if (!raw) return INITIAL_BOOKMARKS;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : INITIAL_BOOKMARKS;
+    if (!Array.isArray(parsed)) return INITIAL_BOOKMARKS;
+    return parsed.filter((item) => item && !LEGACY_DEFAULT_BOOKMARK_IDS.has(item.id));
   } catch {
     return INITIAL_BOOKMARKS;
   }
