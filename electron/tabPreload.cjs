@@ -73,6 +73,32 @@ const stealthPatch = `
       });
     }
   } catch (_) {}
+
+  try {
+    if (typeof window.Notification === 'function' && !window.__VELLUM_NOTIFY_HOOKED__) {
+      window.__VELLUM_NOTIFY_HOOKED__ = true;
+      const OrigNotification = window.Notification;
+      const WrappedNotification = function(title, options) {
+        if (OrigNotification.permission === 'granted') {
+          try { console.log('__VELLUM_PLAY_NOTIFY_SOUND__'); } catch (_) {}
+        }
+        return new OrigNotification(title, options);
+      };
+      WrappedNotification.prototype = OrigNotification.prototype;
+      Object.defineProperty(WrappedNotification, 'permission', {
+        get: () => OrigNotification.permission,
+        configurable: true,
+      });
+      WrappedNotification.requestPermission = OrigNotification.requestPermission.bind(OrigNotification);
+      if ('maxActions' in OrigNotification) {
+        Object.defineProperty(WrappedNotification, 'maxActions', {
+          get: () => OrigNotification.maxActions,
+          configurable: true,
+        });
+      }
+      window.Notification = WrappedNotification;
+    }
+  } catch (_) {}
 })();
 `;
 

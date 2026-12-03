@@ -15,7 +15,11 @@ import { useSettings } from './hooks/useSettings';
 import { useTopSites } from './hooks/useTopSites';
 import { useTranslation } from './i18n/LanguageContext';
 import { vesperIpc } from './ipc/vesperBridge';
-import type { WebStoreDetectionEvent } from './ipc/vesperBridge';
+import type {
+  NotificationPermissionEntry,
+  WebStoreDetectionEvent,
+} from './ipc/vesperBridge';
+import { playModernNotificationChime } from './utils/notificationSound';
 import type {
   BlockedRequestLog,
   BookmarkItem,
@@ -208,6 +212,7 @@ export const App: React.FC = () => {
   const [downloadsOpen, setDownloadsOpen] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [addressDropdownOpen, setAddressDropdownOpen] = useState(false);
   const [shieldEnabled, setShieldEnabled] = useState(true);
   const [shieldPanelOpen, setShieldPanelOpen] = useState(false);
   const [disabledShieldSites, setDisabledShieldSites] = useState<Record<string, boolean>>({});
@@ -230,6 +235,9 @@ export const App: React.FC = () => {
     {}
   );
   const [certificates, setCertificates] = useState<CertificateSummary | null>(null);
+  const [notificationPermissions, setNotificationPermissions] = useState<
+    NotificationPermissionEntry[]
+  >([]);
   const [browsingDataClearedAt, setBrowsingDataClearedAt] = useState<number | null>(null);
   const [cookieImportResult, setCookieImportResult] = useState<{
     imported: number;
@@ -307,6 +315,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     vesperIpc.send({ domain: 'extension', payload: { action: 'list' } });
     vesperIpc.send({ domain: 'settings', payload: { action: 'checkDefaultBrowser' } });
+    vesperIpc.send({ domain: 'settings', payload: { action: 'getNotificationPermissions' } });
     return vesperIpc.onUiEvent((ev) => {
       if (!ev) return;
       if (ev.type === 'shield-blocked' && ev.entry) {
@@ -335,6 +344,10 @@ export const App: React.FC = () => {
         });
       } else if (ev.type === 'default-browser-status') {
         setIsDefaultBrowser(Boolean(ev.isDefault));
+      } else if (ev.type === 'notification-permissions-data' && Array.isArray(ev.sites)) {
+        setNotificationPermissions(ev.sites);
+      } else if (ev.type === 'play-notification-sound') {
+        playModernNotificationChime();
       }
     });
   }, []);
@@ -344,6 +357,23 @@ export const App: React.FC = () => {
     return vesperIpc.onHistoryVisit((record) => {
       if (!record?.url) return;
       if (!record.url.startsWith('http://') && !record.url.startsWith('https://')) return;
+      try {
+        const parsed = new URL(record.url);
+        const h = parsed.hostname.toLowerCase();
+        const searchQuery =
+          (h.includes('google.') ||
+            h.includes('duckduckgo.') ||
+            h.includes('search.brave.') ||
+            h.includes('bing.')) &&
+          parsed.searchParams.get('q')
+            ? parsed.searchParams.get('q')!.trim()
+            : '';
+        if (searchQuery) {
+          addHistoryEntry(searchQuery, searchQuery, 'search');
+        }
+      } catch {
+        // Ignore malformed URL
+      }
       addHistoryEntry(record.url, record.title, 'url');
       recordVisit(record.url, record.title);
       setTabs((prev) =>
@@ -468,6 +498,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     const anyOverlayOpen =
       commandPaletteOpen ||
+      addressDropdownOpen ||
       bookmarksOpen ||
       findOpen ||
       Boolean(permissionRequest);
@@ -475,7 +506,7 @@ export const App: React.FC = () => {
       domain: 'window',
       payload: { action: 'setOverlayFocus', focused: anyOverlayOpen },
     });
-  }, [commandPaletteOpen, bookmarksOpen, findOpen, permissionRequest]);
+  }, [commandPaletteOpen, addressDropdownOpen, bookmarksOpen, findOpen, permissionRequest]);
 
   // Show floating transparent Media & Audio Engine overlay directly above WebContentsView without resizing/shifting the page
   useEffect(() => {
@@ -1163,6 +1194,11 @@ export const App: React.FC = () => {
           onTogglePinTab={handleTogglePinTab}
           onNewTab={() => handleNewTab()}
           onSaveBookmark={handleSaveBookmark}
+          onRenameBookmark={(id, newTitle) =>
+            setBookmarks((prev) =>
+              prev.map((b) => (b.id === id ? { ...b, title: newTitle } : b))
+            )
+          }
           onRemoveBookmark={(id) => setBookmarks((prev) => prev.filter((b) => b.id !== id))}
           onRemoveBookmarkByUrl={handleRemoveBookmarkByUrl}
           onCreateBookmarkFolder={handleCreateBookmarkFolder}
@@ -1206,6 +1242,8 @@ export const App: React.FC = () => {
           <TopAddressBar
             activeTab={activeTab}
             isBookmarked={bookmarks.some((b) => b.url === activeTab.url)}
+            history={history}
+            topSites={topSites}
             onNavigate={handleNavigate}
             onToggleBookmark={() => {
               if (bookmarks.some((b) => b.url === activeTab.url)) {
@@ -1218,7 +1256,9 @@ export const App: React.FC = () => {
                 );
               }
             }}
+            onRemoveHistoryEntry={removeHistoryEntry}
             onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+            onDropdownOpenChange={setAddressDropdownOpen}
           />
 
           <main
@@ -1257,6 +1297,7 @@ export const App: React.FC = () => {
             settings={settings}
             isDefaultBrowser={isDefaultBrowser}
             certificates={certificates}
+            notificationPermissions={notificationPermissions}
             browsingDataClearedAt={browsingDataClearedAt}
             cookieImportResult={cookieImportResult}
             onNavigate={handleNavigate}
@@ -1265,6 +1306,28 @@ export const App: React.FC = () => {
             }}
             onImportCookies={() => {
               vesperIpc.send({ domain: 'settings', payload: { action: 'importCookies' } });
+            }}
+            onRequestNotificationPermissions={() => {
+              vesperIpc.send({
+                domain: 'settings',
+                payload: { action: 'getNotificationPermissions' },
+              });
+            }}
+            onSetNotificationPermission={(origin, permission) => {
+              vesperIpc.send({
+                domain: 'settings',
+                payload: { action: 'setNotificationPermission', origin, permission },
+              });
+            }}
+            onRemoveNotificationPermission={(origin) => {
+              vesperIpc.send({
+                domain: 'settings',
+                payload: { action: 'removeNotificationPermission', origin },
+              });
+            }}
+            onTestNotification={() => {
+              playModernNotificationChime();
+              vesperIpc.send({ domain: 'settings', payload: { action: 'testNotification' } });
             }}
             onInstallCrx={handleInstallCrx}
             onOpenChromeWebStore={() => handleNewTab('https://chromewebstore.google.com')}

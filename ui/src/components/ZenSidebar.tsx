@@ -4,17 +4,18 @@ import {
   ArrowLeft,
   ArrowRight,
   Bookmark,
+  Check,
   ChevronDown,
   ChevronRight,
   Clock,
   Compass,
   Download,
-  ExternalLink,
   Folder,
   FolderPlus,
   Github,
   Globe,
   Headphones,
+  Pencil,
   Pin,
   PinOff,
   Plus,
@@ -59,6 +60,7 @@ interface ZenSidebarProps {
   onTogglePinTab: (tabId: string) => void;
   onNewTab: () => void;
   onSaveBookmark: (url: string, title: string, folder: string) => void;
+  onRenameBookmark: (id: string, newTitle: string) => void;
   onRemoveBookmark: (id: string) => void;
   onRemoveBookmarkByUrl: (url: string) => void;
   onCreateBookmarkFolder: (folderName: string) => void;
@@ -132,6 +134,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
   onTogglePinTab,
   onNewTab,
   onSaveBookmark: _onSaveBookmark,
+  onRenameBookmark,
   onRemoveBookmark,
   onRemoveBookmarkByUrl: _onRemoveBookmarkByUrl,
   onCreateBookmarkFolder,
@@ -157,6 +160,8 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
   const [selectedFolder, setSelectedFolder] = useState<string>('Tümü');
   const [newFolderInput, setNewFolderInput] = useState('');
   const [showNewFolderInput, setShowNewFolderInput] = useState(false);
+  const [editingBookmarkId, setEditingBookmarkId] = useState<string | null>(null);
+  const [editingBookmarkTitle, setEditingBookmarkTitle] = useState('');
   const [tabContextMenu, setTabContextMenu] = useState<{
     tabId: string;
     x: number;
@@ -451,40 +456,86 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                     {t('noBookmarksInFolder')}
                   </div>
                 ) : (
-                  visibleBookmarks.map((bm) => (
-                    <div
-                      key={bm.id}
-                      className="group flex items-center justify-between gap-1 rounded-lg px-1.5 py-1 hover:bg-white/[0.06]"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onOpenBookmark(bm.url, false)}
-                        title={bm.url}
-                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                  visibleBookmarks.map((bm) => {
+                    const isEditing = editingBookmarkId === bm.id;
+                    if (isEditing) {
+                      return (
+                        <form
+                          key={bm.id}
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const trimmed = editingBookmarkTitle.trim();
+                            if (trimmed) onRenameBookmark(bm.id, trimmed);
+                            setEditingBookmarkId(null);
+                          }}
+                          className="flex items-center gap-1 rounded-lg bg-white/[0.08] px-1.5 py-1"
+                        >
+                          <input
+                            type="text"
+                            autoFocus
+                            value={editingBookmarkTitle}
+                            onChange={(e) => setEditingBookmarkTitle(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') setEditingBookmarkId(null);
+                            }}
+                            className="min-w-0 flex-1 rounded bg-[#161B28] px-1.5 py-0.5 text-[11px] text-[#F8FAFC] outline-none ring-1 ring-[var(--v-accent-solid)]"
+                          />
+                          <button
+                            type="submit"
+                            title={t('save')}
+                            className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-[#10B981]/20 text-[#34D399] hover:bg-[#10B981]/35"
+                          >
+                            <Check className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingBookmarkId(null)}
+                            className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[#94A3B8] hover:bg-white/10 hover:text-[#F8FAFC]"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </form>
+                      );
+                    }
+
+                    return (
+                      <div
+                        key={bm.id}
+                        className="group flex items-center justify-between gap-1 rounded-lg px-1.5 py-1 hover:bg-white/[0.06]"
                       >
-                        <TabFavicon url={bm.url} size={13} />
-                        <span className="truncate text-[11.5px] text-[#F8FAFC]/90">{bm.title}</span>
-                      </button>
-                      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
                         <button
                           type="button"
-                          onClick={() => onOpenBookmark(bm.url, true)}
-                          title="Yeni Sekmede Aç"
-                          className="flex h-5 w-5 items-center justify-center rounded text-[#94A3B8] hover:bg-white/10 hover:text-[#F8FAFC]"
+                          onClick={() => onOpenBookmark(bm.url, false)}
+                          title={bm.url}
+                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
                         >
-                          <ExternalLink className="h-2.5 w-2.5" />
+                          <TabFavicon url={bm.url} size={13} />
+                          <span className="truncate text-[11.5px] text-[#F8FAFC]/90">{bm.title}</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onRemoveBookmark(bm.id)}
-                          title="Sil"
-                          className="flex h-5 w-5 items-center justify-center rounded text-[#94A3B8] hover:bg-[#FF5E5B]/25 hover:text-[#FF9966]"
-                        >
-                          <X className="h-2.5 w-2.5" />
-                        </button>
+                        <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingBookmarkId(bm.id);
+                              setEditingBookmarkTitle(bm.title);
+                            }}
+                            title={t('renameBookmark')}
+                            className="flex h-5 w-5 items-center justify-center rounded text-[#94A3B8] hover:bg-white/10 hover:text-[var(--v-accent-to)]"
+                          >
+                            <Pencil className="h-2.5 w-2.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRemoveBookmark(bm.id)}
+                            title="Sil"
+                            className="flex h-5 w-5 items-center justify-center rounded text-[#94A3B8] hover:bg-[#FF5E5B]/25 hover:text-[#FF9966]"
+                          >
+                            <X className="h-2.5 w-2.5" />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>

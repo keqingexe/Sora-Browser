@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Bell,
   Check,
   ChevronDown,
   Copy,
@@ -13,15 +14,18 @@ import {
   Lock,
   Mail,
   Palette,
+  Plus,
   Search,
   Shield,
   ShieldCheck,
   Trash2,
   Upload,
+  Volume2,
   X,
 } from 'lucide-react';
 import { useTranslation } from '../i18n/LanguageContext';
 import { SUPPORTED_LANGUAGES, type LanguagePreference } from '../i18n/translations';
+import type { NotificationPermissionEntry } from '../ipc/vesperBridge';
 import type {
   CertificateSummary,
   SearchEngineId,
@@ -34,6 +38,7 @@ interface SettingsViewProps {
   settings: VellumSettings;
   isDefaultBrowser: boolean;
   certificates: CertificateSummary | null;
+  notificationPermissions: NotificationPermissionEntry[];
   browsingDataClearedAt: number | null;
   cookieImportResult: {
     imported: number;
@@ -44,6 +49,10 @@ interface SettingsViewProps {
   onUpdateSettings: (patch: Partial<VellumSettings>) => void;
   onSetDefaultBrowser: () => void;
   onImportCookies: () => void;
+  onRequestNotificationPermissions: () => void;
+  onSetNotificationPermission: (origin: string, permission: 'granted' | 'denied') => void;
+  onRemoveNotificationPermission: (origin: string) => void;
+  onTestNotification: () => void;
   onRequestCertificates: () => void;
   onClearBrowsingData: () => void;
   onOpenUserDataFolder: () => void;
@@ -232,11 +241,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
   isDefaultBrowser,
   certificates,
+  notificationPermissions,
   browsingDataClearedAt,
   cookieImportResult,
   onUpdateSettings,
   onSetDefaultBrowser,
   onImportCookies,
+  onRequestNotificationPermissions,
+  onSetNotificationPermission,
+  onRemoveNotificationPermission,
+  onTestNotification,
   onRequestCertificates,
   onClearBrowsingData,
   onOpenUserDataFolder,
@@ -247,6 +261,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const { preference, setLanguage, t } = useTranslation();
   const [certModalOpen, setCertModalOpen] = useState(false);
   const [certSearch, setCertSearch] = useState('');
+  const [notifModalOpen, setNotifModalOpen] = useState(false);
+  const [newNotifSite, setNewNotifSite] = useState('');
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [emailCopied, setEmailCopied] = useState(false);
 
@@ -563,6 +579,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
               <div>
                 <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('notificationsTitle')}
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {t('notificationsDesc')}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {notificationPermissions.filter((s) => s.permission === 'granted').length > 0 && (
+                  <span className="rounded-full border border-[#10B981]/35 bg-[#10B981]/15 px-2.5 py-0.5 font-mono text-[11px] text-[#34D399]">
+                    {notificationPermissions.filter((s) => s.permission === 'granted').length}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onRequestNotificationPermissions();
+                    setNotifModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--v-text)] transition-colors hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
+                >
+                  <Bell className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />
+                  {t('manageNotifications')}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
                   {t('importCookiesTitle')}
                 </div>
                 <div className="text-xs text-[var(--v-muted)]">
@@ -831,6 +876,147 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </section>
       </div>
+
+      {/* Site Bildirim İzinleri Modal */}
+      <AnimatePresence>
+        {notifModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setNotifModalOpen(false)}
+              className="fixed inset-0 bg-black/70"
+            />
+
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              className="relative z-10 flex max-h-[80vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[var(--v-surface)] text-[var(--v-text)] shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+                <div className="flex items-center gap-2.5">
+                  <Bell className="h-4 w-4 text-[var(--v-accent-to)]" />
+                  <div>
+                    <h2 className="text-sm font-semibold">{t('notificationsTitle')}</h2>
+                    <p className="text-[11px] text-[var(--v-muted)]">
+                      {t('notificationsDesc')}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNotifModalOpen(false)}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Test Sound & Add Site Bar */}
+              <div className="space-y-3 border-b border-white/10 px-5 py-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={onTestNotification}
+                    className="vellum-accent-gradient inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold shadow transition-opacity hover:opacity-90"
+                  >
+                    <Volume2 className="h-3.5 w-3.5" />
+                    {t('testNotificationBtn')}
+                  </button>
+                  <span className="font-mono text-[11px] text-[var(--v-muted)]">
+                    {notificationPermissions.length} site
+                  </span>
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const cleaned = newNotifSite.trim();
+                    if (!cleaned) return;
+                    onSetNotificationPermission(cleaned, 'granted');
+                    setNewNotifSite('');
+                  }}
+                  className="flex items-center gap-2"
+                >
+                  <input
+                    type="text"
+                    value={newNotifSite}
+                    onChange={(e) => setNewNotifSite(e.target.value)}
+                    placeholder={t('addSitePlaceholder')}
+                    className="flex-1 rounded-xl border border-white/10 bg-[var(--v-input-bg)] px-3 py-2 text-xs text-[var(--v-text)] placeholder-[var(--v-muted)]/70 outline-none focus:border-[var(--v-accent-solid)]"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/[0.06] px-3 py-2 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
+                  >
+                    <Plus className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />
+                    {t('add')}
+                  </button>
+                </form>
+              </div>
+
+              {/* Site Permissions List */}
+              <div className="flex-1 space-y-2 overflow-y-auto p-5">
+                {notificationPermissions.length === 0 ? (
+                  <div className="rounded-xl border border-white/10 bg-white/[0.03] py-10 text-center text-xs text-[var(--v-muted)]">
+                    <Bell className="mx-auto mb-2.5 h-6 w-6 opacity-40" />
+                    {t('noNotificationSites')}
+                  </div>
+                ) : (
+                  notificationPermissions.map((item) => {
+                    const isAllowed = item.permission === 'granted';
+                    return (
+                      <div
+                        key={item.origin}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <Globe className="h-4 w-4 shrink-0 text-[var(--v-muted)]" />
+                          <div className="min-w-0">
+                            <div className="truncate font-mono text-xs text-[var(--v-text)]">
+                              {item.origin}
+                            </div>
+                            <span
+                              className={`text-[10.5px] font-medium ${
+                                isAllowed ? 'text-[#34D399]' : 'text-[#FF9966]'
+                              }`}
+                            >
+                              {isAllowed ? t('allowed') : t('blocked')}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2.5">
+                          <ToggleSwitch
+                            checked={isAllowed}
+                            onChange={(next) =>
+                              onSetNotificationPermission(
+                                item.origin,
+                                next ? 'granted' : 'denied'
+                              )
+                            }
+                            ariaLabel={item.origin}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => onRemoveNotificationPermission(item.origin)}
+                            title={t('remove')}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#FF5E5B]/30 bg-[#FF5E5B]/10 text-[#FF9966] transition-colors hover:bg-[#FF5E5B] hover:text-white"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Sertifika Görüntüleyici Modal */}
       <AnimatePresence>

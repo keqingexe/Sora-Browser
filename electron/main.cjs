@@ -30,7 +30,13 @@ const USER_DATA_DIR = path.join(app.getPath('appData'), 'VellumBrowser', 'UserDa
 fs.mkdirSync(USER_DATA_DIR, { recursive: true });
 app.setPath('userData', USER_DATA_DIR);
 
-// ---- 2. Chromium GPU Video (4K/60fps Linux/Wayland) + WebRTC IP Leak Protection + WebHID/USB/Serial/BT ----
+// ---- 2. Chromium GPU Video (4K/60fps Linux/Wayland) + Wayland/X11 Dock AppID + WebRTC IP Leak Protection ----
+if (process.platform === 'linux') {
+  if (typeof app.setDesktopName === 'function') {
+    app.setDesktopName('vellum-browser.desktop');
+  }
+  app.commandLine.appendSwitch('class', 'vellum-browser');
+}
 app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
@@ -1295,6 +1301,74 @@ const PROMPTED_PERMISSIONS = new Set([
 ]);
 
 const grantedOriginPermissions = new Map();
+const NOTIFICATION_PERMS_FILE = path.join(USER_DATA_DIR, 'vellum-notification-permissions.json');
+/** @type {Map<string, { origin: string, permission: 'granted' | 'denied', updatedAt: number }>} */
+const notificationPermissionsMap = new Map();
+
+function normalizeOriginKey(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    return new URL(withScheme).origin;
+  } catch {
+    return '';
+  }
+}
+
+function loadNotificationPermissions() {
+  try {
+    if (!fs.existsSync(NOTIFICATION_PERMS_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(NOTIFICATION_PERMS_FILE, 'utf8'));
+    if (Array.isArray(raw)) {
+      for (const item of raw) {
+        if (item && typeof item.origin === 'string' && (item.permission === 'granted' || item.permission === 'denied')) {
+          const origin = normalizeOriginKey(item.origin);
+          if (!origin) continue;
+          notificationPermissionsMap.set(origin, {
+            origin,
+            permission: item.permission,
+            updatedAt: Number(item.updatedAt) || Date.now(),
+          });
+          grantedOriginPermissions.set(`${origin}|notifications`, item.permission === 'granted');
+        }
+      }
+    }
+  } catch {
+    // Ignore malformed file
+  }
+}
+
+function saveNotificationPermissions() {
+  try {
+    const list = Array.from(notificationPermissionsMap.values());
+    fs.writeFileSync(NOTIFICATION_PERMS_FILE, JSON.stringify(list, null, 2), 'utf8');
+  } catch {
+    // Ignore write failure
+  }
+}
+
+function broadcastNotificationPermissions() {
+  if (!uiView || uiView.webContents.isDestroyed()) return;
+  const sites = Array.from(notificationPermissionsMap.values()).sort(
+    (a, b) => b.updatedAt - a.updatedAt
+  );
+  uiView.webContents.send('vellum-ui-event', {
+    type: 'notification-permissions-data',
+    sites,
+  });
+}
+
+function triggerNotificationChime() {
+  if (uiView && !uiView.webContents.isDestroyed()) {
+    uiView.webContents.send('vellum-ui-event', {
+      type: 'play-notification-sound',
+    });
+  }
+}
+
+loadNotificationPermissions();
 
 async function promptDevicePicker(title, message, items) {
   if (!Array.isArray(items) || items.length === 0) return null;
@@ -1376,6 +1450,15 @@ function attachWebHardwareDrivers(targetSession) {
       .then((res) => {
         const allowed = res.response === 1;
         grantedOriginPermissions.set(key, allowed);
+        if (permission === 'notifications' && origin.startsWith('http')) {
+          notificationPermissionsMap.set(origin, {
+            origin,
+            permission: allowed ? 'granted' : 'denied',
+            updatedAt: Date.now(),
+          });
+          saveNotificationPermissions();
+          broadcastNotificationPermissions();
+        }
         callback(allowed);
       })
       .catch(() => callback(false));
@@ -1475,8 +1558,18 @@ function getOrCreateTabView(tabId) {
   }
 
   // Handle one-click "Vellum'a Ekle" button clicks ONLY from authentic Chrome Web Store pages
+  // and play modern notification chime when an allowed site triggers a web Notification
   view.webContents.on('console-message', (_event, _level, message) => {
-    if (typeof message !== 'string' || !message.startsWith('__VELLUM_INSTALL_CRX__:')) return;
+    if (typeof message !== 'string') return;
+    if (message === '__VELLUM_PLAY_NOTIFY_SOUND__') {
+      const currentUrl = view.webContents.getURL() || '';
+      const origin = normalizeOriginKey(currentUrl);
+      if (origin && grantedOriginPermissions.get(`${origin}|notifications`) === true) {
+        triggerNotificationChime();
+      }
+      return;
+    }
+    if (!message.startsWith('__VELLUM_INSTALL_CRX__:')) return;
     const currentUrl = view.webContents.getURL() || '';
     const isAuthenticWebStore =
       /^https:\/\/chromewebstore\.google\.com\/detail\//i.test(currentUrl) ||
@@ -2064,6 +2157,42 @@ function handleVesperIpc(cmd) {
           type: 'certificates-data',
           data: collectCertificateSummary(),
         });
+      }
+    } else if (payload.action === 'getNotificationPermissions') {
+      broadcastNotificationPermissions();
+    } else if (payload.action === 'setNotificationPermission') {
+      const origin = normalizeOriginKey(payload.origin);
+      const perm = payload.permission === 'granted' ? 'granted' : 'denied';
+      if (origin) {
+        notificationPermissionsMap.set(origin, {
+          origin,
+          permission: perm,
+          updatedAt: Date.now(),
+        });
+        grantedOriginPermissions.set(`${origin}|notifications`, perm === 'granted');
+        saveNotificationPermissions();
+        broadcastNotificationPermissions();
+      }
+    } else if (payload.action === 'removeNotificationPermission') {
+      const origin = normalizeOriginKey(payload.origin);
+      if (origin) {
+        notificationPermissionsMap.delete(origin);
+        grantedOriginPermissions.delete(`${origin}|notifications`);
+        saveNotificationPermissions();
+        broadcastNotificationPermissions();
+      }
+    } else if (payload.action === 'testNotification') {
+      triggerNotificationChime();
+      try {
+        if (Notification.isSupported()) {
+          new Notification({
+            title: 'Vellum Browser',
+            body: 'Modern bildirim sistemi ve sesi aktif!',
+            silent: true,
+          }).show();
+        }
+      } catch {
+        // Ignore OS notification errors
       }
     } else if (payload.action === 'checkDefaultBrowser') {
       checkIsDefaultBrowser().then((isDefault) => {

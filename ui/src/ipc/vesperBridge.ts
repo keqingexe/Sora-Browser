@@ -126,6 +126,17 @@ export type IpcCommand =
   | { domain: 'settings'; payload: { action: 'checkDefaultBrowser' } }
   | { domain: 'settings'; payload: { action: 'setDefaultBrowser' } }
   | { domain: 'settings'; payload: { action: 'importCookies' } }
+  | { domain: 'settings'; payload: { action: 'getNotificationPermissions' } }
+  | {
+      domain: 'settings';
+      payload: {
+        action: 'setNotificationPermission';
+        origin: string;
+        permission: 'granted' | 'denied';
+      };
+    }
+  | { domain: 'settings'; payload: { action: 'removeNotificationPermission'; origin: string } }
+  | { domain: 'settings'; payload: { action: 'testNotification' } }
   | {
       domain: 'media';
       payload: {
@@ -246,6 +257,21 @@ export interface CookiesImportedHostEvent {
   error?: string;
 }
 
+export interface NotificationPermissionEntry {
+  origin: string;
+  permission: 'granted' | 'denied';
+  updatedAt: number;
+}
+
+export interface NotificationPermissionsDataHostEvent {
+  type: 'notification-permissions-data';
+  sites: NotificationPermissionEntry[];
+}
+
+export interface PlayNotificationSoundHostEvent {
+  type: 'play-notification-sound';
+}
+
 export type UiHostEvent =
   | ShieldBlockedHostEvent
   | OpenUrlNewTabHostEvent
@@ -254,7 +280,9 @@ export type UiHostEvent =
   | BrowsingDataClearedHostEvent
   | CertificatesDataHostEvent
   | DefaultBrowserStatusHostEvent
-  | CookiesImportedHostEvent;
+  | CookiesImportedHostEvent
+  | NotificationPermissionsDataHostEvent
+  | PlayNotificationSoundHostEvent;
 
 export interface HostDownloadRecord {
   id: string;

@@ -1,27 +1,57 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Globe, Lock, Search, Star, X } from 'lucide-react';
-import type { BrowserTab } from '../types/browser';
+import { Clock, Flame, Globe, Lock, Search, Star, X } from 'lucide-react';
+import type { BrowserTab, HistoryEntry, TopSiteItem } from '../types/browser';
 import { useTranslation } from '../i18n/LanguageContext';
 
 interface TopAddressBarProps {
   activeTab: BrowserTab;
   isBookmarked: boolean;
+  history: HistoryEntry[];
+  topSites: TopSiteItem[];
   onNavigate: (input: string) => void;
   onToggleBookmark: () => void;
+  onRemoveHistoryEntry: (id: string) => void;
   onOpenCommandPalette: () => void;
+  onDropdownOpenChange?: (open: boolean) => void;
+}
+
+interface OmniboxSuggestion {
+  key: string;
+  kind: 'topsite' | 'url' | 'search';
+  title: string;
+  value: string;
+  displayUrl?: string;
+  completionText: string;
+  visitCount?: number;
+  historyId?: string;
+  score: number;
+}
+
+function cleanHostDisplay(url: string): string {
+  return url
+    .replace(/^https?:\/\//i, '')
+    .replace(/^www\./i, '')
+    .replace(/\/$/, '');
 }
 
 export const TopAddressBar: React.FC<TopAddressBarProps> = ({
   activeTab,
   isBookmarked,
+  history,
+  topSites,
   onNavigate,
   onToggleBookmark,
+  onRemoveHistoryEntry,
   onOpenCommandPalette,
+  onDropdownOpenChange,
 }) => {
   const { t } = useTranslation();
   const [focused, setFocused] = useState(false);
   const [inputValue, setInputValue] = useState('');
+  const [isDirty, setIsDirty] = useState(false);
+  const [selectedIndex, setSelectedIndex] = useState<number>(-1);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const isInternalNewTab =
@@ -39,164 +69,438 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
   useEffect(() => {
     if (!focused) {
       setInputValue(formattedDisplayUrl);
+      setIsDirty(false);
+      setSelectedIndex(-1);
     }
   }, [formattedDisplayUrl, focused]);
 
+  const suggestions = useMemo<OmniboxSuggestion[]>(() => {
+    const q = (isDirty ? inputValue : '').trim().toLowerCase();
+    const seen = new Set<string>();
+    const items: OmniboxSuggestion[] = [];
+
+    // 1. Frequently visited / pinned sites (TopSites)
+    for (const site of topSites) {
+      const hostClean = cleanHostDisplay(site.url);
+      const dedupeKey = `url:${hostClean.toLowerCase()}`;
+      if (seen.has(dedupeKey)) continue;
+
+      const hostLower = hostClean.toLowerCase();
+      const titleLower = site.title.toLowerCase();
+      let score = 0;
+
+      if (!q) {
+        score = 100 + Math.min(site.visitCount * 4, 80) + (site.pinned ? 30 : 0);
+      } else if (hostLower.startsWith(q)) {
+        score = 500 + Math.min(site.visitCount * 5, 100) + (site.pinned ? 25 : 0);
+      } else if (titleLower.startsWith(q)) {
+        score = 380 + Math.min(site.visitCount * 4, 80);
+      } else if (hostLower.includes(q) || titleLower.includes(q)) {
+        score = 220 + Math.min(site.visitCount * 3, 60);
+      }
+
+      if (score > 0) {
+        seen.add(dedupeKey);
+        items.push({
+          key: `top-${site.id}`,
+          kind: 'topsite',
+          title: site.title,
+          value: site.url,
+          displayUrl: hostClean,
+          completionText: hostClean,
+          visitCount: site.visitCount,
+          score,
+        });
+      }
+    }
+
+    // 2. History entries (both past searches and visited URLs)
+    for (let idx = 0; idx < history.length; idx += 1) {
+      const entry = history[idx];
+      const recencyBonus = Math.max(0, 60 - idx);
+
+      if (entry.type === 'search') {
+        const text = entry.queryOrUrl.trim();
+        const lower = text.toLowerCase();
+        const dedupeKey = `search:${lower}`;
+        if (!text || seen.has(dedupeKey)) continue;
+
+        let score = 0;
+        if (!q) {
+          score = 90 + recencyBonus;
+        } else if (lower.startsWith(q)) {
+          score = 440 + recencyBonus;
+        } else if (lower.includes(q)) {
+          score = 200 + recencyBonus;
+        }
+
+        if (score > 0) {
+          seen.add(dedupeKey);
+          items.push({
+            key: `hist-s-${entry.id}`,
+            kind: 'search',
+            title: text,
+            value: text,
+            completionText: text,
+            historyId: entry.id,
+            score,
+          });
+        }
+      } else {
+        const urlClean = cleanHostDisplay(entry.queryOrUrl);
+        const urlLower = urlClean.toLowerCase();
+        const titleLower = entry.title.toLowerCase();
+        const dedupeKey = `url:${urlLower}`;
+        if (!urlClean || seen.has(dedupeKey)) continue;
+
+        let score = 0;
+        if (!q) {
+          score = 75 + recencyBonus;
+        } else if (urlLower.startsWith(q)) {
+          score = 460 + recencyBonus;
+        } else if (titleLower.startsWith(q)) {
+          score = 320 + recencyBonus;
+        } else if (urlLower.includes(q) || titleLower.includes(q)) {
+          score = 180 + recencyBonus;
+        }
+
+        if (score > 0) {
+          seen.add(dedupeKey);
+          items.push({
+            key: `hist-u-${entry.id}`,
+            kind: 'url',
+            title: entry.title,
+            value: entry.queryOrUrl,
+            displayUrl: urlClean,
+            completionText: urlClean,
+            historyId: entry.id,
+            score,
+          });
+        }
+      }
+    }
+
+    items.sort((a, b) => b.score - a.score);
+    return items.slice(0, 8);
+  }, [history, topSites, inputValue, isDirty]);
+
+  // Inline type-ahead completion (Chrome/Brave Omnibox style)
+  const inlineCompletion = useMemo(() => {
+    if (!focused || !isDirty) return null;
+    const raw = inputValue;
+    if (!raw || raw.startsWith(' ')) return null;
+    const lower = raw.toLowerCase();
+    const match = suggestions.find((s) =>
+      s.completionText.toLowerCase().startsWith(lower) &&
+      s.completionText.length > raw.length
+    );
+    if (!match) return null;
+    return {
+      suggestion: match,
+      suffix: match.completionText.slice(raw.length),
+    };
+  }, [focused, isDirty, inputValue, suggestions]);
+
+  const showDropdown = focused && suggestions.length > 0;
+
+  useEffect(() => {
+    onDropdownOpenChange?.(showDropdown);
+  }, [showDropdown, onDropdownOpenChange]);
+
+  useEffect(() => {
+    return () => onDropdownOpenChange?.(false);
+  }, [onDropdownOpenChange]);
+
+  const commitNavigation = (target: string) => {
+    const cleaned = target.trim();
+    if (!cleaned) return;
+    setFocused(false);
+    setIsDirty(false);
+    setSelectedIndex(-1);
+    inputRef.current?.blur();
+    onNavigate(cleaned);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = inputValue.trim();
-    if (!cleaned) return;
-    onNavigate(cleaned);
-    setFocused(false);
-    inputRef.current?.blur();
+    if (selectedIndex >= 0 && selectedIndex < suggestions.length) {
+      commitNavigation(suggestions[selectedIndex].value);
+      return;
+    }
+    if (
+      inlineCompletion &&
+      (inlineCompletion.suggestion.kind === 'topsite' || inlineCompletion.suggestion.kind === 'url') &&
+      !inputValue.includes(' ')
+    ) {
+      commitNavigation(inlineCompletion.suggestion.value);
+      return;
+    }
+    commitNavigation(inputValue);
   };
 
   return (
     <motion.div
+      ref={containerRef}
       initial={{ opacity: 0, y: -8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-      className="relative flex h-[44px] w-full shrink-0 items-center justify-center px-1"
+      className="relative z-40 flex h-[44px] w-full shrink-0 items-center justify-center px-1"
     >
-      <motion.form
-        onSubmit={handleSubmit}
-        animate={{
-          scale: focused ? 1.006 : 1,
-        }}
-        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-        style={
-          focused
-            ? {
-                borderColor: 'var(--v-accent-solid)',
-                boxShadow: '0 0 0 1px var(--v-accent-solid), 0 8px 26px -10px var(--v-accent-from)',
-              }
-            : undefined
-        }
-        className={`relative flex h-9 w-full max-w-3xl items-center gap-2.5 overflow-hidden rounded-xl border px-3 transition-colors duration-200 ${
-          focused
-            ? 'bg-[var(--v-input-bg)]'
-            : 'border-white/10 bg-white/[0.05] hover:border-white/20 hover:bg-white/[0.08]'
-        }`}
-      >
-        {/* Left status / search icon */}
-        <motion.span
-          key={isInternalNewTab ? 'search' : activeTab.isSecure ? 'lock' : 'globe'}
-          initial={{ opacity: 0, scale: 0.8 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.16 }}
-          className="flex shrink-0 items-center justify-center"
-        >
-          {isInternalNewTab || focused ? (
-            <Search
-              className={`h-3.5 w-3.5 transition-colors ${
-                focused ? 'text-[var(--v-accent-to)]' : 'text-[var(--v-muted)]'
-              }`}
-            />
-          ) : activeTab.isSecure ? (
-            <Lock className="h-3.5 w-3.5 text-[#10B981]" />
-          ) : (
-            <Globe className="h-3.5 w-3.5 text-[var(--v-muted)]" />
-          )}
-        </motion.span>
-
-        {/* Editable URL / Search Input */}
-        <input
-          ref={inputRef}
-          type="text"
-          value={inputValue}
-          onChange={(e) => setInputValue(e.target.value)}
-          onFocus={(e) => {
-            setFocused(true);
-            e.currentTarget.select();
+      <div className="relative w-full max-w-3xl">
+        <motion.form
+          onSubmit={handleSubmit}
+          animate={{
+            scale: focused ? 1.006 : 1,
           }}
-          onBlur={() => {
-            setFocused(false);
-            setInputValue(formattedDisplayUrl);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              setFocused(false);
-              setInputValue(formattedDisplayUrl);
-              inputRef.current?.blur();
-            }
-          }}
-          placeholder={t('searchPlaceholder')}
-          spellCheck={false}
-          autoComplete="off"
-          className="min-w-0 flex-1 bg-transparent text-[12.5px] font-normal text-[var(--v-text)] placeholder-[var(--v-muted)]/75 outline-none"
-        />
-
-        {/* Clear button while typing */}
-        <AnimatePresence>
-          {focused && inputValue.length > 0 && (
-            <motion.button
-              type="button"
-              initial={{ opacity: 0, scale: 0.7 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.7 }}
-              transition={{ duration: 0.12 }}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                setInputValue('');
-                inputRef.current?.focus();
-              }}
-              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
-            >
-              <X className="h-3 w-3" />
-            </motion.button>
-          )}
-        </AnimatePresence>
-
-        {/* Shortcut hint pill when unfocused */}
-        {!focused && (
-          <button
-            type="button"
-            onClick={onOpenCommandPalette}
-            title="Ctrl+K"
-            className="hidden sm:inline-flex shrink-0 items-center rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-[var(--v-muted)] transition-colors hover:border-white/25 hover:text-[var(--v-text)]"
-          >
-            Ctrl+K
-          </button>
-        )}
-
-        {/* Animated Star Bookmark Toggle */}
-        <motion.button
-          type="button"
-          disabled={!canBookmark}
-          whileTap={canBookmark ? { scale: 0.82 } : undefined}
-          animate={isBookmarked ? { scale: [1, 1.22, 1] } : { scale: 1 }}
-          transition={{ duration: 0.25 }}
-          onClick={onToggleBookmark}
-          title={isBookmarked ? t('editBookmark') : t('addBookmark')}
-          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-colors disabled:opacity-30 ${
-            isBookmarked
-              ? 'text-[var(--v-accent-to)]'
-              : 'text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]'
+          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+          style={
+            focused
+              ? {
+                  borderColor: 'var(--v-accent-solid)',
+                  boxShadow:
+                    '0 0 0 1px var(--v-accent-solid), 0 8px 26px -10px var(--v-accent-from)',
+                }
+              : undefined
+          }
+          className={`relative flex h-9 w-full items-center gap-2.5 overflow-hidden rounded-xl border px-3 transition-colors duration-200 ${
+            focused
+              ? 'bg-[var(--v-input-bg)]'
+              : 'border-white/10 bg-white/[0.05] hover:border-white/20 hover:bg-white/[0.08]'
           }`}
         >
-          <Star className={`h-3.5 w-3.5 ${isBookmarked ? 'fill-current' : ''}`} />
-        </motion.button>
+          {/* Left status / search icon */}
+          <motion.span
+            key={isInternalNewTab ? 'search' : activeTab.isSecure ? 'lock' : 'globe'}
+            initial={{ opacity: 0, scale: 0.8 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.16 }}
+            className="flex shrink-0 items-center justify-center"
+          >
+            {isInternalNewTab || focused ? (
+              <Search
+                className={`h-3.5 w-3.5 transition-colors ${
+                  focused ? 'text-[var(--v-accent-to)]' : 'text-[var(--v-muted)]'
+                }`}
+              />
+            ) : activeTab.isSecure ? (
+              <Lock className="h-3.5 w-3.5 text-[#10B981]" />
+            ) : (
+              <Globe className="h-3.5 w-3.5 text-[var(--v-muted)]" />
+            )}
+          </motion.span>
 
-        {/* Smooth loading progress bar along the bottom edge */}
-        <AnimatePresence>
-          {activeTab.isLoading && (
-            <motion.div
-              initial={{ scaleX: 0, opacity: 0.9 }}
-              animate={{
-                scaleX: Math.max(0.15, Math.min(1, (activeTab.loadProgress || 35) / 100)),
-                opacity: 1,
+          {/* Editable URL / Search Input with Inline Ghost Autocomplete */}
+          <div className="relative flex min-w-0 flex-1 items-center">
+            {inlineCompletion && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre text-[12.5px] font-normal"
+              >
+                <span className="invisible">{inputValue}</span>
+                <span className="text-[var(--v-muted)]/55">{inlineCompletion.suffix}</span>
+              </div>
+            )}
+            <input
+              ref={inputRef}
+              type="text"
+              value={inputValue}
+              onChange={(e) => {
+                setInputValue(e.target.value);
+                setIsDirty(true);
+                setSelectedIndex(-1);
               }}
-              exit={{ scaleX: 1, opacity: 0 }}
-              transition={{ duration: 0.25, ease: 'easeOut' }}
-              style={{
-                originX: 0,
-                background: 'linear-gradient(90deg, var(--v-accent-from), var(--v-accent-to))',
+              onFocus={(e) => {
+                setFocused(true);
+                setSelectedIndex(-1);
+                e.currentTarget.select();
               }}
-              className="pointer-events-none absolute bottom-0 left-0 h-[2px] w-full"
+              onBlur={(e) => {
+                if (containerRef.current?.contains(e.relatedTarget as Node)) return;
+                setFocused(false);
+                setIsDirty(false);
+                setSelectedIndex(-1);
+                setInputValue(formattedDisplayUrl);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setFocused(false);
+                  setIsDirty(false);
+                  setSelectedIndex(-1);
+                  setInputValue(formattedDisplayUrl);
+                  inputRef.current?.blur();
+                } else if (e.key === 'ArrowDown') {
+                  if (suggestions.length > 0) {
+                    e.preventDefault();
+                    setSelectedIndex((prev) => (prev + 1) % suggestions.length);
+                  }
+                } else if (e.key === 'ArrowUp') {
+                  if (suggestions.length > 0) {
+                    e.preventDefault();
+                    setSelectedIndex((prev) =>
+                      prev <= 0 ? suggestions.length - 1 : prev - 1
+                    );
+                  }
+                } else if (
+                  (e.key === 'Tab' ||
+                    (e.key === 'ArrowRight' &&
+                      e.currentTarget.selectionStart === inputValue.length)) &&
+                  inlineCompletion
+                ) {
+                  e.preventDefault();
+                  setInputValue(inlineCompletion.suggestion.completionText);
+                  setIsDirty(true);
+                }
+              }}
+              placeholder={t('searchPlaceholder')}
+              spellCheck={false}
+              autoComplete="off"
+              className="relative z-10 w-full bg-transparent text-[12.5px] font-normal text-[var(--v-text)] placeholder-[var(--v-muted)]/75 outline-none"
             />
+          </div>
+
+          {/* Clear button while typing */}
+          <AnimatePresence>
+            {focused && inputValue.length > 0 && (
+              <motion.button
+                type="button"
+                initial={{ opacity: 0, scale: 0.7 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.7 }}
+                transition={{ duration: 0.12 }}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setInputValue('');
+                  setIsDirty(true);
+                  setSelectedIndex(-1);
+                  inputRef.current?.focus();
+                }}
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
+              >
+                <X className="h-3 w-3" />
+              </motion.button>
+            )}
+          </AnimatePresence>
+
+          {/* Shortcut hint pill when unfocused */}
+          {!focused && (
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              title="Ctrl+K"
+              className="hidden sm:inline-flex shrink-0 items-center rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-[var(--v-muted)] transition-colors hover:border-white/25 hover:text-[var(--v-text)]"
+            >
+              Ctrl+K
+            </button>
+          )}
+
+          {/* Animated Star Bookmark Toggle */}
+          <motion.button
+            type="button"
+            disabled={!canBookmark}
+            whileTap={canBookmark ? { scale: 0.82 } : undefined}
+            animate={isBookmarked ? { scale: [1, 1.22, 1] } : { scale: 1 }}
+            transition={{ duration: 0.25 }}
+            onClick={onToggleBookmark}
+            title={isBookmarked ? t('editBookmark') : t('addBookmark')}
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-colors disabled:opacity-30 ${
+              isBookmarked
+                ? 'text-[var(--v-accent-to)]'
+                : 'text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]'
+            }`}
+          >
+            <Star className={`h-3.5 w-3.5 ${isBookmarked ? 'fill-current' : ''}`} />
+          </motion.button>
+
+          {/* Smooth loading progress bar along the bottom edge */}
+          <AnimatePresence>
+            {activeTab.isLoading && (
+              <motion.div
+                initial={{ scaleX: 0, opacity: 0.9 }}
+                animate={{
+                  scaleX: Math.max(0.15, Math.min(1, (activeTab.loadProgress || 35) / 100)),
+                  opacity: 1,
+                }}
+                exit={{ scaleX: 1, opacity: 0 }}
+                transition={{ duration: 0.25, ease: 'easeOut' }}
+                style={{
+                  originX: 0,
+                  background: 'linear-gradient(90deg, var(--v-accent-from), var(--v-accent-to))',
+                }}
+                className="pointer-events-none absolute bottom-0 left-0 h-[2px] w-full"
+              />
+            )}
+          </AnimatePresence>
+        </motion.form>
+
+        {/* Omnibox Autocomplete Dropdown (Past Searches + Frequent & Visited URLs) */}
+        <AnimatePresence>
+          {showDropdown && (
+            <motion.div
+              initial={{ opacity: 0, y: -6, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -4, scale: 0.99 }}
+              transition={{ duration: 0.14 }}
+              className="absolute left-0 right-0 top-[42px] z-50 overflow-hidden rounded-2xl border border-white/15 bg-[var(--v-surface)] p-1.5 shadow-2xl"
+            >
+              <div className="max-h-72 overflow-y-auto space-y-0.5">
+                {suggestions.map((item, idx) => {
+                  const isActive = idx === selectedIndex;
+                  return (
+                    <div
+                      key={item.key}
+                      onMouseEnter={() => setSelectedIndex(idx)}
+                      className={`group flex items-center justify-between gap-2 rounded-xl px-3 py-2 transition-colors ${
+                        isActive ? 'bg-white/[0.1]' : 'hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => commitNavigation(item.value)}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                      >
+                        {item.kind === 'search' ? (
+                          <Search className="h-3.5 w-3.5 shrink-0 text-[var(--v-accent-to)]" />
+                        ) : item.kind === 'topsite' ? (
+                          <Flame className="h-3.5 w-3.5 shrink-0 text-[var(--v-accent-from)]" />
+                        ) : (
+                          <Clock className="h-3.5 w-3.5 shrink-0 text-[var(--v-muted)]" />
+                        )}
+                        <span className="truncate text-[12.5px] font-medium text-[var(--v-text)]">
+                          {item.title}
+                        </span>
+                        {item.displayUrl && (
+                          <span className="min-w-0 truncate font-mono text-[11px] text-[var(--v-muted)]/75">
+                            — {item.displayUrl}
+                          </span>
+                        )}
+                      </button>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {item.kind === 'topsite' && item.visitCount && item.visitCount > 1 && (
+                          <span className="rounded-md border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10px] text-[var(--v-muted)]">
+                            {item.visitCount}×
+                          </span>
+                        )}
+                        {item.historyId && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => onRemoveHistoryEntry(item.historyId!)}
+                            className="flex h-5 w-5 items-center justify-center rounded-md text-[var(--v-muted)]/60 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[#FF5E5B]/20 hover:text-[#FF9966]"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </motion.div>
           )}
         </AnimatePresence>
-      </motion.form>
+      </div>
     </motion.div>
   );
 };

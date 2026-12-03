@@ -55,24 +55,51 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [selectedIndex, setSelectedIndex] = useState(-1);
   const searchBoxRef = useRef<HTMLDivElement>(null);
 
   const filteredHistory = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const searchOnly = history.filter((item) => item.type === 'search');
+    const source = searchOnly.length > 0 ? searchOnly : history;
     const list = q
-      ? history.filter(
+      ? source.filter(
           (item) =>
             item.queryOrUrl.toLowerCase().includes(q) || item.title.toLowerCase().includes(q)
         )
-      : history;
+      : source;
     return list.slice(0, 7);
   }, [history, query]);
 
+  const inlineGhost = useMemo(() => {
+    const raw = query;
+    if (!dropdownOpen || !raw || raw.startsWith(' ')) return null;
+    const lower = raw.toLowerCase();
+    const match = filteredHistory.find(
+      (item) =>
+        item.queryOrUrl.toLowerCase().startsWith(lower) && item.queryOrUrl.length > raw.length
+    );
+    if (!match) return null;
+    return {
+      full: match.queryOrUrl,
+      suffix: match.queryOrUrl.slice(raw.length),
+    };
+  }, [dropdownOpen, query, filteredHistory]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (selectedIndex >= 0 && selectedIndex < filteredHistory.length) {
+      const picked = filteredHistory[selectedIndex];
+      setDropdownOpen(false);
+      setSelectedIndex(-1);
+      onNavigate(picked.queryOrUrl);
+      setQuery('');
+      return;
+    }
     const trimmed = query.trim();
     if (!trimmed) return;
     setDropdownOpen(false);
+    setSelectedIndex(-1);
     onNavigate(trimmed);
     setQuery('');
   };
@@ -106,20 +133,51 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
             className="flex h-[52px] w-full items-center gap-3.5 rounded-2xl border border-white/10 bg-[#161B28] px-5 transition-colors duration-200 focus-within:border-[#FF7B54] focus-within:shadow-[0_0_20px_rgba(255,94,91,0.2)]"
           >
             <Search className="h-[18px] w-[18px] shrink-0 text-[#94A3B8]" />
-            <input
-              type="text"
-              value={query}
-              onFocus={() => setDropdownOpen(true)}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setDropdownOpen(true);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') setDropdownOpen(false);
-              }}
-              placeholder={t('searchPlaceholder')}
-              className="w-full bg-transparent text-[14.5px] text-[#F8FAFC] placeholder-[#94A3B8]/80 outline-none"
-            />
+            <div className="relative flex min-w-0 flex-1 items-center">
+              {inlineGhost && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre text-[14.5px]"
+                >
+                  <span className="invisible">{query}</span>
+                  <span className="text-[#94A3B8]/55">{inlineGhost.suffix}</span>
+                </div>
+              )}
+              <input
+                type="text"
+                value={query}
+                onFocus={() => setDropdownOpen(true)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setSelectedIndex(-1);
+                  setDropdownOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setDropdownOpen(false);
+                    setSelectedIndex(-1);
+                  } else if (e.key === 'ArrowDown' && filteredHistory.length > 0) {
+                    e.preventDefault();
+                    setSelectedIndex((prev) => (prev + 1) % filteredHistory.length);
+                  } else if (e.key === 'ArrowUp' && filteredHistory.length > 0) {
+                    e.preventDefault();
+                    setSelectedIndex((prev) =>
+                      prev <= 0 ? filteredHistory.length - 1 : prev - 1
+                    );
+                  } else if (
+                    (e.key === 'Tab' ||
+                      (e.key === 'ArrowRight' &&
+                        e.currentTarget.selectionStart === query.length)) &&
+                    inlineGhost
+                  ) {
+                    e.preventDefault();
+                    setQuery(inlineGhost.full);
+                  }
+                }}
+                placeholder={t('searchPlaceholder')}
+                className="relative z-10 w-full bg-transparent text-[14.5px] text-[#F8FAFC] placeholder-[#94A3B8]/80 outline-none"
+              />
+            </div>
           </form>
 
           {dropdownOpen && filteredHistory.length > 0 && (
@@ -141,10 +199,13 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
               </div>
 
               <div className="max-h-64 overflow-y-auto p-1.5">
-                {filteredHistory.map((item) => (
+                {filteredHistory.map((item, idx) => (
                   <div
                     key={item.id}
-                    className="group flex items-center justify-between gap-2 rounded-xl px-3 py-2 transition-colors hover:bg-white/[0.06]"
+                    onMouseEnter={() => setSelectedIndex(idx)}
+                    className={`group flex items-center justify-between gap-2 rounded-xl px-3 py-2 transition-colors ${
+                      idx === selectedIndex ? 'bg-white/[0.1]' : 'hover:bg-white/[0.06]'
+                    }`}
                   >
                     <button
                       type="button"

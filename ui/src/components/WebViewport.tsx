@@ -26,7 +26,7 @@ import type {
   TopSiteItem,
   VellumSettings,
 } from '../types/browser';
-import { vesperIpc } from '../ipc/vesperBridge';
+import { vesperIpc, type NotificationPermissionEntry } from '../ipc/vesperBridge';
 import { useTranslation } from '../i18n/LanguageContext';
 import { NewTabView } from './NewTabView';
 import { SettingsView } from './SettingsView';
@@ -42,6 +42,7 @@ interface WebViewportProps {
   settings: VellumSettings;
   isDefaultBrowser: boolean;
   certificates: CertificateSummary | null;
+  notificationPermissions: NotificationPermissionEntry[];
   browsingDataClearedAt: number | null;
   cookieImportResult: {
     imported: number;
@@ -52,6 +53,10 @@ interface WebViewportProps {
   onNavigate: (url: string) => void;
   onSetDefaultBrowser: () => void;
   onImportCookies: () => void;
+  onRequestNotificationPermissions: () => void;
+  onSetNotificationPermission: (origin: string, permission: 'granted' | 'denied') => void;
+  onRemoveNotificationPermission: (origin: string) => void;
+  onTestNotification: () => void;
   onInstallCrx: (rawInput: string) => void;
   onOpenChromeWebStore: () => void;
   onUpdateSettings: (patch: Partial<VellumSettings>) => void;
@@ -93,11 +98,16 @@ export const WebViewport: React.FC<WebViewportProps> = ({
   settings,
   isDefaultBrowser,
   certificates,
+  notificationPermissions,
   browsingDataClearedAt,
   cookieImportResult,
   onNavigate,
   onSetDefaultBrowser,
   onImportCookies,
+  onRequestNotificationPermissions,
+  onSetNotificationPermission,
+  onRemoveNotificationPermission,
+  onTestNotification,
   onInstallCrx,
   onOpenChromeWebStore,
   onUpdateSettings,
@@ -500,11 +510,16 @@ export const WebViewport: React.FC<WebViewportProps> = ({
         settings={settings}
         isDefaultBrowser={isDefaultBrowser}
         certificates={certificates}
+        notificationPermissions={notificationPermissions}
         browsingDataClearedAt={browsingDataClearedAt}
         cookieImportResult={cookieImportResult}
         onUpdateSettings={onUpdateSettings}
         onSetDefaultBrowser={onSetDefaultBrowser}
         onImportCookies={onImportCookies}
+        onRequestNotificationPermissions={onRequestNotificationPermissions}
+        onSetNotificationPermission={onSetNotificationPermission}
+        onRemoveNotificationPermission={onRemoveNotificationPermission}
+        onTestNotification={onTestNotification}
         onRequestCertificates={onRequestCertificates}
         onClearBrowsingData={onClearBrowsingData}
         onOpenUserDataFolder={onOpenUserDataFolder}
