@@ -10,6 +10,7 @@ import {
   FolderOpen,
   Github,
   Globe,
+  Handshake,
   Image as ImageIcon,
   Instagram,
   Lock,
@@ -63,6 +64,7 @@ interface SettingsViewProps {
   onOpenAbout: () => void;
   onOpenDeveloperGithub: () => void;
   onOpenDeveloperInstagram: () => void;
+  onOpenPartnerKoonOs?: () => void;
   updateStatus?: UpdateStatusInfo | null;
   backupMessage?: string | null;
   onExportBackup?: (passphrase: string) => void;
@@ -268,6 +270,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenAbout,
   onOpenDeveloperGithub,
   onOpenDeveloperInstagram,
+  onOpenPartnerKoonOs,
   updateStatus = null,
   backupMessage = null,
   onExportBackup,
@@ -283,6 +286,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [newNotifSite, setNewNotifSite] = useState('');
   const [backupPassphrase, setBackupPassphrase] = useState('');
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [partnerAvatarFailed, setPartnerAvatarFailed] = useState(false);
   const [emailCopied, setEmailCopied] = useState(false);
   const wallpaperInputRef = useRef<HTMLInputElement>(null);
 
@@ -917,7 +921,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
               <div>
                 <div className="text-sm font-medium text-[var(--v-text)]">
-                  {t('updatesTitle')} (v{updateStatus?.currentVersion || '0.4.0'})
+                  {t('updatesTitle')} (v{updateStatus?.currentVersion || '1.2.0'})
                 </div>
                 <div className="text-xs text-[var(--v-muted)]">
                   {updateStatus?.updateAvailable
@@ -953,6 +957,64 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               className="rounded-xl border border-white/10 bg-white/[0.05] px-4 py-2 text-xs text-[var(--v-muted)] transition-all hover:border-[var(--v-accent-solid)] hover:bg-white/[0.09] hover:text-[var(--v-text)]"
             >
               {t('aboutLicenses')}
+            </button>
+          </div>
+        </section>
+
+        {/* 5. İş Birliği / Partnership Card */}
+        <section className="space-y-3">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--v-muted)]">
+            <Handshake className="h-4 w-4 text-[var(--v-accent-to)]" />
+            <span>{t('partnershipSection')}</span>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--v-accent-border)] bg-[var(--v-accent-soft)] p-4 shadow-sm">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, var(--v-accent-from), var(--v-accent-to))',
+                }}
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl p-[2px] shadow-md"
+              >
+                {partnerAvatarFailed ? (
+                  <div className="flex h-full w-full items-center justify-center rounded-[14px] bg-[var(--v-surface)] font-serif text-sm font-semibold text-[var(--v-text)]">
+                    KO
+                  </div>
+                ) : (
+                  <img
+                    src="https://github.com/egehansimarikk.png?size=160"
+                    alt="Koon OS"
+                    onError={() => setPartnerAvatarFailed(true)}
+                    className="h-full w-full rounded-[14px] bg-[var(--v-surface)] object-cover"
+                  />
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-[var(--v-text)]">
+                    Koon OS
+                  </span>
+                  <span className="shrink-0 rounded-full border border-[var(--v-accent-border)] bg-[var(--v-surface)]/70 px-2 py-0.5 text-[10px] font-semibold text-[var(--v-accent-to)]">
+                    {t('partnerBadge')}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-[var(--v-muted)]">
+                  {t('koonOsPartnerDesc')}
+                </p>
+                <div className="mt-1 truncate font-mono text-[10.5px] text-[var(--v-muted)]/80">
+                  github.com/egehansimarikk/koon-os
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenPartnerKoonOs}
+              className="vellum-accent-gradient inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-lg transition-opacity hover:opacity-90"
+            >
+              <Github className="h-4 w-4" />
+              <span>{t('visitPartnerRepo')}</span>
+              <ExternalLink className="h-3.5 w-3.5 opacity-85" />
             </button>
           </div>
         </section>

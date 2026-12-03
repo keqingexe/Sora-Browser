@@ -1429,6 +1429,9 @@ export const App: React.FC = () => {
             onOpenDeveloperInstagram={() =>
               handleNewTab('https://www.instagram.com/kaiser.der_nacht/')
             }
+            onOpenPartnerKoonOs={() =>
+              handleNewTab('https://github.com/egehansimarikk/koon-os')
+            }
             updateStatus={updateStatus}
             backupMessage={backupMessage}
             onExportBackup={(passphrase) => {
