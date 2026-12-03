@@ -1,0 +1,8 @@
+[package]
+name = "vellum-ipc"
+version.workspace = true
+edition.workspace = true
+description = "Typed JSON-RPC IPC protocol bridging Vellum Browser React UI and Rust/CEF Core"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

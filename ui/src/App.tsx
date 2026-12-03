@@ -3,6 +3,7 @@ import { Copy, Minus, PanelLeft, Square, X } from 'lucide-react';
 import { ZenSidebar } from './components/ZenSidebar';
 import { BookmarkDrawer } from './components/BookmarkDrawer';
 import { CommandPalette } from './components/CommandPalette';
+import { DevicePickerModal } from './components/DevicePickerModal';
 import { DownloadPanel } from './components/DownloadPanel';
 import { FindInPageBar } from './components/FindInPageBar';
 import { MediaControlPopover } from './components/MediaControlPopover';
@@ -14,11 +15,14 @@ import { useSearchHistory } from './hooks/useSearchHistory';
 import { useSettings } from './hooks/useSettings';
 import { useTopSites } from './hooks/useTopSites';
 import { useTranslation } from './i18n/LanguageContext';
-import { vesperIpc } from './ipc/vesperBridge';
+import { vellumIpc } from './ipc/vellumBridge';
 import type {
+  HardwareDeviceInfo,
   NotificationPermissionEntry,
+  SiteSslCertInfo,
+  UpdateStatusInfo,
   WebStoreDetectionEvent,
-} from './ipc/vesperBridge';
+} from './ipc/vellumBridge';
 import { playModernNotificationChime } from './utils/notificationSound';
 import type {
   BlockedRequestLog,
@@ -82,8 +86,8 @@ function normalizeNavigationInput(
   rawQuery: string;
 } {
   const trimmed = raw.trim();
-  if (trimmed.startsWith('vesper://') || trimmed.startsWith('vellum://')) {
-    const normalized = trimmed.replace(/^vellum:\/\//, 'vesper://');
+  if (trimmed.startsWith('vesper://') || trimmed.startsWith('vellum://') || trimmed.startsWith('sora://')) {
+    const normalized = trimmed.replace(/^(sora|vellum):\/\//, 'vesper://');
     const page = normalized.replace('vesper://', '');
     const titleMap: Record<string, string> = {
       newtab: 'Yeni Sekme',
@@ -95,7 +99,7 @@ function normalizeNavigationInput(
     };
     return {
       url: normalized,
-      title: titleMap[page] ?? `Vellum · ${page}`,
+      title: titleMap[page] ?? `Sora · ${page}`,
       isSecure: true,
       kind: 'internal',
       rawQuery: trimmed,
@@ -238,6 +242,15 @@ export const App: React.FC = () => {
   const [notificationPermissions, setNotificationPermissions] = useState<
     NotificationPermissionEntry[]
   >([]);
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatusInfo | null>(null);
+  const [devicePickerOpen, setDevicePickerOpen] = useState(false);
+  const [hardwareDevices, setHardwareDevices] = useState<HardwareDeviceInfo[]>([]);
+  const [siteSslModalCert, setSiteSslModalCert] = useState<SiteSslCertInfo | null>(null);
+  const [extensionPopup, setExtensionPopup] = useState<{
+    extensionId: string;
+    popupUrl: string;
+  } | null>(null);
+  const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [browsingDataClearedAt, setBrowsingDataClearedAt] = useState<number | null>(null);
   const [cookieImportResult, setCookieImportResult] = useState<{
     imported: number;
@@ -313,10 +326,10 @@ export const App: React.FC = () => {
 
   // Listen to live host events from Electron (shield logs, context-menu new tab, extensions)
   useEffect(() => {
-    vesperIpc.send({ domain: 'extension', payload: { action: 'list' } });
-    vesperIpc.send({ domain: 'settings', payload: { action: 'checkDefaultBrowser' } });
-    vesperIpc.send({ domain: 'settings', payload: { action: 'getNotificationPermissions' } });
-    return vesperIpc.onUiEvent((ev) => {
+    vellumIpc.send({ domain: 'extension', payload: { action: 'list' } });
+    vellumIpc.send({ domain: 'settings', payload: { action: 'checkDefaultBrowser' } });
+    vellumIpc.send({ domain: 'settings', payload: { action: 'getNotificationPermissions' } });
+    return vellumIpc.onUiEvent((ev) => {
       if (!ev) return;
       if (ev.type === 'shield-blocked' && ev.entry) {
         setBlockedLogsByTab((prev) => {
@@ -348,13 +361,25 @@ export const App: React.FC = () => {
         setNotificationPermissions(ev.sites);
       } else if (ev.type === 'play-notification-sound') {
         playModernNotificationChime();
+      } else if (ev.type === 'update-status' && ev.status) {
+        setUpdateStatus(ev.status);
+      } else if (ev.type === 'hardware-devices-data' && Array.isArray(ev.devices)) {
+        setHardwareDevices(ev.devices);
+      } else if (ev.type === 'site-ssl-info' && ev.cert) {
+        setSiteSslModalCert(ev.cert);
+      } else if (ev.type === 'extension-popup-open' && ev.popupUrl) {
+        setExtensionPopup({ extensionId: ev.extensionId, popupUrl: ev.popupUrl });
+      } else if (ev.type === 'backup-result') {
+        setBackupMessage(
+          ev.ok ? t('backupCompleted') : ev.error || t('backupCanceled')
+        );
       }
     });
   }, []);
 
   // Automatically record real web page visits (link clicks, in-page navigation, title updates)
   useEffect(() => {
-    return vesperIpc.onHistoryVisit((record) => {
+    return vellumIpc.onHistoryVisit((record) => {
       if (!record?.url) return;
       if (!record.url.startsWith('http://') && !record.url.startsWith('https://')) return;
       try {
@@ -393,7 +418,7 @@ export const App: React.FC = () => {
 
   // Listen to live downloads streamed from Electron `will-download` (`downloads-updated`)
   useEffect(() => {
-    return vesperIpc.onDownloadsUpdated((list) => {
+    return vellumIpc.onDownloadsUpdated((list) => {
       if (!Array.isArray(list)) return;
       setDownloads(
         list.map((item) => ({
@@ -412,7 +437,7 @@ export const App: React.FC = () => {
 
   // Listen to Chrome Web Store extension page detection for one-click install banner
   useEffect(() => {
-    return vesperIpc.onWebStoreDetected((info) => {
+    return vellumIpc.onWebStoreDetected((info) => {
       if (!info?.tabId) return;
       setWebStoreByTab((prev) => ({
         ...prev,
@@ -428,7 +453,7 @@ export const App: React.FC = () => {
     setCrxStatus(null);
     setExtensionError(null);
     try {
-      const result = await vesperIpc.installCrxExtension(cleaned);
+      const result = await vellumIpc.installCrxExtension(cleaned);
       if (result.ok) {
         setCrxStatus({
           type: 'success',
@@ -469,7 +494,7 @@ export const App: React.FC = () => {
       if (key === lastKey) return;
       lastKey = key;
 
-      vesperIpc.send({
+      vellumIpc.send({
         domain: 'window',
         payload: {
           action: 'resizeViewport',
@@ -501,16 +526,31 @@ export const App: React.FC = () => {
       addressDropdownOpen ||
       bookmarksOpen ||
       findOpen ||
-      Boolean(permissionRequest);
-    vesperIpc.send({
+      devicePickerOpen ||
+      Boolean(siteSslModalCert) ||
+      Boolean(extensionPopup) ||
+      Boolean(permissionRequest) ||
+      (!vellumIpc.usesExternalPopovers && (mediaOpen || downloadsOpen));
+    vellumIpc.send({
       domain: 'window',
       payload: { action: 'setOverlayFocus', focused: anyOverlayOpen },
     });
-  }, [commandPaletteOpen, addressDropdownOpen, bookmarksOpen, findOpen, permissionRequest]);
+  }, [
+    commandPaletteOpen,
+    addressDropdownOpen,
+    bookmarksOpen,
+    findOpen,
+    devicePickerOpen,
+    siteSslModalCert,
+    extensionPopup,
+    permissionRequest,
+    mediaOpen,
+    downloadsOpen,
+  ]);
 
   // Show floating transparent Media & Audio Engine overlay directly above WebContentsView without resizing/shifting the page
   useEffect(() => {
-    vesperIpc.send({
+    vellumIpc.send({
       domain: 'window',
       payload: {
         action: 'setMediaPopover',
@@ -549,7 +589,7 @@ export const App: React.FC = () => {
 
   // Show floating transparent Downloads overlay directly above WebContentsView without hiding/shifting the page
   useEffect(() => {
-    vesperIpc.send({
+    vellumIpc.send({
       domain: 'window',
       payload: {
         action: 'setDownloadsPopover',
@@ -613,7 +653,7 @@ export const App: React.FC = () => {
           return t;
         })
       );
-      vesperIpc.send({
+      vellumIpc.send({
         domain: 'tab',
         payload: { action: 'activate', tab_id: tabId, url: target?.url },
       });
@@ -650,7 +690,7 @@ export const App: React.FC = () => {
       ]);
       setActiveWorkspace(targetWs);
       setActiveTabId(id);
-      vesperIpc.send({
+      vellumIpc.send({
         domain: 'tab',
         payload: { action: 'create', tab_id: id, url: normalized.url, activate: true },
       });
@@ -661,7 +701,7 @@ export const App: React.FC = () => {
           addHistoryEntry(normalized.url, normalized.title, 'url');
           recordVisit(normalized.url, normalized.title);
         }
-        vesperIpc.send({
+        vellumIpc.send({
           domain: 'history',
           payload: { action: 'recordVisit', url: normalized.url, title: normalized.title },
         });
@@ -676,8 +716,8 @@ export const App: React.FC = () => {
   }, [handleNewTab]);
 
   const handleOpenInternalTab = useCallback(
-    (targetUrl: 'vellum://settings' | 'vellum://history' | 'vellum://extensions', title: string) => {
-      const legacyUrl = targetUrl.replace(/^vellum:\/\//, 'vesper://');
+    (targetUrl: 'sora://settings' | 'sora://history' | 'sora://extensions', title: string) => {
+      const legacyUrl = targetUrl.replace(/^sora:\/\//, 'vesper://');
       const existing = tabs.find((t) => t.url === targetUrl || t.url === legacyUrl);
       if (existing) {
         handleSelectTab(existing.id);
@@ -707,7 +747,7 @@ export const App: React.FC = () => {
         newTab,
       ]);
       setActiveTabId(id);
-      vesperIpc.send({
+      vellumIpc.send({
         domain: 'tab',
         payload: { action: 'create', tab_id: id, url: targetUrl, activate: true },
       });
@@ -780,7 +820,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      vesperIpc.send({ domain: 'tab', payload: { action: 'close', tab_id: tabId } });
+      vellumIpc.send({ domain: 'tab', payload: { action: 'close', tab_id: tabId } });
       setBlockedLogsByTab((prev) => {
         if (!(tabId in prev)) return prev;
         const copy = { ...prev };
@@ -794,7 +834,7 @@ export const App: React.FC = () => {
         setTabs([freshTab]);
         setActiveTabId(freshTab.id);
         setActiveWorkspace(freshTab.workspace);
-        vesperIpc.send({
+        vellumIpc.send({
           domain: 'tab',
           payload: { action: 'activate', tab_id: freshTab.id, url: freshTab.url },
         });
@@ -812,7 +852,7 @@ export const App: React.FC = () => {
         );
         setActiveTabId(fallback.id);
         setActiveWorkspace(fallback.workspace);
-        vesperIpc.send({
+        vellumIpc.send({
           domain: 'tab',
           payload: { action: 'activate', tab_id: fallback.id, url: fallback.url },
         });
@@ -828,7 +868,7 @@ export const App: React.FC = () => {
       setTabs((prev) => {
         const others = prev.filter((t) => t.workspace !== activeWorkspace);
         const next = [...others, ...reorderedWsTabs];
-        vesperIpc.send({
+        vellumIpc.send({
           domain: 'tab',
           payload: { action: 'reorder', tab_ids: next.map((t) => t.id) },
         });
@@ -865,7 +905,7 @@ export const App: React.FC = () => {
         })
       );
 
-      vesperIpc.send({
+      vellumIpc.send({
         domain: 'tab',
         payload: { action: 'navigate', tab_id: targetId, url },
       });
@@ -877,7 +917,7 @@ export const App: React.FC = () => {
           addHistoryEntry(url, title, 'url');
           recordVisit(url, title);
         }
-        vesperIpc.send({
+        vellumIpc.send({
           domain: 'history',
           payload: { action: 'recordVisit', url, title },
         });
@@ -898,8 +938,8 @@ export const App: React.FC = () => {
           : t
       )
     );
-    vesperIpc.send({ domain: 'tab', payload: { action: 'goBack', tab_id: activeTab.id } });
-    vesperIpc.send({
+    vellumIpc.send({ domain: 'tab', payload: { action: 'goBack', tab_id: activeTab.id } });
+    vellumIpc.send({
       domain: 'tab',
       payload: { action: 'navigate', tab_id: activeTab.id, url: prevUrl },
     });
@@ -917,8 +957,8 @@ export const App: React.FC = () => {
           : t
       )
     );
-    vesperIpc.send({ domain: 'tab', payload: { action: 'goForward', tab_id: activeTab.id } });
-    vesperIpc.send({
+    vellumIpc.send({ domain: 'tab', payload: { action: 'goForward', tab_id: activeTab.id } });
+    vellumIpc.send({
       domain: 'tab',
       payload: { action: 'navigate', tab_id: activeTab.id, url: nextUrl },
     });
@@ -926,7 +966,7 @@ export const App: React.FC = () => {
   }, [activeTab, triggerLoadingAnimation]);
 
   const handleReload = useCallback(() => {
-    vesperIpc.send({
+    vellumIpc.send({
       domain: 'tab',
       payload: { action: 'reload', tab_id: activeTab.id, ignore_cache: false },
     });
@@ -938,7 +978,7 @@ export const App: React.FC = () => {
       prev.map((t) => {
         if (t.id !== tabId) return t;
         const nextMuted = !t.isMuted;
-        vesperIpc.send({
+        vellumIpc.send({
           domain: 'media',
           payload: { action: 'setMuted', tab_id: tabId, muted: nextMuted },
         });
@@ -962,7 +1002,7 @@ export const App: React.FC = () => {
         return t;
       })
     );
-    vesperIpc.send({ domain: 'tab', payload: { action: 'sleepInactive' } });
+    vellumIpc.send({ domain: 'tab', payload: { action: 'sleepInactive' } });
   }, [activeTabId]);
 
   const handleToggleShield = useCallback(() => {
@@ -972,9 +1012,9 @@ export const App: React.FC = () => {
         const nextEnabled = !currentlyEnabled;
         if (nextEnabled && !shieldEnabled) {
           setShieldEnabled(true);
-          vesperIpc.send({ domain: 'shield', payload: { action: 'setEnabled', enabled: true } });
+          vellumIpc.send({ domain: 'shield', payload: { action: 'setEnabled', enabled: true } });
         }
-        vesperIpc.send({
+        vellumIpc.send({
           domain: 'shield',
           payload: { action: 'setSiteEnabled', site: activeSiteHost, enabled: nextEnabled },
         });
@@ -985,7 +1025,7 @@ export const App: React.FC = () => {
 
     setShieldEnabled((prev) => {
       const next = !prev;
-      vesperIpc.send({ domain: 'shield', payload: { action: 'setEnabled', enabled: next } });
+      vellumIpc.send({ domain: 'shield', payload: { action: 'setEnabled', enabled: next } });
       return next;
     });
   }, [activeSiteHost, shieldEnabled]);
@@ -1004,10 +1044,10 @@ export const App: React.FC = () => {
       setFindQuery(q);
       if (!q.trim()) {
         setFindMatch({ active: 0, total: 0 });
-        vesperIpc.send({ domain: 'tab', payload: { action: 'stopFinding', tab_id: activeTab.id } });
+        vellumIpc.send({ domain: 'tab', payload: { action: 'stopFinding', tab_id: activeTab.id } });
         return;
       }
-      vesperIpc.send({
+      vellumIpc.send({
         domain: 'tab',
         payload: {
           action: 'findInPage',
@@ -1026,7 +1066,7 @@ export const App: React.FC = () => {
   const handleFindNext = useCallback(
     (forward: boolean) => {
       if (!findQuery.trim()) return;
-      vesperIpc.send({
+      vellumIpc.send({
         domain: 'tab',
         payload: {
           action: 'findInPage',
@@ -1046,7 +1086,7 @@ export const App: React.FC = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'F12') {
         e.preventDefault();
-        vesperIpc.send({
+        vellumIpc.send({
           domain: 'tab',
           payload: { action: 'openDevTools', tab_id: activeTab.id },
         });
@@ -1071,7 +1111,7 @@ export const App: React.FC = () => {
         setFindOpen(true);
       } else if (key === 'p') {
         e.preventDefault();
-        vesperIpc.send({ domain: 'tab', payload: { action: 'print', tab_id: activeTab.id } });
+        vellumIpc.send({ domain: 'tab', payload: { action: 'print', tab_id: activeTab.id } });
         window.print();
       }
     };
@@ -1086,12 +1126,12 @@ export const App: React.FC = () => {
         onMouseDown={(e) => {
           if (e.button !== 0) return;
           if ((e.target as HTMLElement).closest('.vesper-no-drag')) return;
-          vesperIpc.send({ domain: 'window', payload: { action: 'startDrag' } });
+          vellumIpc.send({ domain: 'window', payload: { action: 'startDrag' } });
         }}
         onDoubleClick={(e) => {
           if ((e.target as HTMLElement).closest('.vesper-no-drag')) return;
           setWindowState((s) => ({ ...s, isMaximized: !s.isMaximized }));
-          vesperIpc.send({ domain: 'window', payload: { action: 'toggleMaximize' } });
+          vellumIpc.send({ domain: 'window', payload: { action: 'toggleMaximize' } });
         }}
         className="vesper-drag-region flex h-[36px] w-full shrink-0 items-center justify-between px-2.5"
       >
@@ -1103,13 +1143,13 @@ export const App: React.FC = () => {
               setSidebarCollapsed(next);
               updateSettings({ compactSidebar: next });
             }}
-            title="Yan Paneli Daralt / Genişlet (Ctrl+B)"
+            title={t('toggleSidebar')}
             className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)]"
           >
             <PanelLeft className="h-4 w-4" />
           </button>
           <span className="font-serif text-xs font-semibold tracking-[0.28em] text-[var(--v-text)]/85">
-            VELLUM
+            SORA
           </span>
         </div>
 
@@ -1118,9 +1158,9 @@ export const App: React.FC = () => {
           <button
             onClick={() => {
               setWindowState((s) => ({ ...s, isMinimized: true }));
-              vesperIpc.send({ domain: 'window', payload: { action: 'minimize' } });
+              vellumIpc.send({ domain: 'window', payload: { action: 'minimize' } });
             }}
-            aria-label="Küçült"
+            aria-label={t('minimize')}
             className="flex h-7 w-8 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-white/[0.08] hover:text-[#F8FAFC]"
           >
             <Minus className="h-3.5 w-3.5" />
@@ -1129,9 +1169,9 @@ export const App: React.FC = () => {
           <button
             onClick={() => {
               setWindowState((s) => ({ ...s, isMaximized: !s.isMaximized }));
-              vesperIpc.send({ domain: 'window', payload: { action: 'toggleMaximize' } });
+              vellumIpc.send({ domain: 'window', payload: { action: 'toggleMaximize' } });
             }}
-            aria-label={windowState.isMaximized ? 'Önceki Boyut' : 'Ekranı Kapla'}
+            aria-label={windowState.isMaximized ? t('restore') : t('maximize')}
             className="flex h-7 w-8 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-white/[0.08] hover:text-[#F8FAFC]"
           >
             {windowState.isMaximized ? (
@@ -1143,9 +1183,9 @@ export const App: React.FC = () => {
 
           <button
             onClick={() => {
-              vesperIpc.send({ domain: 'window', payload: { action: 'close' } });
+              vellumIpc.send({ domain: 'window', payload: { action: 'close' } });
             }}
-            aria-label="Kapat"
+            aria-label={t('close')}
             className="flex h-7 w-8 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-[#FF5E5B] hover:text-white"
           >
             <X className="h-3.5 w-3.5" />
@@ -1175,8 +1215,23 @@ export const App: React.FC = () => {
           crxInstalling={crxInstalling}
           onInstallWebStoreExt={(extId) => handleInstallCrx(extId)}
           showDefaultBrowserPrompt={!isDefaultBrowser && !defaultBrowserDismissed}
+          updateStatus={updateStatus}
+          onInstallUpdate={() => {
+            if (updateStatus?.downloadUrl && updateStatus?.assetName) {
+              vellumIpc.send({
+                domain: 'settings',
+                payload: {
+                  action: 'installUpdate',
+                  download_url: updateStatus.downloadUrl,
+                  asset_name: updateStatus.assetName,
+                },
+              });
+            } else if (updateStatus?.releaseUrl) {
+              handleNewTab(updateStatus.releaseUrl);
+            }
+          }}
           onSetDefaultBrowser={() => {
-            vesperIpc.send({ domain: 'settings', payload: { action: 'setDefaultBrowser' } });
+            vellumIpc.send({ domain: 'settings', payload: { action: 'setDefaultBrowser' } });
           }}
           onDismissDefaultBrowser={() => {
             setDefaultBrowserDismissed(true);
@@ -1222,12 +1277,12 @@ export const App: React.FC = () => {
             setDownloadsOpen(false);
             setMediaOpen((v) => !v);
           }}
-          onOpenHistory={() => handleOpenInternalTab('vellum://history', t('history'))}
+          onOpenHistory={() => handleOpenInternalTab('sora://history', t('history'))}
           onOpenExtensions={() => {
-            vesperIpc.send({ domain: 'extension', payload: { action: 'list' } });
-            handleOpenInternalTab('vellum://extensions', t('extensions'));
+            vellumIpc.send({ domain: 'extension', payload: { action: 'list' } });
+            handleOpenInternalTab('sora://extensions', t('extensions'));
           }}
-          onOpenSettings={() => handleOpenInternalTab('vellum://settings', t('settings'))}
+          onOpenSettings={() => handleOpenInternalTab('sora://settings', t('settings'))}
           onOpenGithub={() => {
             if (activeTab.url === 'vesper://newtab') {
               handleNavigate('https://github.com');
@@ -1244,6 +1299,21 @@ export const App: React.FC = () => {
             isBookmarked={bookmarks.some((b) => b.url === activeTab.url)}
             history={history}
             topSites={topSites}
+            updateStatus={updateStatus}
+            onInstallUpdate={() => {
+              if (updateStatus?.downloadUrl && updateStatus?.assetName) {
+                vellumIpc.send({
+                  domain: 'settings',
+                  payload: {
+                    action: 'installUpdate',
+                    download_url: updateStatus.downloadUrl,
+                    asset_name: updateStatus.assetName,
+                  },
+                });
+              } else if (updateStatus?.releaseUrl) {
+                handleNewTab(updateStatus.releaseUrl);
+              }
+            }}
             onNavigate={handleNavigate}
             onToggleBookmark={() => {
               if (bookmarks.some((b) => b.url === activeTab.url)) {
@@ -1258,6 +1328,12 @@ export const App: React.FC = () => {
             }}
             onRemoveHistoryEntry={removeHistoryEntry}
             onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+            onInspectSsl={() => {
+              vellumIpc.send({
+                domain: 'settings',
+                payload: { action: 'inspectSiteSsl', url: activeTab.url },
+              });
+            }}
             onDropdownOpenChange={setAddressDropdownOpen}
           />
 
@@ -1279,7 +1355,7 @@ export const App: React.FC = () => {
             onClose={() => {
               setFindOpen(false);
               setFindQuery('');
-              vesperIpc.send({
+              vellumIpc.send({
                 domain: 'tab',
                 payload: { action: 'stopFinding', tab_id: activeTab.id },
               });
@@ -1302,78 +1378,116 @@ export const App: React.FC = () => {
             cookieImportResult={cookieImportResult}
             onNavigate={handleNavigate}
             onSetDefaultBrowser={() => {
-              vesperIpc.send({ domain: 'settings', payload: { action: 'setDefaultBrowser' } });
+              vellumIpc.send({ domain: 'settings', payload: { action: 'setDefaultBrowser' } });
             }}
             onImportCookies={() => {
-              vesperIpc.send({ domain: 'settings', payload: { action: 'importCookies' } });
+              vellumIpc.send({ domain: 'settings', payload: { action: 'importCookies' } });
             }}
             onRequestNotificationPermissions={() => {
-              vesperIpc.send({
+              vellumIpc.send({
                 domain: 'settings',
                 payload: { action: 'getNotificationPermissions' },
               });
             }}
             onSetNotificationPermission={(origin, permission) => {
-              vesperIpc.send({
+              vellumIpc.send({
                 domain: 'settings',
                 payload: { action: 'setNotificationPermission', origin, permission },
               });
             }}
             onRemoveNotificationPermission={(origin) => {
-              vesperIpc.send({
+              vellumIpc.send({
                 domain: 'settings',
                 payload: { action: 'removeNotificationPermission', origin },
               });
             }}
             onTestNotification={() => {
               playModernNotificationChime();
-              vesperIpc.send({ domain: 'settings', payload: { action: 'testNotification' } });
+              vellumIpc.send({ domain: 'settings', payload: { action: 'testNotification' } });
             }}
             onInstallCrx={handleInstallCrx}
             onOpenChromeWebStore={() => handleNewTab('https://chromewebstore.google.com')}
             onUpdateSettings={updateSettings}
             onRequestCertificates={() => {
-              vesperIpc.send({ domain: 'settings', payload: { action: 'getCertificates' } });
+              vellumIpc.send({ domain: 'settings', payload: { action: 'getCertificates' } });
             }}
             onClearBrowsingData={() => {
               clearHistory();
-              vesperIpc.send({ domain: 'settings', payload: { action: 'clearBrowsingData' } });
-              if (!vesperIpc.isNativeHost) {
+              vellumIpc.send({ domain: 'settings', payload: { action: 'clearBrowsingData' } });
+              if (!vellumIpc.isNativeHost) {
                 setBrowsingDataClearedAt(Date.now());
               }
             }}
             onOpenUserDataFolder={() => {
-              vesperIpc.send({ domain: 'settings', payload: { action: 'openUserDataFolder' } });
+              vellumIpc.send({ domain: 'settings', payload: { action: 'openUserDataFolder' } });
             }}
             onOpenDeveloperGithub={() => handleNewTab('https://github.com/keqingexe')}
             onOpenDeveloperInstagram={() =>
               handleNewTab('https://www.instagram.com/kaiser.der_nacht/')
             }
+            updateStatus={updateStatus}
+            backupMessage={backupMessage}
+            onExportBackup={(passphrase) => {
+              setBackupMessage(null);
+              vellumIpc.send({
+                domain: 'settings',
+                payload: { action: 'exportBackup', passphrase },
+              });
+            }}
+            onImportBackup={(passphrase) => {
+              setBackupMessage(null);
+              vellumIpc.send({
+                domain: 'settings',
+                payload: { action: 'importBackup', passphrase },
+              });
+            }}
+            onOpenDevicePicker={() => setDevicePickerOpen(true)}
+            onCheckUpdates={() => {
+              vellumIpc.send({ domain: 'settings', payload: { action: 'checkUpdates' } });
+            }}
+            onInstallUpdate={() => {
+              if (updateStatus?.downloadUrl && updateStatus?.assetName) {
+                vellumIpc.send({
+                  domain: 'settings',
+                  payload: {
+                    action: 'installUpdate',
+                    download_url: updateStatus.downloadUrl,
+                    asset_name: updateStatus.assetName,
+                  },
+                });
+              } else if (updateStatus?.releaseUrl) {
+                handleNewTab(updateStatus.releaseUrl);
+              }
+            }}
             onRemoveHistoryEntry={removeHistoryEntry}
             onClearHistory={clearHistory}
             onLoadUnpackedExtension={() => {
               setExtensionError(null);
-              vesperIpc.send({ domain: 'extension', payload: { action: 'loadUnpacked' } });
+              vellumIpc.send({ domain: 'extension', payload: { action: 'loadUnpacked' } });
             }}
             onRemoveExtension={(extensionId) => {
-              vesperIpc.removeCrxExtension(extensionId).catch(() => {});
+              vellumIpc.removeCrxExtension(extensionId).catch(() => {});
             }}
             onOpenExtensionPopup={(extensionId) => {
-              vesperIpc.send({
+              const found = installedExtensions.find((e) => e.id === extensionId);
+              if (found?.popupUrl) {
+                setExtensionPopup({ extensionId, popupUrl: found.popupUrl });
+              }
+              vellumIpc.send({
                 domain: 'extension',
                 payload: { action: 'openPopup', extension_id: extensionId },
               });
             }}
             onTogglePinSite={(id) => {
               togglePinSite(id);
-              vesperIpc.send({
+              vellumIpc.send({
                 domain: 'history',
                 payload: { action: 'togglePinSite', site_id: id },
               });
             }}
             onRemoveSite={(id) => {
               removeSite(id);
-              vesperIpc.send({
+              vellumIpc.send({
                 domain: 'history',
                 payload: { action: 'removeSite', site_id: id },
               });
@@ -1393,7 +1507,7 @@ export const App: React.FC = () => {
       />
 
       <MediaControlPopover
-        isOpen={mediaOpen && !vesperIpc.isNativeHost}
+        isOpen={mediaOpen && !vellumIpc.usesExternalPopovers}
         sidebarCollapsed={sidebarCollapsed}
         tab={activeTab}
         onClose={() => setMediaOpen(false)}
@@ -1405,7 +1519,7 @@ export const App: React.FC = () => {
                 : t
             )
           );
-          vesperIpc.send({
+          vellumIpc.send({
             domain: 'media',
             payload: {
               action: 'setVolumeBoost',
@@ -1421,16 +1535,16 @@ export const App: React.FC = () => {
           setTabs((prev) =>
             prev.map((t) => (t.id === activeTab.id ? { ...t, audioOnly: next } : t))
           );
-          vesperIpc.send({
+          vellumIpc.send({
             domain: 'media',
             payload: { action: 'setAudioOnly', tab_id: activeTab.id, enabled: next },
           });
         }}
         onTogglePip={() => {
-          vesperIpc.send({ domain: 'media', payload: { action: 'togglePip', tab_id: activeTab.id } });
+          vellumIpc.send({ domain: 'media', payload: { action: 'togglePip', tab_id: activeTab.id } });
         }}
         onTransport={(control) => {
-          vesperIpc.send({
+          vellumIpc.send({
             domain: 'media',
             payload: { action: 'transport', tab_id: activeTab.id, control },
           });
@@ -1438,7 +1552,7 @@ export const App: React.FC = () => {
       />
 
       <DownloadPanel
-        isOpen={downloadsOpen && !vesperIpc.isNativeHost}
+        isOpen={downloadsOpen && !vellumIpc.usesExternalPopovers}
         downloads={downloads}
         onClose={() => setDownloadsOpen(false)}
         onTogglePause={(id) => {
@@ -1447,20 +1561,20 @@ export const App: React.FC = () => {
               d.id === id ? { ...d, status: d.status === 'paused' ? 'inprogress' : 'paused' } : d
             )
           );
-          vesperIpc.send({ domain: 'download', payload: { action: 'pause', download_id: id } });
+          vellumIpc.send({ domain: 'download', payload: { action: 'pause', download_id: id } });
         }}
         onCancel={(id) => {
           setDownloads((prev) =>
             prev.map((d) => (d.id === id ? { ...d, status: 'cancelled' } : d))
           );
-          vesperIpc.send({ domain: 'download', payload: { action: 'cancel', download_id: id } });
+          vellumIpc.send({ domain: 'download', payload: { action: 'cancel', download_id: id } });
         }}
         onRevealInFolder={(id) => {
           const target = downloads.find((d) => d.id === id);
           if (target?.savePath) {
-            vesperIpc.showItemInFolder(target.savePath);
+            vellumIpc.showItemInFolder(target.savePath);
           } else {
-            vesperIpc.send({
+            vellumIpc.send({
               domain: 'download',
               payload: { action: 'revealInFolder', download_id: id },
             });
@@ -1471,13 +1585,112 @@ export const App: React.FC = () => {
       <PermissionBanner
         request={permissionRequest}
         onRespond={(requestId, allow, remember) => {
-          vesperIpc.send({
+          vellumIpc.send({
             domain: 'permission',
             payload: { action: 'respond', request_id: requestId, allow, remember },
           });
           setPermissionRequest(null);
         }}
       />
+
+      <DevicePickerModal
+        isOpen={devicePickerOpen}
+        devices={hardwareDevices}
+        onClose={() => setDevicePickerOpen(false)}
+        onScan={(kind) => {
+          vellumIpc.send({ domain: 'device', payload: { action: 'scan', kind } });
+        }}
+        onConnect={(dev) => {
+          vellumIpc.send({
+            domain: 'device',
+            payload: { action: 'select', request_id: 'manual', device_id: dev.device_id },
+          });
+        }}
+      />
+
+      {/* Active Site SSL Certificate Popover (triggered by Address Bar Lock icon) */}
+      {siteSslModalCert && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            onClick={() => setSiteSslModalCert(null)}
+            className="fixed inset-0 bg-black/65 backdrop-blur-sm"
+          />
+          <div className="relative z-10 w-full max-w-md rounded-2xl border border-white/15 bg-[var(--v-surface)]/95 p-5 text-[var(--v-text)] shadow-2xl backdrop-blur-xl">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div>
+                <div className="text-sm font-semibold text-[#34D399]">
+                  {siteSslModalCert.protocol} · {t('secureConnection')}
+                </div>
+                <div className="font-mono text-xs text-[var(--v-muted)]">
+                  {siteSslModalCert.host}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSiteSslModalCert(null)}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-3.5 space-y-2 text-xs">
+              <div>
+                <span className="text-[var(--v-muted)]">{t('certSubject')} </span>
+                <span className="font-mono break-all">{siteSslModalCert.subject}</span>
+              </div>
+              <div>
+                <span className="text-[var(--v-muted)]">{t('certIssuer')} </span>
+                <span className="font-mono break-all">{siteSslModalCert.issuer}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <div className="rounded-xl border border-white/10 bg-white/[0.04] p-2.5">
+                  <div className="text-[10px] text-[var(--v-muted)]">{t('certValidFrom')}</div>
+                  <div className="mt-0.5 font-mono text-[11px]">{siteSslModalCert.valid_from}</div>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-white/[0.04] p-2.5">
+                  <div className="text-[10px] text-[var(--v-muted)]">{t('certValidTo')}</div>
+                  <div className="mt-0.5 font-mono text-[11px]">{siteSslModalCert.valid_to}</div>
+                </div>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/[0.04] p-2.5">
+                <div className="text-[10px] text-[var(--v-muted)]">{t('certFingerprint')}</div>
+                <div className="mt-0.5 break-all font-mono text-[10.5px] text-[var(--v-accent-to)]">
+                  {siteSslModalCert.fingerprint256}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Chrome Extension Popup Overlay (Dark Reader etc.) */}
+      {extensionPopup && (
+        <div className="fixed inset-0 z-50 flex items-start justify-end p-14">
+          <div
+            onClick={() => setExtensionPopup(null)}
+            className="fixed inset-0 bg-black/40"
+          />
+          <div className="relative z-10 flex h-[540px] w-[390px] flex-col overflow-hidden rounded-2xl border border-white/15 bg-[var(--v-surface)]/95 shadow-2xl backdrop-blur-xl">
+            <div className="flex items-center justify-between border-b border-white/10 px-3.5 py-2.5">
+              <span className="font-mono text-[11px] text-[var(--v-muted)]">
+                {t('extensionUiTitle')} · {extensionPopup.extensionId}
+              </span>
+              <button
+                type="button"
+                onClick={() => setExtensionPopup(null)}
+                className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <iframe
+              title="Extension Popup"
+              src={extensionPopup.popupUrl}
+              className="h-full w-full flex-1 border-0 bg-[#131620]"
+            />
+          </div>
+        </div>
+      )}
 
       <CommandPalette
         isOpen={commandPaletteOpen}

@@ -30,7 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import type { BlockedRequestLog, BookmarkItem, BrowserTab, WorkspaceId } from '../types/browser';
-import type { WebStoreDetectionEvent } from '../ipc/vesperBridge';
+import type { UpdateStatusInfo, WebStoreDetectionEvent } from '../ipc/vellumBridge';
 import { useTranslation } from '../i18n/LanguageContext';
 import { translateDefaultFolder } from '../i18n/translations';
 
@@ -52,6 +52,8 @@ interface ZenSidebarProps {
   showDefaultBrowserPrompt?: boolean;
   onSetDefaultBrowser?: () => void;
   onDismissDefaultBrowser?: () => void;
+  updateStatus?: UpdateStatusInfo | null;
+  onInstallUpdate?: () => void;
   downloadsOpen: boolean;
   mediaOpen: boolean;
   onSelectWorkspace: (ws: WorkspaceId) => void;
@@ -119,13 +121,15 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
   shieldPanelOpen,
   activeSiteHost,
   blockedLogs,
-  detectedWebStoreExt = null,
-  installedExtensionIds = [],
-  crxInstalling = false,
-  onInstallWebStoreExt,
+  detectedWebStoreExt: _detectedWebStoreExt = null,
+  installedExtensionIds: _installedExtensionIds = [],
+  crxInstalling: _crxInstalling = false,
+  onInstallWebStoreExt: _onInstallWebStoreExt,
   showDefaultBrowserPrompt = false,
   onSetDefaultBrowser,
   onDismissDefaultBrowser,
+  updateStatus = null,
+  onInstallUpdate,
   downloadsOpen,
   mediaOpen,
   onSelectWorkspace,
@@ -195,7 +199,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
       : bookmarks.filter((b) => b.folder === selectedFolder);
 
   const getTabDisplayTitle = (tab: BrowserTab): string => {
-    const norm = tab.url.replace(/^vellum:\/\//, 'vesper://');
+    const norm = tab.url.replace(/^(sora|vellum):\/\//, 'vesper://');
     if (norm === 'vesper://newtab') return t('newTab');
     if (norm === 'vesper://settings') return t('settings');
     if (norm === 'vesper://history') return t('history');
@@ -207,17 +211,17 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
     <motion.aside
       animate={{ width: collapsed ? 56 : 230 }}
       transition={{ type: 'spring', stiffness: 360, damping: 34 }}
-      className="flex h-full shrink-0 flex-col bg-[var(--v-bg)] text-[var(--v-text)] overflow-hidden"
+      className="flex min-h-0 self-stretch shrink-0 flex-col bg-[var(--v-bg)] text-[var(--v-text)] overflow-hidden"
     >
       {/* Top: Back / Forward / Reload + Compact URL/Search Pill */}
-      <div className="space-y-2 pb-2.5">
+      <div className="shrink-0 space-y-2 pb-2.5">
         {!collapsed ? (
           <div className="flex items-center justify-between px-0.5">
             <div className="flex items-center gap-1">
               <button
                 disabled={!canGoBack}
                 onClick={onBack}
-                title="Geri"
+                title={t('back')}
                 className="flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-white/[0.08] hover:text-[#F8FAFC] disabled:opacity-25 disabled:hover:bg-transparent"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -225,14 +229,14 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
               <button
                 disabled={!canGoForward}
                 onClick={onForward}
-                title="İleri"
+                title={t('forward')}
                 className="flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-white/[0.08] hover:text-[#F8FAFC] disabled:opacity-25 disabled:hover:bg-transparent"
               >
                 <ArrowRight className="h-4 w-4" />
               </button>
               <button
                 onClick={onReload}
-                title="Yenile"
+                title={t('reload')}
                 className="flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-white/[0.08] hover:text-[#F8FAFC]"
               >
                 <RotateCw className="h-3.5 w-3.5" />
@@ -241,7 +245,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
 
             <button
               onClick={onToggleMedia}
-              title="Medya & Ses Motoru"
+              title={t('mediaEngine')}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
                 mediaOpen || activeTab.isAudible
                   ? 'bg-[#FF5E5B]/20 text-[#FF9966]'
@@ -305,34 +309,11 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
           </div>
         )}
 
-        {/* One-Click Chrome Web Store Extension Install Banner */}
-        {!collapsed && detectedWebStoreExt?.extensionId && onInstallWebStoreExt && (
-          <div className="rounded-xl border border-[#FF7B54]/45 bg-[#FF5E5B]/15 p-2.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#F8FAFC]">
-              <Puzzle className="h-3.5 w-3.5 shrink-0 text-[#FF9966]" />
-              <span className="truncate">{detectedWebStoreExt.title}</span>
-            </div>
-            {installedExtensionIds.includes(detectedWebStoreExt.extensionId) ? (
-              <div className="mt-2 rounded-lg bg-[#10B981]/20 px-2.5 py-1 text-center text-[11px] font-semibold text-[#34D399]">
-                Vellum&apos;da Kurulu ✓
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={crxInstalling}
-                onClick={() => onInstallWebStoreExt(detectedWebStoreExt.extensionId!)}
-                className="vellum-accent-gradient mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold shadow-md transition-opacity hover:opacity-90 disabled:opacity-60"
-              >
-                {crxInstalling ? 'Kuruluyor...' : "Bu Eklentiyi Vellum'a Kur"}
-              </button>
-            )}
-          </div>
-        )}
       </div>
 
       {/* Workspaces & Quick GitHub Shortcut (Genel / GitHub) */}
       <div
-        className={`mb-2.5 border-y border-white/10 py-2 ${
+        className={`shrink-0 mb-2.5 border-y border-white/10 py-2 ${
           collapsed ? 'flex flex-col items-center gap-1' : 'grid grid-cols-2 gap-1.5'
         }`}
       >
@@ -367,7 +348,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
 
       {/* Collapsible Bookmarks & Folders Drawer */}
       {!collapsed && (
-        <div className="mb-2 rounded-xl border border-white/10 bg-white/[0.03]">
+        <div className="shrink-0 mb-2 rounded-xl border border-white/10 bg-white/[0.03]">
           <div className="flex items-center justify-between px-2.5 py-1.5">
             <button
               type="button"
@@ -559,7 +540,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
       {/* Zen Pinned Tabs Grid */}
       {pinnedTabs.length > 0 && (
         <div
-          className={`mb-2 pb-2 border-b border-white/10 ${
+          className={`shrink-0 mb-2 pb-2 border-b border-white/10 ${
             collapsed ? 'flex flex-col items-center gap-1.5' : 'grid grid-cols-3 gap-1.5'
           }`}
         >
@@ -596,7 +577,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
       )}
 
       {/* Animated Vertical Tab List */}
-      <div className="flex-1 overflow-y-auto pr-0.5">
+      <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
         <Reorder.Group
           axis="y"
           values={regularTabs}
@@ -753,7 +734,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
       })()}
 
       {/* Bottom Security Shield Detail Card, Badge & Utility Bar */}
-      <div className="mt-2 space-y-2 border-t border-white/10 pt-2.5">
+      <div className="mt-auto shrink-0 space-y-2 border-t border-white/10 pt-2.5">
         <AnimatePresence>
           {shieldPanelOpen && !collapsed && (
             <motion.div
@@ -872,8 +853,8 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
           onClick={onToggleShieldPanel}
           title={
             shieldEnabled
-              ? `Vellum Kalkanı Aktif (${blockedCount} istek engellendi) — Detaylar için tıkla`
-              : 'Vellum Kalkanı Devre Dışı — Detaylar için tıkla'
+              ? `Sora Kalkanı Aktif (${blockedCount} istek engellendi) — Detaylar için tıkla`
+              : 'Sora Kalkanı Devre Dışı — Detaylar için tıkla'
           }
           className={`flex h-9 w-full items-center rounded-xl border bg-white/[0.05] backdrop-blur-md text-xs transition-all duration-200 ${
             shieldPanelOpen
@@ -904,6 +885,25 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
           )}
         </button>
 
+        {/* Dynamic Auto-Updater Button: ONLY visible when a newer GitHub Release exists */}
+        {updateStatus?.updateAvailable && onInstallUpdate && (
+          <button
+            type="button"
+            onClick={onInstallUpdate}
+            title={`${t('updateBtn')} (${updateStatus.latestVersion})`}
+            className={`vellum-accent-gradient flex w-full items-center justify-center gap-1.5 rounded-xl py-1.5 text-[11px] font-semibold shadow-md transition-opacity hover:opacity-90 ${
+              collapsed ? 'px-0' : 'px-2.5'
+            }`}
+          >
+            <Download className="h-3.5 w-3.5 shrink-0" />
+            {!collapsed && (
+              <span className="truncate">
+                {t('updateBtn')} ({updateStatus.latestVersion})
+              </span>
+            )}
+          </button>
+        )}
+
         <div
           className={`flex items-center ${
             collapsed ? 'flex-col gap-1' : 'justify-around'
@@ -927,7 +927,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             onClick={onOpenHistory}
             title={t('history')}
             className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
-              activeTab.url === 'vesper://history' || activeTab.url === 'vellum://history'
+              activeTab.url === 'vesper://history' || activeTab.url === 'vellum://history' || activeTab.url === 'sora://history'
                 ? 'bg-[#FF5E5B]/20 text-[#FF9966]'
                 : 'text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]'
             }`}
@@ -940,7 +940,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             onClick={onOpenExtensions}
             title={t('extensions')}
             className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
-              activeTab.url === 'vesper://extensions' || activeTab.url === 'vellum://extensions'
+              activeTab.url === 'vesper://extensions' || activeTab.url === 'vellum://extensions' || activeTab.url === 'sora://extensions'
                 ? 'bg-[#FF5E5B]/20 text-[#FF9966]'
                 : 'text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]'
             }`}
@@ -953,7 +953,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             onClick={onOpenSettings}
             title={t('settings')}
             className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
-              activeTab.url === 'vesper://settings' || activeTab.url === 'vellum://settings'
+              activeTab.url === 'vesper://settings' || activeTab.url === 'vellum://settings' || activeTab.url === 'sora://settings'
                 ? 'bg-[#FF5E5B]/20 text-[#FF9966]'
                 : 'text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]'
             }`}

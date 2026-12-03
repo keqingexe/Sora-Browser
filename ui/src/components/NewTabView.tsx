@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Clock, Globe, Pin, PinOff, Search, Trash2, X } from 'lucide-react';
-import { VesperLogo } from './VesperLogo';
+import { SoraLogo } from './SoraLogo';
 import { useTranslation } from '../i18n/LanguageContext';
 import type { HistoryEntry, TopSiteItem } from '../types/browser';
 
@@ -112,10 +112,10 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
         transition={{ type: 'spring', stiffness: 320, damping: 30 }}
         className="flex w-full max-w-[680px] flex-col items-center"
       >
-        {/* Top Center: Geometric "V" Emblem + Wide-Tracked VELLUM Wordmark */}
-        <VesperLogo size={50} />
+        {/* Top Center: Geometric "S" Emblem + Wide-Tracked SORA Wordmark */}
+        <SoraLogo size={50} />
         <h1 className="mt-4 font-serif text-3xl font-semibold tracking-[0.34em] text-[#F8FAFC] pl-[0.34em]">
-          VELLUM
+          SORA
         </h1>
 
         {/* Middle: 640px x 52px Crisp Search/URL Bar + Dropdown History */}
@@ -235,7 +235,7 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => onRemoveHistoryEntry(item.id)}
-                      title="Geçmişten Sil"
+                      title={t('remove')}
                       className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#94A3B8]/60 opacity-0 transition-all group-hover:opacity-100 hover:bg-[#FF5E5B]/20 hover:text-[#FF9966]"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -266,7 +266,7 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
                     e.stopPropagation();
                     onTogglePinSite(site.id);
                   }}
-                  title={site.pinned ? 'Sabitlemeyi Kaldır' : 'Sabitle'}
+                  title={site.pinned ? t('unpinTab') : t('pinTab')}
                   className="flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-[#131620]/90 text-[#94A3B8] backdrop-blur-md transition-colors hover:border-[#FF8E53]/50 hover:text-[#F8FAFC]"
                 >
                   {site.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
@@ -277,7 +277,7 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
                     e.stopPropagation();
                     onRemoveSite(site.id);
                   }}
-                  title="Kaldır"
+                  title={t('remove')}
                   className="flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-[#131620]/90 text-[#94A3B8] backdrop-blur-md transition-colors hover:border-[#FF5E5B] hover:bg-[#FF5E5B] hover:text-white"
                 >
                   <X className="h-3.5 w-3.5" />

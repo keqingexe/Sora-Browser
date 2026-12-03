@@ -108,9 +108,7 @@
 }
 
 .vesper-glass {
-  background: rgba(19, 22, 32, 0.84);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(19, 22, 32, 0.94);
 }
 
 .vesper-drag-region {

@@ -1,0 +1,8 @@
+[package]
+name = "vellum-tabs"
+version.workspace = true
+edition.workspace = true
+description = "Tab isolation, drag-and-drop ordering, popup capture, and real CEF hibernation for Vellum Browser"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

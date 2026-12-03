@@ -25,7 +25,10 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '../i18n/LanguageContext';
 import { SUPPORTED_LANGUAGES, type LanguagePreference } from '../i18n/translations';
-import type { NotificationPermissionEntry } from '../ipc/vesperBridge';
+import type {
+  NotificationPermissionEntry,
+  UpdateStatusInfo,
+} from '../ipc/vellumBridge';
 import type {
   CertificateSummary,
   SearchEngineId,
@@ -59,6 +62,13 @@ interface SettingsViewProps {
   onOpenAbout: () => void;
   onOpenDeveloperGithub: () => void;
   onOpenDeveloperInstagram: () => void;
+  updateStatus?: UpdateStatusInfo | null;
+  backupMessage?: string | null;
+  onExportBackup?: (passphrase: string) => void;
+  onImportBackup?: (passphrase: string) => void;
+  onOpenDevicePicker?: () => void;
+  onCheckUpdates?: () => void;
+  onInstallUpdate?: () => void;
 }
 
 const THEMES: {
@@ -257,12 +267,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenAbout,
   onOpenDeveloperGithub,
   onOpenDeveloperInstagram,
+  updateStatus = null,
+  backupMessage = null,
+  onExportBackup,
+  onImportBackup,
+  onOpenDevicePicker,
+  onCheckUpdates,
+  onInstallUpdate,
 }) => {
   const { preference, setLanguage, t } = useTranslation();
   const [certModalOpen, setCertModalOpen] = useState(false);
   const [certSearch, setCertSearch] = useState('');
   const [notifModalOpen, setNotifModalOpen] = useState(false);
   const [newNotifSite, setNewNotifSite] = useState('');
+  const [backupPassphrase, setBackupPassphrase] = useState('');
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [emailCopied, setEmailCopied] = useState(false);
 
@@ -294,7 +312,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* Header */}
         <div className="border-b border-white/10 pb-5">
           <span className="font-mono text-[11px] tracking-[0.16em] text-[var(--v-accent-to)]">
-            vellum://settings
+            sora://settings
           </span>
           <h1 className="mt-1.5 font-serif text-3xl font-medium text-[var(--v-text)]">
             {t('settingsCenterTitle')}
@@ -478,7 +496,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 minWidthClass="min-w-[220px]"
                 options={SEARCH_ENGINES.map((engine) => ({
                   value: engine.id,
-                  label: engine.label,
+                  label: engine.id === 'duckduckgo' ? t('duckDuckGoPrivacy') : engine.label,
                 }))}
               />
             </div>
@@ -744,6 +762,97 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <FolderOpen className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />
                 {t('openUserDataFolder')}
               </button>
+            </div>
+
+            {/* Şifreli Yer İmleri & Geçmiş Yedekleme / Eşitleme */}
+            <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-sm font-medium text-[var(--v-text)]">
+                    {t('backupSyncTitle')}
+                  </div>
+                  <div className="text-xs text-[var(--v-muted)]">
+                    {t('backupSyncDesc')}
+                  </div>
+                </div>
+                {backupMessage && (
+                  <span className="text-[11px] font-medium text-[#34D399]">{backupMessage}</span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="password"
+                  value={backupPassphrase}
+                  onChange={(e) => setBackupPassphrase(e.target.value)}
+                  placeholder={t('backupPassphrasePlaceholder')}
+                  className="min-w-[200px] flex-1 rounded-xl border border-white/10 bg-[var(--v-input-bg)] px-3 py-1.5 text-xs text-[var(--v-text)] placeholder-[var(--v-muted)]/70 outline-none focus:border-[var(--v-accent-solid)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => onExportBackup?.(backupPassphrase)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
+                >
+                  {t('exportBackup')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onImportBackup?.(backupPassphrase)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
+                >
+                  {t('importBackup')}
+                </button>
+              </div>
+            </div>
+
+            {/* WebHID / WebUSB / WebBluetooth Cihaz Seçici */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('hardwareDevicesTitle')}
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {t('hardwareDevicesDesc')}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenDevicePicker}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--v-text)] transition-colors hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
+              >
+                {t('selectAndConnectDevice')}
+              </button>
+            </div>
+
+            {/* Akıllı GitHub Güncellemeleri */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  {t('updatesTitle')} (v{updateStatus?.currentVersion || '0.4.0'})
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {updateStatus?.updateAvailable
+                    ? `${t('updateAvailableLabel')} ${updateStatus.latestVersion}`
+                    : t('upToDateLabel')}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onCheckUpdates}
+                  className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-2 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)]"
+                >
+                  {t('checkUpdates')}
+                </button>
+                {updateStatus?.updateAvailable && onInstallUpdate && (
+                  <button
+                    type="button"
+                    onClick={onInstallUpdate}
+                    className="vellum-accent-gradient rounded-xl px-4 py-2 text-xs font-semibold shadow-md transition-opacity hover:opacity-90"
+                  >
+                    {t('updateBtn')} ({updateStatus.latestVersion})
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -1041,10 +1150,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <Lock className="h-4 w-4 text-[#10B981]" />
                   <div>
                     <h2 className="text-sm font-semibold text-[var(--v-text)]">
-                      SSL / TLS Sertifika Görüntüleyici
+                      {t('certModalTitle')}
                     </h2>
                     <p className="text-[11px] text-[var(--v-muted)]">
-                      Sistemde {certificates?.totalRootCount ?? 0} güvenilir kök sertifika otoritesi kayıtlı
+                      {t('certRootCountPrefix')} {certificates?.totalRootCount ?? 0}
                     </p>
                   </div>
                 </div>
@@ -1060,7 +1169,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               {certificates?.activeSite && (
                 <div className="border-b border-white/10 bg-white/[0.03] px-5 py-3">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-[var(--v-muted)]">Son Ziyaret Edilen Site Bağlantısı:</span>
+                    <span className="text-[var(--v-muted)]">{t('certLastVisitedSite')}</span>
                     <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
                       <span
                         className={`h-2 w-2 rounded-full ${
@@ -1080,7 +1189,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     type="text"
                     value={certSearch}
                     onChange={(e) => setCertSearch(e.target.value)}
-                    placeholder="Kök sertifika otoritesi veya parmak izi ara..."
+                    placeholder={t('certSearchPlaceholder')}
                     className="w-full bg-transparent text-xs text-[var(--v-text)] placeholder-[var(--v-muted)]/70 outline-none"
                   />
                 </div>
@@ -1090,8 +1199,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {filteredCerts.length === 0 ? (
                   <div className="py-10 text-center text-xs text-[var(--v-muted)]">
                     {certificates
-                      ? 'Eşleşen sertifika bulunamadı.'
-                      : 'Sertifika listesi yükleniyor...'}
+                      ? t('certNoMatch')
+                      : t('certLoading')}
                   </div>
                 ) : (
                   filteredCerts.map((cert, idx) => (
@@ -1104,7 +1213,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           {cert.subject}
                         </span>
                         <span className="shrink-0 rounded-md bg-[#10B981]/15 px-2 py-0.5 font-mono text-[10px] text-[#34D399]">
-                          Güvenilir Kök
+                          {t('certTrustedRoot')}
                         </span>
                       </div>
                       <div className="mt-1 truncate text-[11px] text-[var(--v-muted)]">

@@ -1,0 +1,16 @@
+[package]
+name = "vellum-cef"
+version.workspace = true
+edition.workspace = true
+description = "CEF Chrome Runtime integration, multi-browser views, Volume Booster injection, downloads, permissions, and privacy hooks for Vellum Browser"
+
+[features]
+default = []
+# Enable when linking the platform libcef binary distribution
+cef-sys = []
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+vellum-ipc = { path = "../vellum-ipc" }
+vellum-privacy = { path = "../vellum-privacy" }
+vellum-storage = { path = "../vellum-storage" }

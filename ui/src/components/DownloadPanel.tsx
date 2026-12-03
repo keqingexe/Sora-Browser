@@ -37,7 +37,7 @@ export const DownloadPanel: React.FC<DownloadPanelProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -6, scale: 0.97 }}
           transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-          className="fixed left-[246px] bottom-4 z-40 w-80 overflow-hidden rounded-2xl border border-white/10 bg-[#131620]/95 backdrop-blur-md text-[#F8FAFC] shadow-2xl"
+          className="fixed left-[246px] bottom-4 z-50 w-80 overflow-hidden rounded-2xl border border-white/15 bg-[var(--v-surface)]/92 backdrop-blur-xl text-[var(--v-text)] shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
             <div className="flex items-center gap-2">
@@ -77,10 +77,10 @@ export const DownloadPanel: React.FC<DownloadPanelProps> = ({
                         </div>
                         <div className="mt-0.5 text-[10.5px] text-[#94A3B8]">
                           {dl.status === 'completed'
-                            ? `${formatBytes(dl.totalBytes || dl.receivedBytes)} · Tamamlandı`
+                            ? `${formatBytes(dl.totalBytes || dl.receivedBytes)} · ${t('completed')}`
                             : dl.status === 'cancelled'
-                              ? 'İptal edildi'
-                              : `${pct}% · ${formatBytes(dl.receivedBytes)}${dl.totalBytes ? ` / ${formatBytes(dl.totalBytes)}` : ''}${dl.speedBytesPerSec ? ` · ${formatBytes(dl.speedBytesPerSec)}/sn` : ''}`}
+                              ? t('cancelled')
+                              : `${pct}% · ${formatBytes(dl.receivedBytes)}${dl.totalBytes ? ` / ${formatBytes(dl.totalBytes)}` : ''}${dl.speedBytesPerSec ? ` · ${formatBytes(dl.speedBytesPerSec)}/s` : ''}`}
                         </div>
                       </div>
 
@@ -88,7 +88,7 @@ export const DownloadPanel: React.FC<DownloadPanelProps> = ({
                         {dl.status === 'completed' ? (
                           <button
                             onClick={() => onRevealInFolder(dl.id)}
-                            title="Klasörde Göster"
+                            title={t('showInFolder')}
                             className="flex h-6 w-6 items-center justify-center rounded-md text-[#FF9966] hover:bg-white/[0.08]"
                           >
                             <FolderOpen className="h-3.5 w-3.5" />
@@ -97,7 +97,7 @@ export const DownloadPanel: React.FC<DownloadPanelProps> = ({
                           <>
                             <button
                               onClick={() => onTogglePause(dl.id)}
-                              title={dl.status === 'paused' ? 'Devam Et' : 'Duraklat'}
+                              title={dl.status === 'paused' ? t('resume') : t('pause')}
                               className="flex h-6 w-6 items-center justify-center rounded-md text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]"
                             >
                               {dl.status === 'paused' ? (
@@ -108,7 +108,7 @@ export const DownloadPanel: React.FC<DownloadPanelProps> = ({
                             </button>
                             <button
                               onClick={() => onCancel(dl.id)}
-                              title="İptal Et"
+                              title={t('cancel')}
                               className="flex h-6 w-6 items-center justify-center rounded-md text-[#94A3B8] hover:bg-[#FF5E5B] hover:text-white"
                             >
                               <X className="h-3 w-3" />

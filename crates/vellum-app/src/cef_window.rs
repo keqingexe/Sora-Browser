@@ -1,0 +1,995 @@
+//! Real Native Chromium Embedded Framework (CEF 144) Host for Sora Browser
+//!
+//! Powered by `cef` (`cef-rs` / `libcef.so` on Linux, `libcef.dll` on Windows):
+//! - Native 60–144 FPS Chromium GPU rendering on Hyprland & Windows
+//! - Multi-tab isolated `CefBrowserView` map (`HashMap<String, BrowserView>`) with instant
+//!   hide/show switching and zero page reloads
+//! - Real Chromium 144 identity for Google Search, Google OAuth, YouTube, Netflix, Spotify
+//! - Zero Electron / Zero Node.js / Zero WebKitGTK
+
+use crate::default_browser;
+use crate::media::{transport_action_js, vellum_media_engine_script};
+use crate::runtime::RuntimeHandle;
+use crate::server;
+use cef::{args::Args, rc::*, *};
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+use vellum_ipc::{
+    DeviceCommand, ExtensionCommand, IpcCommand, MediaCommand, SettingsCommand, TabCommand,
+    ViewportRect, WindowCommand,
+};
+use vellum_storage::resolve_user_data_dir;
+
+struct CefAppState {
+    window: Option<Window>,
+    ui_view: Option<BrowserView>,
+    tab_views: HashMap<String, BrowserView>,
+    tab_urls: HashMap<String, String>,
+    active_tab_id: String,
+    overlay_focused: bool,
+    viewport: ViewportRect,
+    runtime: Option<RuntimeHandle>,
+    server_port: u16,
+}
+
+impl Default for CefAppState {
+    fn default() -> Self {
+        Self {
+            window: None,
+            ui_view: None,
+            tab_views: HashMap::new(),
+            tab_urls: HashMap::new(),
+            active_tab_id: "tab-welcome".to_string(),
+            overlay_focused: false,
+            viewport: ViewportRect {
+                x: 246.0,
+                y: 88.0,
+                width: 1106.0,
+                height: 764.0,
+            },
+            runtime: None,
+            server_port: 47921,
+        }
+    }
+}
+
+thread_local! {
+    static CEF_STATE: RefCell<CefAppState> = RefCell::new(CefAppState::default());
+}
+
+fn is_external_web_url(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
+}
+
+fn eval_on_ui(js: &str) {
+    CEF_STATE.with(|cell| {
+        let st = cell.borrow();
+        if let Some(ref ui_view) = st.ui_view {
+            if let Some(browser) = ui_view.browser() {
+                if let Some(frame) = browser.main_frame() {
+                    let code = CefString::from(js);
+                    let url = CefString::from("");
+                    frame.execute_java_script(Some(&code), Some(&url), 0);
+                }
+            }
+        }
+    });
+}
+
+fn emit_cef_ui_event(channel: &'static str, payload: Value) {
+    let serialized = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+    let chan_json = serde_json::to_string(channel).unwrap_or_else(|_| "\"ui\"".to_string());
+    let js = format!("window.__SORA_DISPATCH_HOST_EVENT__?.({chan_json}, {serialized});");
+    let mut task = CefUiEvalTask::new(js);
+    let _ = cef::post_task(ThreadId::UI, Some(&mut task));
+}
+
+fn sync_cef_layout_and_tabs() {
+    CEF_STATE.with(|cell| {
+        let st = cell.borrow();
+        let win_bounds = st.window.as_ref().map(|w| w.bounds()).unwrap_or(Rect {
+            x: 0,
+            y: 0,
+            width: 1360,
+            height: 860,
+        });
+
+        if let Some(ref ui_view) = st.ui_view {
+            let full = Rect {
+                x: 0,
+                y: 0,
+                width: win_bounds.width.max(1),
+                height: win_bounds.height.max(1),
+            };
+            ui_view.set_bounds(Some(&full));
+        }
+
+        let active_is_external = st
+            .tab_urls
+            .get(&st.active_tab_id)
+            .map(|u| is_external_web_url(u))
+            .unwrap_or(false);
+        let should_show_content = active_is_external && !st.overlay_focused;
+
+        let vp = st.viewport;
+        let tab_rect = Rect {
+            x: vp.x.max(0.0).round() as i32,
+            y: vp.y.max(0.0).round() as i32,
+            width: vp.width.max(1.0).round() as i32,
+            height: vp.height.max(1.0).round() as i32,
+        };
+
+        for (id, bv) in &st.tab_views {
+            let show = should_show_content && id == &st.active_tab_id;
+            if show {
+                bv.set_bounds(Some(&tab_rect));
+            }
+            bv.set_visible(if show { 1 } else { 0 });
+        }
+    });
+}
+
+fn ensure_tab_browser_view(tab_id: &str, url: &str) {
+    CEF_STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if let Some(bv) = st.tab_views.get(tab_id) {
+            if let Some(browser) = bv.browser() {
+                if let Some(frame) = browser.main_frame() {
+                    let u = CefString::from(url);
+                    frame.load_url(Some(&u));
+                }
+            }
+            return;
+        }
+
+        let mut client = SoraTabClient::new();
+        let u = CefString::from(url);
+        let settings = BrowserSettings::default();
+        let mut bv_delegate = SoraBrowserViewDelegate::new();
+        if let Some(bv) = cef::browser_view_create(
+            Some(&mut client),
+            Some(&u),
+            Some(&settings),
+            None,
+            None,
+            Some(&mut bv_delegate),
+        ) {
+            if let Some(ref window) = st.window {
+                let mut view: View = (&bv).into();
+                window.add_child_view(Some(&mut view));
+            }
+            bv.set_visible(0);
+            st.tab_views.insert(tab_id.to_string(), bv);
+        }
+    });
+}
+
+fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
+    match cmd {
+        IpcCommand::Window(win_cmd) => match win_cmd {
+            WindowCommand::Minimize => {
+                CEF_STATE.with(|c| {
+                    if let Some(ref w) = c.borrow().window {
+                        w.minimize();
+                    }
+                });
+            }
+            WindowCommand::ToggleMaximize => {
+                CEF_STATE.with(|c| {
+                    if let Some(ref w) = c.borrow().window {
+                        if w.is_maximized() != 0 {
+                            w.restore();
+                        } else {
+                            w.maximize();
+                        }
+                    }
+                });
+            }
+            WindowCommand::Close => {
+                CEF_STATE.with(|c| {
+                    if let Some(ref w) = c.borrow().window {
+                        w.close();
+                    }
+                });
+            }
+            WindowCommand::ResizeViewport { rect } => {
+                CEF_STATE.with(|c| {
+                    c.borrow_mut().viewport = rect;
+                });
+                sync_cef_layout_and_tabs();
+            }
+            WindowCommand::SetOverlayFocus { focused } => {
+                CEF_STATE.with(|c| {
+                    c.borrow_mut().overlay_focused = focused;
+                });
+                sync_cef_layout_and_tabs();
+            }
+            _ => {}
+        },
+        IpcCommand::Tab(tab_cmd) => match tab_cmd {
+            TabCommand::Create {
+                tab_id,
+                url,
+                activate,
+            } => {
+                let id = tab_id.unwrap_or_else(|| "tab-new".to_string());
+                CEF_STATE.with(|c| {
+                    let mut st = c.borrow_mut();
+                    st.tab_urls.insert(id.clone(), url.clone());
+                    if activate {
+                        st.active_tab_id = id.clone();
+                    }
+                });
+                if is_external_web_url(&url) {
+                    ensure_tab_browser_view(&id, &url);
+                }
+                sync_cef_layout_and_tabs();
+            }
+            TabCommand::Navigate { tab_id, url } => {
+                CEF_STATE.with(|c| {
+                    let mut st = c.borrow_mut();
+                    st.active_tab_id = tab_id.clone();
+                    st.tab_urls.insert(tab_id.clone(), url.clone());
+                });
+                if is_external_web_url(&url) {
+                    ensure_tab_browser_view(&tab_id, &url);
+                }
+                sync_cef_layout_and_tabs();
+            }
+            TabCommand::Activate { tab_id, url } => {
+                let mut need_load: Option<String> = None;
+                CEF_STATE.with(|c| {
+                    let mut st = c.borrow_mut();
+                    st.active_tab_id = tab_id.clone();
+                    if let Some(u) = url {
+                        st.tab_urls.insert(tab_id.clone(), u.clone());
+                        if is_external_web_url(&u) && !st.tab_views.contains_key(&tab_id) {
+                            need_load = Some(u);
+                        }
+                    }
+                });
+                if let Some(u) = need_load {
+                    ensure_tab_browser_view(&tab_id, &u);
+                }
+                sync_cef_layout_and_tabs();
+            }
+            TabCommand::Close { tab_id } => {
+                CEF_STATE.with(|c| {
+                    let mut st = c.borrow_mut();
+                    st.tab_urls.remove(&tab_id);
+                    if let Some(bv) = st.tab_views.remove(&tab_id) {
+                        bv.set_visible(0);
+                        if let Some(ref w) = st.window {
+                            let mut view: View = (&bv).into();
+                            w.remove_child_view(Some(&mut view));
+                        }
+                    }
+                });
+                sync_cef_layout_and_tabs();
+            }
+            TabCommand::Reload { tab_id, .. } => {
+                CEF_STATE.with(|c| {
+                    if let Some(bv) = c.borrow().tab_views.get(&tab_id) {
+                        if let Some(b) = bv.browser() {
+                            b.reload();
+                        }
+                    }
+                });
+            }
+            TabCommand::GoBack { tab_id } => {
+                CEF_STATE.with(|c| {
+                    if let Some(bv) = c.borrow().tab_views.get(&tab_id) {
+                        if let Some(b) = bv.browser() {
+                            b.go_back();
+                        }
+                    }
+                });
+            }
+            TabCommand::GoForward { tab_id } => {
+                CEF_STATE.with(|c| {
+                    if let Some(bv) = c.borrow().tab_views.get(&tab_id) {
+                        if let Some(b) = bv.browser() {
+                            b.go_forward();
+                        }
+                    }
+                });
+            }
+            _ => {}
+        },
+        IpcCommand::Media(media_cmd) => {
+            let (tab_id, js) = match media_cmd {
+                MediaCommand::SetVolumeBoost {
+                    tab_id,
+                    gain_percent,
+                    bass_boost,
+                } => (
+                    Some(tab_id),
+                    format!(
+                        "{};window.__VELLUM_MEDIA__?.setVolume({}, {});",
+                        vellum_media_engine_script(),
+                        gain_percent,
+                        bass_boost
+                    ),
+                ),
+                MediaCommand::SetMuted { tab_id, muted } => (
+                    Some(tab_id),
+                    format!("window.__VELLUM_MEDIA__?.setMuted({});", muted),
+                ),
+                MediaCommand::SetAudioOnly { tab_id, enabled } => (
+                    Some(tab_id),
+                    format!("window.__VELLUM_MEDIA__?.setAudioOnly({});", enabled),
+                ),
+                MediaCommand::TogglePip { tab_id } => {
+                    (Some(tab_id), "window.__VELLUM_MEDIA__?.togglePiP();".to_string())
+                }
+                MediaCommand::Transport { tab_id, control } => {
+                    (Some(tab_id), transport_action_js(control).to_string())
+                }
+                _ => (None, String::new()),
+            };
+            if !js.is_empty() {
+                CEF_STATE.with(|c| {
+                    let st = c.borrow();
+                    let target = tab_id
+                        .as_deref()
+                        .and_then(|id| st.tab_views.get(id))
+                        .or_else(|| st.tab_views.get(&st.active_tab_id));
+                    if let Some(bv) = target {
+                        if let Some(b) = bv.browser() {
+                            if let Some(f) = b.main_frame() {
+                                let code = CefString::from(js.as_str());
+                                let u = CefString::from("");
+                                f.execute_java_script(Some(&code), Some(&u), 0);
+                            }
+                        }
+                    }
+                });
+            }
+        }
+        IpcCommand::Extension(ext_cmd) => match ext_cmd {
+            ExtensionCommand::List
+            | ExtensionCommand::LoadUnpacked
+            | ExtensionCommand::Remove { .. }
+            | ExtensionCommand::InstallFromStore { .. } => {
+                let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                if let Some(rt) = rt {
+                    std::thread::spawn(move || {
+                        if let Ok(val) = rt.dispatch(IpcCommand::Extension(ExtensionCommand::List)) {
+                            let exts = val.get("extensions").cloned().unwrap_or(json!([]));
+                            emit_cef_ui_event(
+                                "ui",
+                                json!({ "type": "extensions-updated", "extensions": exts }),
+                            );
+                        }
+                    });
+                }
+            }
+            ExtensionCommand::OpenPopup { extension_id } => {
+                let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                if let Some(rt) = rt {
+                    std::thread::spawn(move || {
+                        if let Ok(val) = rt.dispatch(IpcCommand::Extension(
+                            ExtensionCommand::OpenPopup {
+                                extension_id: extension_id.clone(),
+                            },
+                        )) {
+                            if let Some(url) = val.get("popupUrl").and_then(|v| v.as_str()) {
+                                emit_cef_ui_event(
+                                    "ui",
+                                    json!({
+                                        "type": "extension-popup-open",
+                                        "extensionId": extension_id,
+                                        "popupUrl": url
+                                    }),
+                                );
+                            }
+                        }
+                    });
+                }
+            }
+        },
+        IpcCommand::Settings(settings_cmd) => match settings_cmd {
+            SettingsCommand::CheckDefaultBrowser => {
+                std::thread::spawn(|| {
+                    let is_default = default_browser::check_is_default_browser();
+                    emit_cef_ui_event(
+                        "ui",
+                        json!({ "type": "default-browser-status", "isDefault": is_default }),
+                    );
+                });
+            }
+            SettingsCommand::SetDefaultBrowser => {
+                std::thread::spawn(|| {
+                    let (is_default, opened_settings) = default_browser::set_as_default_browser();
+                    emit_cef_ui_event(
+                        "ui",
+                        json!({
+                            "type": "default-browser-status",
+                            "isDefault": is_default,
+                            "openedSettings": opened_settings
+                        }),
+                    );
+                });
+            }
+            SettingsCommand::CheckUpdates => {
+                std::thread::spawn(|| {
+                    let status = vellum_updater::check_for_updates(env!("CARGO_PKG_VERSION"));
+                    emit_cef_ui_event("ui", json!({ "type": "update-status", "status": status }));
+                });
+            }
+            SettingsCommand::InstallUpdate {
+                download_url,
+                asset_name,
+            } => {
+                std::thread::spawn(move || {
+                    let kind = vellum_updater::detect_install_kind();
+                    let res = vellum_updater::download_and_install_update(
+                        &download_url,
+                        &asset_name,
+                        kind,
+                    );
+                    emit_cef_ui_event(
+                        "ui",
+                        match res {
+                            Ok(path) => json!({
+                                "type": "update-install-result",
+                                "ok": true,
+                                "path": path.display().to_string()
+                            }),
+                            Err(err) => json!({
+                                "type": "update-install-result",
+                                "ok": false,
+                                "error": err
+                            }),
+                        },
+                    );
+                });
+            }
+            SettingsCommand::InspectSiteSsl { url } => {
+                std::thread::spawn(move || {
+                    let cert = vellum_cef::inspect_site_ssl(&url);
+                    emit_cef_ui_event("ui", json!({ "type": "site-ssl-info", "cert": cert }));
+                });
+            }
+            _ => {}
+        },
+        IpcCommand::Device(DeviceCommand::Scan { kind }) => {
+            std::thread::spawn(move || {
+                let devices = vellum_cef::scan_hardware_devices(&kind);
+                emit_cef_ui_event(
+                    "ui",
+                    json!({ "type": "hardware-devices-data", "devices": devices }),
+                );
+            });
+        }
+        _ => {}
+    }
+}
+
+wrap_task! {
+    struct CefDispatchTask {
+        cmd: RefCell<Option<IpcCommand>>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            if let Some(cmd) = self.cmd.borrow_mut().take() {
+                handle_cef_ipc_on_ui(cmd);
+            }
+        }
+    }
+}
+
+wrap_task! {
+    struct CefUiEvalTask {
+        js: String,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            eval_on_ui(&self.js);
+        }
+    }
+}
+
+wrap_app! {
+    struct SoraCefApp {
+        url: String,
+    }
+
+    impl App {
+        fn on_before_command_line_processing(
+            &self,
+            _process_type: Option<&CefString>,
+            command_line: Option<&mut CommandLine>,
+        ) {
+            let Some(cmd) = command_line else {
+                return;
+            };
+            let switches = [
+                ("enable-gpu-rasterization", None),
+                ("enable-zero-copy", None),
+                ("ignore-gpu-blocklist", None),
+                ("enable-smooth-scrolling", None),
+                ("autoplay-policy", Some("no-user-gesture-required")),
+                ("disable-blink-features", Some("AutomationControlled")),
+                ("disable-features", Some("Vulkan,GlicActor,ActorUi")),
+                ("disable-background-mode", None),
+                ("ozone-platform", Some("x11")),
+            ];
+            for (name, val) in switches {
+                let k = CefString::from(name);
+                if let Some(v) = val {
+                    let v_cef = CefString::from(v);
+                    cmd.append_switch_with_value(Some(&k), Some(&v_cef));
+                } else {
+                    cmd.append_switch(Some(&k));
+                }
+            }
+        }
+
+        fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
+            Some(SoraBrowserProcessHandler::new(self.url.clone()))
+        }
+    }
+}
+
+wrap_browser_process_handler! {
+    struct SoraBrowserProcessHandler {
+        url: String,
+    }
+
+    impl BrowserProcessHandler {
+        fn on_context_initialized(&self) {
+            let mut client = SoraUiClient::new();
+            let url = CefString::from(self.url.as_str());
+            let browser_settings = BrowserSettings::default();
+            let mut bv_delegate = SoraBrowserViewDelegate::new();
+
+            let browser_view = cef::browser_view_create(
+                Some(&mut client),
+                Some(&url),
+                Some(&browser_settings),
+                None,
+                None,
+                Some(&mut bv_delegate),
+            );
+
+            let mut win_delegate =
+                SoraWindowDelegate::new(std::rc::Rc::new(RefCell::new(browser_view)));
+            let _win = cef::window_create_top_level(Some(&mut win_delegate));
+        }
+
+        fn on_already_running_app_relaunch(
+            &self,
+            command_line: Option<&mut CommandLine>,
+            _current_directory: Option<&CefString>,
+        ) -> i32 {
+            // Focus existing Sora Browser window and open any external URL passed via xdg-open / OS default browser!
+            if let Some(cmd) = command_line {
+                let raw = CefString::from(&cmd.command_line_string()).to_string();
+                for token in raw.split_whitespace() {
+                    let clean = token.trim_matches(|c| c == '"' || c == '\'');
+                    if is_external_web_url(clean) {
+                        emit_cef_ui_event(
+                            "ui",
+                            json!({
+                                "type": "open-url-new-tab",
+                                "url": clean
+                            }),
+                        );
+                        break;
+                    }
+                }
+            }
+            CEF_STATE.with(|c| {
+                if let Some(ref w) = c.borrow().window {
+                    if w.is_minimized() != 0 {
+                        w.restore();
+                    }
+                    w.show();
+                    w.activate();
+                }
+            });
+            1
+        }
+    }
+}
+
+wrap_client! {
+    struct SoraUiClient;
+
+    impl Client {}
+}
+
+fn cef_webstore_installer_script() -> &'static str {
+    r#"(function() {
+  if (window.__SORA_CEF_WS__) return;
+  window.__SORA_CEF_WS__ = true;
+  function isStore() {
+    const h = (location.hostname || '').toLowerCase();
+    return h === 'chromewebstore.google.com' || (h === 'chrome.google.com' && location.pathname.startsWith('/webstore'));
+  }
+  function extractId() {
+    const m = String(location.href).match(/\/([a-p]{32})(?:[/?#]|$)/i);
+    return m ? m[1].toLowerCase() : null;
+  }
+  function getTitle() {
+    const h1 = document.querySelector('h1');
+    const raw = (h1 && h1.textContent) || document.title || 'Extension';
+    return raw.replace(/\s*-\s*Chrome Web Store.*$/i, '').replace(/\s*-\s*Chrome Web Mağazası.*$/i, '').trim();
+  }
+  window.__SORA_WS_DONE__ = function(ok, msg) {
+    const btn = document.getElementById('sora-webstore-install-btn');
+    if (!btn) return;
+    if (ok) {
+      btn.disabled = true;
+      btn.textContent = "Sora'da Kurulu ✓";
+      btn.style.background = '#10B981';
+    } else {
+      btn.disabled = false;
+      btn.textContent = "Tekrar Dene (Sora'ya Kur)";
+      btn.title = String(msg || '');
+    }
+  };
+  function syncPill() {
+    if (!isStore()) return;
+    const extId = extractId();
+    let box = document.getElementById('sora-webstore-installer');
+    if (!extId) {
+      if (box) box.remove();
+      return;
+    }
+    const title = getTitle();
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'sora-webstore-installer';
+      box.style.cssText = 'position:fixed;right:32px;top:132px;z-index:2147483647;display:flex;align-items:center;gap:10px;padding:10px 16px;border-radius:14px;background:rgba(19,22,32,0.96);border:1px solid rgba(255,123,84,0.65);box-shadow:0 12px 32px rgba(0,0,0,0.45);font-family:system-ui,sans-serif;color:#F8FAFC;font-size:13px;';
+      (document.body || document.documentElement).appendChild(box);
+    }
+    if (box.dataset.extId !== extId) {
+      box.dataset.extId = extId;
+      while (box.firstChild) box.removeChild(box.firstChild);
+      const label = document.createElement('span');
+      label.textContent = title || 'Sora';
+      label.style.cssText = 'max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:12.5px;color:#F8FAFC;';
+      const btn = document.createElement('button');
+      btn.id = 'sora-webstore-install-btn';
+      btn.type = 'button';
+      btn.textContent = "Sora'ya Kur (.crx)";
+      btn.style.cssText = 'cursor:pointer;border:none;border-radius:10px;padding:7px 14px;font-weight:700;font-size:12px;color:#fff;background:linear-gradient(90deg,#FF5E5B,#FF9966);box-shadow:0 4px 14px rgba(255,94,91,0.35);white-space:nowrap;';
+      btn.onclick = function() {
+        btn.disabled = true;
+        btn.textContent = 'Kuruluyor...';
+        console.info('__SORA_INSTALL__:' + extId);
+      };
+      box.appendChild(label);
+      box.appendChild(btn);
+    }
+  }
+  if (isStore()) {
+    syncPill();
+    setInterval(syncPill, 900);
+  }
+})();"#
+}
+
+wrap_task! {
+    struct CefActiveTabEvalTask {
+        js: String,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            CEF_STATE.with(|c| {
+                let st = c.borrow();
+                if let Some(bv) = st.tab_views.get(&st.active_tab_id) {
+                    if let Some(b) = bv.browser() {
+                        if let Some(f) = b.main_frame() {
+                            let code = CefString::from(self.js.as_str());
+                            let u = CefString::from("");
+                            f.execute_java_script(Some(&code), Some(&u), 0);
+                        }
+                    }
+                }
+            });
+        }
+    }
+}
+
+wrap_display_handler! {
+    struct SoraTabDisplayHandler;
+
+    impl DisplayHandler {
+        fn on_console_message(
+            &self,
+            _browser: Option<&mut Browser>,
+            _level: LogSeverity,
+            message: Option<&CefString>,
+            _source: Option<&CefString>,
+            _line: i32,
+        ) -> i32 {
+            let Some(msg_cef) = message else {
+                return 0;
+            };
+            let msg = msg_cef.to_string();
+            if let Some(ext_id) = msg.strip_prefix("__SORA_INSTALL__:") {
+                let ext_id = ext_id.trim().to_string();
+                let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                std::thread::spawn(move || {
+                    let res = vellum_extensions::install_crx(&ext_id);
+                    if let Some(rt) = rt {
+                        if let Ok(val) = rt.dispatch(IpcCommand::Extension(ExtensionCommand::List)) {
+                            let exts = val.get("extensions").cloned().unwrap_or(json!([]));
+                            emit_cef_ui_event(
+                                "ui",
+                                json!({ "type": "extensions-updated", "extensions": exts }),
+                            );
+                        }
+                    }
+                    let js = match res {
+                        Ok(info) => {
+                            let msg = serde_json::to_string(&format!("{} v{}", info.name, info.version))
+                                .unwrap_or_else(|_| "\"OK\"".to_string());
+                            format!("window.__SORA_WS_DONE__?.(true, {msg});")
+                        }
+                        Err(err) => {
+                            let msg = serde_json::to_string(&err)
+                                .unwrap_or_else(|_| "\"Hata\"".to_string());
+                            format!("window.__SORA_WS_DONE__?.(false, {msg});")
+                        }
+                    };
+                    let mut task = CefActiveTabEvalTask::new(js);
+                    let _ = cef::post_task(ThreadId::UI, Some(&mut task));
+                });
+                return 1;
+            }
+            0
+        }
+    }
+}
+
+wrap_load_handler! {
+    struct SoraTabLoadHandler;
+
+    impl LoadHandler {
+        fn on_load_end(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _http_status_code: i32,
+        ) {
+            let Some(frame) = frame else {
+                return;
+            };
+            if frame.is_main() == 0 {
+                return;
+            }
+            let url = CefString::from(&frame.url()).to_string();
+            if !is_external_web_url(&url) {
+                return;
+            }
+
+            let lower = url.to_lowercase();
+            if lower.contains("chromewebstore.google.com") || lower.contains("chrome.google.com/webstore") {
+                let code = CefString::from(cef_webstore_installer_script());
+                let u = CefString::from("");
+                frame.execute_java_script(Some(&code), Some(&u), 0);
+            } else {
+                let media_js = CefString::from(vellum_media_engine_script());
+                let u = CefString::from("");
+                frame.execute_java_script(Some(&media_js), Some(&u), 0);
+
+                let ext_bundle = vellum_extensions::build_content_scripts_bundle_for_url(&url);
+                if !ext_bundle.is_empty() {
+                    let ext_code = CefString::from(ext_bundle.as_str());
+                    frame.execute_java_script(Some(&ext_code), Some(&u), 0);
+                }
+            }
+        }
+    }
+}
+
+wrap_client! {
+    struct SoraTabClient;
+
+    impl Client {
+        fn load_handler(&self) -> Option<LoadHandler> {
+            Some(SoraTabLoadHandler::new())
+        }
+
+        fn display_handler(&self) -> Option<DisplayHandler> {
+            Some(SoraTabDisplayHandler::new())
+        }
+    }
+}
+
+wrap_browser_view_delegate! {
+    struct SoraBrowserViewDelegate {}
+
+    impl ViewDelegate {}
+
+    impl BrowserViewDelegate {
+        fn browser_runtime_style(&self) -> RuntimeStyle {
+            RuntimeStyle::ALLOY
+        }
+    }
+}
+
+wrap_window_delegate! {
+    struct SoraWindowDelegate {
+        browser_view: std::rc::Rc<RefCell<Option<BrowserView>>>,
+    }
+
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            Size {
+                width: 1360,
+                height: 860,
+            }
+        }
+
+        fn on_layout_changed(&self, _view: Option<&mut View>, _new_bounds: Option<&Rect>) {
+            sync_cef_layout_and_tabs();
+        }
+    }
+
+    impl PanelDelegate {}
+
+    impl WindowDelegate {
+        fn window_runtime_style(&self) -> RuntimeStyle {
+            RuntimeStyle::ALLOY
+        }
+
+        fn on_window_created(&self, window: Option<&mut Window>) {
+            let Some(window) = window else {
+                return;
+            };
+            let title = CefString::from("Sora Browser");
+            window.set_title(Some(&title));
+
+            if let Some(bv) = self.browser_view.borrow().as_ref() {
+                let mut view: View = bv.into();
+                window.add_child_view(Some(&mut view));
+                CEF_STATE.with(|c| {
+                    let mut st = c.borrow_mut();
+                    st.window = Some(window.clone());
+                    st.ui_view = Some(bv.clone());
+                });
+            }
+            window.show();
+            sync_cef_layout_and_tabs();
+        }
+
+        fn on_window_destroyed(&self, _window: Option<&mut Window>) {
+            CEF_STATE.with(|c| {
+                let mut st = c.borrow_mut();
+                st.tab_views.clear();
+                st.ui_view = None;
+                st.window = None;
+            });
+            cef::quit_message_loop();
+        }
+
+        fn is_frameless(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+
+        fn can_resize(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+
+        fn can_maximize(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+
+        fn can_minimize(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+
+        fn can_close(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+    }
+}
+
+/// Entrypoint for real CEF 144 multi-process execution.
+/// Must be invoked at the very start of `main()` before binding any local ports.
+pub fn run_cef_main() -> Result<(), String> {
+    let _ = cef::api_hash(sys::CEF_API_VERSION_LAST, 0);
+    let args = Args::new();
+    let cmd_args = args.as_main_args();
+
+    // 1. Subprocess check (renderer / GPU / utility / extension worker)
+    let mut sub_app = SoraCefApp::new(String::new());
+    let exit_code = cef::execute_process(Some(cmd_args), Some(&mut sub_app), std::ptr::null_mut());
+    if exit_code >= 0 {
+        std::process::exit(exit_code);
+    }
+
+    // 2. Main Browser Process: boot Sora Rust runtime + embedded React UI server with CEF IPC hook
+    let (runtime_handle, info) = RuntimeHandle::spawn(false)?;
+    CEF_STATE.with(|c| {
+        c.borrow_mut().runtime = Some(runtime_handle.clone());
+    });
+
+    let hook: server::IpcHook = Arc::new(|cmd: IpcCommand| {
+        let mut task = CefDispatchTask::new(RefCell::new(Some(cmd)));
+        let _ = cef::post_task(ThreadId::UI, Some(&mut task));
+    });
+
+    let port = server::spawn_embedded_server_with_hook(runtime_handle.clone(), Some(hook), true)?;
+    CEF_STATE.with(|c| {
+        c.borrow_mut().server_port = port;
+    });
+    let embedded_url = format!("http://127.0.0.1:{port}/");
+
+    println!("============================================================");
+    println!("  Sora Browser — Native Rust + CEF 144 Chromium Core");
+    println!("  • Active Engine : Real CEF (libcef) GPU Accelerated");
+    println!("  • Profile Dir   : {}", info.cache_dir);
+    println!("  • Embedded UI   : {embedded_url}");
+    println!("============================================================");
+
+    // If launched with an external URL (e.g. from xdg-open / GitHub OAuth / OS default browser),
+    // open it in a new tab as soon as the React UI mounts.
+    if let Some(startup_url) = std::env::args()
+        .skip(1)
+        .find(|a| is_external_web_url(a.trim_matches(|c| c == '"' || c == '\'')))
+    {
+        let clean = startup_url
+            .trim_matches(|c| c == '"' || c == '\'')
+            .to_string();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+            emit_cef_ui_event(
+                "ui",
+                json!({
+                    "type": "open-url-new-tab",
+                    "url": clean
+                }),
+            );
+        });
+    }
+
+    // Background auto-update polling: checks on startup and every 10 minutes (600s)
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        loop {
+            let status = vellum_updater::check_for_updates(env!("CARGO_PKG_VERSION"));
+            emit_cef_ui_event("ui", json!({ "type": "update-status", "status": status }));
+            std::thread::sleep(std::time::Duration::from_secs(600));
+        }
+    });
+
+    let cache_dir = resolve_user_data_dir().join("CefProfile");
+    let _ = std::fs::create_dir_all(&cache_dir);
+    let cache_str = cache_dir.to_string_lossy().to_string();
+
+    let settings = Settings {
+        no_sandbox: 1,
+        root_cache_path: CefString::from(cache_str.as_str()),
+        cache_path: CefString::from(cache_str.as_str()),
+        ..Default::default()
+    };
+
+    let mut app = SoraCefApp::new(embedded_url);
+    let initialized = cef::initialize(
+        Some(cmd_args),
+        Some(&settings),
+        Some(&mut app),
+        std::ptr::null_mut(),
+    );
+    if initialized == 0 {
+        return Err(
+            "CEF initialization failed (libcef.so / libcef.dll could not initialize).".to_string(),
+        );
+    }
+
+    cef::run_message_loop();
+    runtime_handle.persist_open_session();
+    cef::shutdown();
+    std::process::exit(0);
+}

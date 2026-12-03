@@ -1,4 +1,4 @@
-name: Vellum Browser — Protected Release (Linux & Windows)
+name: Sora Browser — Native CEF 144 Release (Linux & Windows)
 
 on:
   workflow_dispatch:
@@ -9,9 +9,12 @@ on:
 permissions:
   contents: write
 
+env:
+  CEF_VERSION_FULL: "144.0.13+g9f739aa+chromium-144.0.7559.133"
+
 jobs:
   build-linux:
-    name: Build Protected Linux (AppImage + deb)
+    name: Build Sora Browser Linux (CEF 144 AppImage + .deb)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -22,42 +25,116 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install ImageMagick & Xvfb
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y imagemagick xvfb
+          sudo apt-get install -y libsqlite3-dev libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev pkg-config dpkg-dev bzip2
 
-      - name: Generate icons from SVG if missing
+      - name: Download CEF 144 Linux Minimal
         run: |
-          if [ ! -f electron/assets/icons/icon.png ]; then
-            convert -background none electron/assets/icons/icon.svg -resize 512x512 electron/assets/icons/icon.png
-          fi
-          mkdir -p ui/src/assets && cp -f electron/assets/icons/icon.png ui/src/assets/logo.png
+          mkdir -p "$RUNNER_TEMP/cef" "$RUNNER_TEMP/cef-dl"
+          ARCHIVE="cef_binary_${CEF_VERSION_FULL}_linux64_minimal.tar.bz2"
+          ENCODED="${ARCHIVE//+/%2B}"
+          curl -fL "https://cef-builds.spotifycdn.com/${ENCODED}" -o "$RUNNER_TEMP/cef-dl/cef.tar.bz2"
+          tar -xjf "$RUNNER_TEMP/cef-dl/cef.tar.bz2" -C "$RUNNER_TEMP/cef-dl" --strip-components=1
+          cp -rf "$RUNNER_TEMP/cef-dl/Release/"* "$RUNNER_TEMP/cef-dl/Resources/"* "$RUNNER_TEMP/cef/"
+          printf '{"type":"minimal","name":"%s","sha1":"0000000000000000000000000000000000000000"}\n' "$ARCHIVE" > "$RUNNER_TEMP/cef/archive.json"
+          rm -rf "$RUNNER_TEMP/cef-dl"
 
-      - name: Build React UI (Zero Sourcemaps)
+      - name: Build React UI
         working-directory: ui
         run: |
           npm install
           npm run build
 
-      - name: Install Electron & Protection Dependencies
-        working-directory: electron
-        run: npm install
+      - name: Build Sora Browser (Rust + CEF 144 Release)
+        env:
+          CEF_PATH: ${{ runner.temp }}/cef
+        run: cargo build --release --bin sora-app --features cef-native
 
-      - name: Obfuscate, Compile V8 Bytecode (.jsc), Apply Fuses & Package Linux
-        working-directory: electron
-        run: xvfb-run --auto-servernum --server-args="-screen 0 1280x960x24" npm run build:linux
+      - name: Package Linux .AppImage & .deb
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ -z "$VERSION" ] || [ "$VERSION" = "main" ]; then VERSION="0.4.0"; fi
+          mkdir -p release-linux
+
+          # --- 1. Build .deb package ---
+          DEB_ROOT="release-linux/deb"
+          mkdir -p "$DEB_ROOT/DEBIAN" \
+                   "$DEB_ROOT/opt/Sora Browser" \
+                   "$DEB_ROOT/usr/bin" \
+                   "$DEB_ROOT/usr/share/applications" \
+                   "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps"
+          cp -rf "$RUNNER_TEMP/cef/"* "$DEB_ROOT/opt/Sora Browser/"
+          rm -f "$DEB_ROOT/opt/Sora Browser/archive.json"
+          cp target/release/sora-app "$DEB_ROOT/opt/Sora Browser/sora-app"
+          chmod 755 "$DEB_ROOT/opt/Sora Browser/sora-app"
+          cat > "$DEB_ROOT/usr/bin/sora-browser" << 'EOF'
+          #!/usr/bin/env sh
+          export LD_LIBRARY_PATH="/opt/Sora Browser:$LD_LIBRARY_PATH"
+          exec "/opt/Sora Browser/sora-app" "$@"
+          EOF
+          chmod 755 "$DEB_ROOT/usr/bin/sora-browser"
+          cp ui/src/assets/logo.svg "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps/sora-browser.svg"
+          cat > "$DEB_ROOT/usr/share/applications/sora-browser.desktop" << 'EOF'
+          [Desktop Entry]
+          Version=1.0
+          Type=Application
+          Name=Sora Browser
+          GenericName=Web Browser
+          Comment=Privacy-focused Zen desktop web browser
+          Exec=/usr/bin/sora-browser %U
+          Icon=sora-browser
+          Terminal=false
+          Categories=Network;WebBrowser;
+          MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+          StartupWMClass=sora-browser
+          EOF
+          cat > "$DEB_ROOT/DEBIAN/control" << EOF
+          Package: sora-browser
+          Version: ${VERSION}
+          Section: web
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Yuheng Keqing <yuhengkeqing.exe@gmail.com>
+          Description: Sora Browser — Privacy-focused Zen desktop web browser (Rust + CEF 144)
+          EOF
+          dpkg-deb --build "$DEB_ROOT" "release-linux/Sora-Browser-${VERSION}-linux-amd64.deb"
+
+          # --- 2. Build .AppImage package ---
+          APPDIR="release-linux/SoraBrowser.AppDir"
+          mkdir -p "$APPDIR/usr/bin"
+          cp -rf "$RUNNER_TEMP/cef/"* "$APPDIR/usr/bin/"
+          rm -f "$APPDIR/usr/bin/archive.json"
+          cp target/release/sora-app "$APPDIR/usr/bin/sora-app"
+          chmod 755 "$APPDIR/usr/bin/sora-app"
+          cp ui/src/assets/logo.svg "$APPDIR/sora-browser.svg"
+          cp "$DEB_ROOT/usr/share/applications/sora-browser.desktop" "$APPDIR/sora-browser.desktop"
+          sed -i 's|Exec=/usr/bin/sora-browser %U|Exec=sora-app %U|' "$APPDIR/sora-browser.desktop"
+          cat > "$APPDIR/AppRun" << 'EOF'
+          #!/usr/bin/env sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          export LD_LIBRARY_PATH="$HERE/usr/bin:$LD_LIBRARY_PATH"
+          exec "$HERE/usr/bin/sora-app" "$@"
+          EOF
+          chmod 755 "$APPDIR/AppRun"
+          curl -fL "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" -o "$RUNNER_TEMP/appimagetool"
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          ARCH=x86_64 "$RUNNER_TEMP/appimagetool" --appimage-extract-and-run "$APPDIR" "release-linux/Sora-Browser-${VERSION}-x86_64.AppImage"
 
       - name: Upload Linux Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: vellum-linux
+          name: sora-linux
           path: |
-            electron/dist-release/*.AppImage
-            electron/dist-release/*.deb
+            release-linux/*.AppImage
+            release-linux/*.deb
 
   build-windows:
-    name: Build Protected Windows (NSIS + Portable EXE)
+    name: Build Sora Browser Windows (CEF 144 Setup.exe)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -68,37 +145,85 @@ jobs:
         with:
           node-version: 22
 
-      - name: Generate Windows ICO from SVG if missing
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Download CEF 144 Windows Minimal
         shell: pwsh
         run: |
-          if (-not (Test-Path "electron/assets/icons/icon.ico")) {
-            choco install imagemagick -y --no-progress
-            magick -background none electron/assets/icons/icon.svg -define icon:auto-resize=256,128,64,48,32,16 electron/assets/icons/icon.ico
-          }
+          $cefDir = "$env:RUNNER_TEMP\cef"
+          $dlDir = "$env:RUNNER_TEMP\cef-dl"
+          New-Item -ItemType Directory -Force -Path $cefDir, $dlDir | Out-Null
+          $archive = "cef_binary_$($env:CEF_VERSION_FULL)_windows64_minimal.tar.bz2"
+          $encoded = $archive.Replace('+', '%2B')
+          curl.exe -fL "https://cef-builds.spotifycdn.com/$encoded" -o "$dlDir\cef.tar.bz2"
+          tar.exe -xjf "$dlDir\cef.tar.bz2" -C "$dlDir" --strip-components=1
+          Copy-Item -Recurse -Force "$dlDir\Release\*" "$cefDir\"
+          Copy-Item -Recurse -Force "$dlDir\Resources\*" "$cefDir\"
+          $meta = @{ type = "minimal"; name = $archive; sha1 = "0000000000000000000000000000000000000000" } | ConvertTo-Json -Compress
+          Set-Content -Path "$cefDir\archive.json" -Value $meta -Encoding UTF8
+          Remove-Item -Recurse -Force $dlDir
 
-      - name: Build React UI (Zero Sourcemaps)
+      - name: Build React UI
         working-directory: ui
         run: |
           npm install
           npm run build
 
-      - name: Install Electron & Protection Dependencies
-        working-directory: electron
-        run: npm install
+      - name: Build Sora Browser (Rust + CEF 144 Release)
+        shell: pwsh
+        env:
+          CEF_PATH: ${{ runner.temp }}\cef
+        run: cargo build --release --bin sora-app --features cef-native
 
-      - name: Obfuscate, Compile V8 Bytecode (.jsc), Apply Fuses & Package Windows
-        working-directory: electron
-        run: npm run build:win
+      - name: Package Windows NSIS Setup.exe
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}" -replace '^v', ''
+          if ([string]::IsNullOrWhiteSpace($version) -or $version -eq 'main') { $version = '0.4.0' }
+          $stage = "release-windows\stage"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item -Recurse -Force "$env:RUNNER_TEMP\cef\*" "$stage\"
+          Remove-Item -Force -ErrorAction SilentlyContinue "$stage\archive.json"
+          Copy-Item -Force "target\release\sora-app.exe" "$stage\SoraBrowser.exe"
+
+          $nsi = @"
+          !include "MUI2.nsh"
+          Name "Sora Browser $version"
+          OutFile "release-windows\Sora-Browser-$version-Setup.exe"
+          InstallDir "`$LOCALAPPDATA\Sora Browser"
+          RequestExecutionLevel user
+          !insertmacro MUI_PAGE_DIRECTORY
+          !insertmacro MUI_PAGE_INSTFILES
+          !insertmacro MUI_LANGUAGE "English"
+          !insertmacro MUI_LANGUAGE "Turkish"
+          Section "Install"
+            SetOutPath "`$INSTDIR"
+            File /r "release-windows\stage\*.*"
+            CreateDirectory "`$SMPROGRAMS\Sora Browser"
+            CreateShortcut "`$SMPROGRAMS\Sora Browser\Sora Browser.lnk" "`$INSTDIR\SoraBrowser.exe"
+            CreateShortcut "`$DESKTOP\Sora Browser.lnk" "`$INSTDIR\SoraBrowser.exe"
+            WriteUninstaller "`$INSTDIR\Uninstall.exe"
+            Exec "`$INSTDIR\SoraBrowser.exe"
+          SectionEnd
+          Section "Uninstall"
+            Delete "`$DESKTOP\Sora Browser.lnk"
+            RMDir /r "`$SMPROGRAMS\Sora Browser"
+            RMDir /r "`$INSTDIR"
+          SectionEnd
+          "@
+          Set-Content -Path "sora-installer.nsi" -Value $nsi -Encoding UTF8
+          & "C:\Program Files (x86)\NSIS\makensis.exe" sora-installer.nsi
 
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: vellum-windows
+          name: sora-windows
           path: |
-            electron/dist-release/*.exe
+            release-windows/*.exe
 
   publish-release:
-    name: Publish Official GitHub Release
+    name: Publish GitHub Release
     needs: [build-linux, build-windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -106,20 +231,18 @@ jobs:
       - name: Download Linux Artifacts
         uses: actions/download-artifact@v4
         with:
-          name: vellum-linux
+          name: sora-linux
           path: release-assets/linux
 
       - name: Download Windows Artifacts
         uses: actions/download-artifact@v4
         with:
-          name: vellum-windows
+          name: sora-windows
           path: release-assets/windows
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          draft: false
-          prerelease: false
           generate_release_notes: true
           files: |
             release-assets/linux/*

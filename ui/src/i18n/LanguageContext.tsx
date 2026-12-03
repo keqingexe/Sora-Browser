@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { vesperIpc } from '../ipc/vesperBridge';
+import { vellumIpc } from '../ipc/vellumBridge';
 import {
   getTranslation,
   isSupportedLanguage,
@@ -41,7 +41,7 @@ function loadStoredPreference(): LanguagePreference {
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [preference, setPreference] = useState<LanguagePreference>(loadStoredPreference);
   const [systemLang] = useState<LanguageCode>(() =>
-    resolveSystemLanguage(vesperIpc.getSystemLocale())
+    resolveSystemLanguage(vellumIpc.getSystemLocale())
   );
 
   const lang: LanguageCode = preference === 'auto' ? systemLang : preference;

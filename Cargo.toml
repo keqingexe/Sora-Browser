@@ -1,14 +1,16 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/vesper-ipc",
-    "crates/vesper-storage",
-    "crates/vesper-privacy",
-    "crates/vesper-tabs",
-    "crates/vesper-cef",
-    "crates/vesper-app",
+    "crates/vellum-ipc",
+    "crates/vellum-storage",
+    "crates/vellum-privacy",
+    "crates/vellum-tabs",
+    "crates/vellum-cef",
+    "crates/vellum-extensions",
+    "crates/vellum-updater",
+    "crates/vellum-app",
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "1.1.0"
 edition = "2021"

@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Clock, Flame, Globe, Lock, Search, Star, X } from 'lucide-react';
+import { Clock, Download, Flame, Globe, Loader2, Lock, Search, Star, X } from 'lucide-react';
 import type { BrowserTab, HistoryEntry, TopSiteItem } from '../types/browser';
+import type { UpdateStatusInfo } from '../ipc/vellumBridge';
 import { useTranslation } from '../i18n/LanguageContext';
 
 interface TopAddressBarProps {
@@ -9,10 +10,13 @@ interface TopAddressBarProps {
   isBookmarked: boolean;
   history: HistoryEntry[];
   topSites: TopSiteItem[];
+  updateStatus?: UpdateStatusInfo | null;
+  onInstallUpdate?: () => void;
   onNavigate: (input: string) => void;
   onToggleBookmark: () => void;
   onRemoveHistoryEntry: (id: string) => void;
   onOpenCommandPalette: () => void;
+  onInspectSsl?: () => void;
   onDropdownOpenChange?: (open: boolean) => void;
 }
 
@@ -40,14 +44,18 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
   isBookmarked,
   history,
   topSites,
+  updateStatus = null,
+  onInstallUpdate,
   onNavigate,
   onToggleBookmark,
   onRemoveHistoryEntry,
   onOpenCommandPalette,
+  onInspectSsl,
   onDropdownOpenChange,
 }) => {
   const { t } = useTranslation();
   const [focused, setFocused] = useState(false);
+  const [updatingNow, setUpdatingNow] = useState(false);
   const [inputValue, setInputValue] = useState('');
   const [isDirty, setIsDirty] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number>(-1);
@@ -55,16 +63,19 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const isInternalNewTab =
-    activeTab.url === 'vesper://newtab' || activeTab.url === 'vellum://newtab';
+    activeTab.url === 'vesper://newtab' ||
+    activeTab.url === 'vellum://newtab' ||
+    activeTab.url === 'sora://newtab';
   const canBookmark =
     !isInternalNewTab &&
     activeTab.url.trim().length > 0 &&
     !activeTab.url.startsWith('vesper://') &&
-    !activeTab.url.startsWith('vellum://');
+    !activeTab.url.startsWith('vellum://') &&
+    !activeTab.url.startsWith('sora://');
 
   const formattedDisplayUrl = isInternalNewTab
     ? ''
-    : activeTab.url.replace(/^vesper:\/\//, 'vellum://');
+    : activeTab.url.replace(/^(vesper|vellum):\/\//, 'sora://');
 
   useEffect(() => {
     if (!focused) {
@@ -246,6 +257,31 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
       transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
       className="relative z-40 flex h-[44px] w-full shrink-0 items-center justify-center px-1"
     >
+      {/* Dynamic Update Button between Headphones icon & Address Bar — ONLY visible when an update exists */}
+      {updateStatus?.updateAvailable && onInstallUpdate && (
+        <motion.button
+          type="button"
+          initial={{ opacity: 0, scale: 0.9 }}
+          animate={{ opacity: 1, scale: 1 }}
+          disabled={updatingNow}
+          onClick={() => {
+            setUpdatingNow(true);
+            onInstallUpdate();
+          }}
+          title={`${t('updateAvailableLabel')} ${updateStatus.latestVersion}`}
+          className="vellum-accent-gradient absolute left-1.5 z-10 inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-semibold shadow-lg transition-opacity hover:opacity-90 disabled:opacity-70"
+        >
+          {updatingNow ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Download className="h-3.5 w-3.5" />
+          )}
+          <span className="hidden sm:inline">
+            {t('updateBtn')} ({updateStatus.latestVersion})
+          </span>
+        </motion.button>
+      )}
+
       <div className="relative w-full max-w-3xl">
         <motion.form
           onSubmit={handleSubmit}
@@ -268,13 +304,27 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
               : 'border-white/10 bg-white/[0.05] hover:border-white/20 hover:bg-white/[0.08]'
           }`}
         >
-          {/* Left status / search icon */}
-          <motion.span
+          {/* Left status / clickable SSL lock / search icon */}
+          <motion.button
+            type="button"
+            disabled={isInternalNewTab || !activeTab.isSecure}
+            onClick={() => {
+              if (!isInternalNewTab && activeTab.isSecure && onInspectSsl) {
+                onInspectSsl();
+              }
+            }}
+            title={
+              !isInternalNewTab && activeTab.isSecure ? t('viewSslCert') : undefined
+            }
             key={isInternalNewTab ? 'search' : activeTab.isSecure ? 'lock' : 'globe'}
             initial={{ opacity: 0, scale: 0.8 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.16 }}
-            className="flex shrink-0 items-center justify-center"
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${
+              !isInternalNewTab && activeTab.isSecure
+                ? 'hover:bg-white/10 cursor-pointer'
+                : 'cursor-default'
+            }`}
           >
             {isInternalNewTab || focused ? (
               <Search
@@ -287,7 +337,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
             ) : (
               <Globe className="h-3.5 w-3.5 text-[var(--v-muted)]" />
             )}
-          </motion.span>
+          </motion.button>
 
           {/* Editable URL / Search Input with Inline Ghost Autocomplete */}
           <div className="relative flex min-w-0 flex-1 items-center">

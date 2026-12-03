@@ -26,7 +26,11 @@ import type {
   TopSiteItem,
   VellumSettings,
 } from '../types/browser';
-import { vesperIpc, type NotificationPermissionEntry } from '../ipc/vesperBridge';
+import {
+  vellumIpc,
+  type NotificationPermissionEntry,
+  type UpdateStatusInfo,
+} from '../ipc/vellumBridge';
 import { useTranslation } from '../i18n/LanguageContext';
 import { NewTabView } from './NewTabView';
 import { SettingsView } from './SettingsView';
@@ -65,6 +69,13 @@ interface WebViewportProps {
   onOpenUserDataFolder: () => void;
   onOpenDeveloperGithub: () => void;
   onOpenDeveloperInstagram: () => void;
+  updateStatus?: UpdateStatusInfo | null;
+  backupMessage?: string | null;
+  onExportBackup?: (passphrase: string) => void;
+  onImportBackup?: (passphrase: string) => void;
+  onOpenDevicePicker?: () => void;
+  onCheckUpdates?: () => void;
+  onInstallUpdate?: () => void;
   onTogglePinSite: (id: string) => void;
   onRemoveSite: (id: string) => void;
   onRemoveHistoryEntry: (id: string) => void;
@@ -74,9 +85,9 @@ interface WebViewportProps {
   onOpenExtensionPopup: (extensionId: string) => void;
 }
 
-function formatHistoryTime(ts: number): string {
+function formatHistoryTime(ts: number, locale: string): string {
   try {
-    return new Date(ts).toLocaleString('tr-TR', {
+    return new Date(ts).toLocaleString(locale, {
       day: '2-digit',
       month: 'short',
       hour: '2-digit',
@@ -116,6 +127,13 @@ export const WebViewport: React.FC<WebViewportProps> = ({
   onOpenUserDataFolder,
   onOpenDeveloperGithub,
   onOpenDeveloperInstagram,
+  updateStatus,
+  backupMessage,
+  onExportBackup,
+  onImportBackup,
+  onOpenDevicePicker,
+  onCheckUpdates,
+  onInstallUpdate,
   onTogglePinSite,
   onRemoveSite,
   onRemoveHistoryEntry,
@@ -124,7 +142,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
   onRemoveExtension,
   onOpenExtensionPopup,
 }) => {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const [historyFilter, setHistoryFilter] = useState('');
   const [crxInput, setCrxInput] = useState('');
 
@@ -137,7 +155,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
     );
   }, [history, historyFilter]);
 
-  const internalRoute = activeTab.url.replace(/^vellum:\/\//, 'vesper://');
+  const internalRoute = activeTab.url.replace(/^(sora|vellum):\/\//, 'vesper://');
 
   if (internalRoute === 'vesper://newtab') {
     return (
@@ -160,7 +178,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
         <div className="mx-auto max-w-3xl space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-5">
             <div>
-              <span className="font-mono text-xs text-[#FF9966]">vellum://history</span>
+              <span className="font-mono text-xs text-[#FF9966]">sora://history</span>
               <h1 className="mt-1.5 font-serif text-3xl font-medium text-[#F8FAFC]">
                 {t('searchHistoryTitle')}
               </h1>
@@ -235,12 +253,12 @@ export const WebViewport: React.FC<WebViewportProps> = ({
 
                   <div className="flex shrink-0 items-center gap-2.5">
                     <span className="font-mono text-[11px] text-[#94A3B8]/80">
-                      {formatHistoryTime(item.timestamp)}
+                      {formatHistoryTime(item.timestamp, lang)}
                     </span>
                     <button
                       type="button"
                       onClick={() => onRemoveHistoryEntry(item.id)}
-                      title="Kaydı Sil"
+                      title={t('remove')}
                       className="flex h-7 w-7 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-[#FF5E5B]/20 hover:text-[#FF9966]"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -266,13 +284,13 @@ export const WebViewport: React.FC<WebViewportProps> = ({
         <div className="mx-auto max-w-3xl space-y-8">
           <div className="border-b border-white/10 pb-6">
             <span className="font-mono text-[11px] tracking-[0.16em] text-[#FF9966]">
-              vellum://architecture
+              sora://architecture
             </span>
             <h1 className="mt-2 font-serif text-3xl font-medium text-[#F8FAFC]">
               Sistem Mimarisi
             </h1>
             <p className="mt-2 max-w-xl text-sm text-[#94A3B8] leading-relaxed">
-              Vellum çekirdek performansı, Chromium eklenti uyumluluğu ve akıcı React arayüz katmanı.
+              Sora çekirdek performansı, Chromium eklenti uyumluluğu ve akıcı React arayüz katmanı.
             </p>
           </div>
 
@@ -328,7 +346,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
           <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-6">
             <div>
               <span className="font-mono text-[11px] tracking-[0.16em] text-[var(--v-accent-to)]">
-                vellum://extensions
+                sora://extensions
               </span>
               <h1 className="mt-2 font-serif text-3xl font-medium text-[var(--v-text)]">
                 {t('extensionStoreTitle')}
@@ -377,7 +395,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
                 ) : (
                   <>
                     <Download className="h-4 w-4" />
-                    {t('installToVellum')}
+                    {t('installToSora')}
                   </>
                 )}
               </button>
@@ -526,6 +544,13 @@ export const WebViewport: React.FC<WebViewportProps> = ({
         onOpenAbout={() => onNavigate('vesper://about')}
         onOpenDeveloperGithub={onOpenDeveloperGithub}
         onOpenDeveloperInstagram={onOpenDeveloperInstagram}
+        updateStatus={updateStatus}
+        backupMessage={backupMessage}
+        onExportBackup={onExportBackup}
+        onImportBackup={onImportBackup}
+        onOpenDevicePicker={onOpenDevicePicker}
+        onCheckUpdates={onCheckUpdates}
+        onInstallUpdate={onInstallUpdate}
       />
     );
   }
@@ -541,10 +566,10 @@ export const WebViewport: React.FC<WebViewportProps> = ({
         <div className="mx-auto max-w-3xl space-y-6">
           <div className="border-b border-white/10 pb-6">
             <span className="font-mono text-[11px] tracking-[0.16em] text-[#FF9966]">
-              vellum://about
+              sora://about
             </span>
             <h1 className="mt-2 font-serif text-3xl font-medium text-[#F8FAFC]">
-              Vellum v0.4.0
+              Sora v0.4.0
             </h1>
             <p className="mt-2 text-xs text-[#94A3B8]">
               {t('aboutSubtitle')}
@@ -598,7 +623,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
   }
 
   // External URL Viewport Container (Native WebView / Electron WebContentsView Mount Area)
-  if (vesperIpc.isNativeHost) {
+  if (vellumIpc.isNativeHost) {
     return (
       <div
         key={activeTab.id + activeTab.url}
@@ -625,7 +650,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
           rel="noreferrer"
           className="inline-flex shrink-0 items-center gap-1 text-[#94A3B8] hover:text-[#F8FAFC]"
         >
-          Dışarıda Aç <ExternalLink className="h-3 w-3" />
+          {t('openInNewTab')} <ExternalLink className="h-3 w-3" />
         </a>
       </div>
 
