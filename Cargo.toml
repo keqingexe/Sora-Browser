@@ -1,14 +1,14 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/vellum-ipc",
-    "crates/vellum-storage",
-    "crates/vellum-privacy",
-    "crates/vellum-tabs",
-    "crates/vellum-cef",
-    "crates/vellum-extensions",
-    "crates/vellum-updater",
-    "crates/vellum-app",
+    "crates/sora-ipc",
+    "crates/sora-storage",
+    "crates/sora-privacy",
+    "crates/sora-tabs",
+    "crates/sora-cef",
+    "crates/sora-extensions",
+    "crates/sora-updater",
+    "crates/sora-app",
 ]
 
 [workspace.package]

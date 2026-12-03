@@ -2899,6 +2899,86 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
+name = "sora-app"
+version = "1.2.0"
+dependencies = [
+ "cef",
+ "gtk",
+ "rust-embed",
+ "serde",
+ "serde_json",
+ "sora-cef",
+ "sora-extensions",
+ "sora-ipc",
+ "sora-privacy",
+ "sora-storage",
+ "sora-tabs",
+ "sora-updater",
+ "tao",
+ "wry",
+]
+
+[[package]]
+name = "sora-cef"
+version = "1.2.0"
+dependencies = [
+ "serde",
+ "sora-ipc",
+ "sora-privacy",
+ "sora-storage",
+]
+
+[[package]]
+name = "sora-extensions"
+version = "1.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sora-storage",
+]
+
+[[package]]
+name = "sora-ipc"
+version = "1.2.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "sora-privacy"
+version = "1.2.0"
+dependencies = [
+ "adblock",
+ "serde",
+]
+
+[[package]]
+name = "sora-storage"
+version = "1.2.0"
+dependencies = [
+ "directories",
+ "rusqlite",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "sora-tabs"
+version = "1.2.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "sora-updater"
+version = "1.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sora-storage",
+]
+
+[[package]]
 name = "soup3"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3387,86 +3467,6 @@ name = "vcpkg"
 version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
-
-[[package]]
-name = "vellum-app"
-version = "1.2.0"
-dependencies = [
- "cef",
- "gtk",
- "rust-embed",
- "serde",
- "serde_json",
- "tao",
- "vellum-cef",
- "vellum-extensions",
- "vellum-ipc",
- "vellum-privacy",
- "vellum-storage",
- "vellum-tabs",
- "vellum-updater",
- "wry",
-]
-
-[[package]]
-name = "vellum-cef"
-version = "1.2.0"
-dependencies = [
- "serde",
- "vellum-ipc",
- "vellum-privacy",
- "vellum-storage",
-]
-
-[[package]]
-name = "vellum-extensions"
-version = "1.2.0"
-dependencies = [
- "serde",
- "serde_json",
- "vellum-storage",
-]
-
-[[package]]
-name = "vellum-ipc"
-version = "1.2.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "vellum-privacy"
-version = "1.2.0"
-dependencies = [
- "adblock",
- "serde",
-]
-
-[[package]]
-name = "vellum-storage"
-version = "1.2.0"
-dependencies = [
- "directories",
- "rusqlite",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "vellum-tabs"
-version = "1.2.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "vellum-updater"
-version = "1.2.0"
-dependencies = [
- "serde",
- "serde_json",
- "vellum-storage",
-]
 
 [[package]]
 name = "version-compare"

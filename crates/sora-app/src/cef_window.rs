@@ -1,0 +1,2301 @@
+//! Real Native Chromium Embedded Framework (CEF 144) Host for Sora Browser
+//!
+//! Powered by `cef` (`cef-rs` / `libcef.so` on Linux, `libcef.dll` on Windows):
+//! - Native 60–144 FPS Chromium GPU rendering on Hyprland & Windows
+//! - Multi-tab isolated `CefBrowserView` map (`HashMap<String, BrowserView>`) with instant
+//!   hide/show switching and zero page reloads
+//! - Real Chromium 144 identity for Google Search, Google OAuth, YouTube, Netflix, Spotify
+//! - Zero Electron / Zero Node.js / Zero WebKitGTK
+
+use crate::default_browser;
+use crate::media::{transport_action_js, sora_media_engine_script};
+use crate::runtime::RuntimeHandle;
+use crate::server;
+use cef::{args::Args, rc::*, *};
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use sora_ipc::{
+    DeviceCommand, DownloadCommand, ExtensionCommand, IpcCommand, MediaCommand, SettingsCommand,
+    ShieldCommand, TabCommand, ViewportRect, WindowCommand,
+};
+use sora_storage::resolve_user_data_dir;
+
+struct CefShieldConfig {
+    enabled: bool,
+    https_upgrade: bool,
+    disabled_sites: HashSet<String>,
+}
+
+static CEF_SHIELD_CFG: OnceLock<Mutex<CefShieldConfig>> = OnceLock::new();
+
+fn cef_shield_cfg() -> &'static Mutex<CefShieldConfig> {
+    CEF_SHIELD_CFG.get_or_init(|| {
+        Mutex::new(CefShieldConfig {
+            enabled: true,
+            https_upgrade: true,
+            disabled_sites: HashSet::new(),
+        })
+    })
+}
+
+thread_local! {
+    static IO_PRIVACY_ENGINE: RefCell<sora_privacy::PrivacyEngine> =
+        RefCell::new(sora_privacy::PrivacyEngine::new());
+}
+
+fn is_extra_ad_or_tracker_url(url: &str) -> Option<&'static str> {
+    let lower = url.to_lowercase();
+    if lower.contains("doubleclick.net")
+        || lower.contains("googlesyndication.com")
+        || lower.contains("googleadservices.com")
+        || lower.contains("adservice.google.")
+        || lower.contains("/pagead/")
+        || lower.contains("/api/stats/ads")
+        || lower.contains("/get_midroll_info")
+        || lower.contains("/ptracking")
+        || lower.contains("ads.youtube.com")
+        || lower.contains("taboola.com")
+        || lower.contains("outbrain.com")
+        || lower.contains("amazon-adsystem.com")
+        || lower.contains("criteo.com")
+        || lower.contains("adnxs.com")
+        || lower.contains("rubiconproject.com")
+        || lower.contains("pubmatic.com")
+    {
+        return Some("Reklam");
+    }
+    if lower.contains("google-analytics.com")
+        || lower.contains("googletagmanager.com")
+        || lower.contains("connect.facebook.net")
+        || lower.contains("pixel.facebook.com")
+        || lower.contains("hotjar.com")
+        || lower.contains("mixpanel.com")
+        || lower.contains("segment.io")
+        || lower.contains("clarity.ms")
+        || lower.contains("scorecardresearch.com")
+    {
+        return Some("İzleyici");
+    }
+    if lower.contains("sentry.io")
+        || lower.contains("datadoghq.com")
+        || lower.contains("newrelic.com")
+        || lower.contains("/log_event")
+    {
+        return Some("Telemetri");
+    }
+    None
+}
+
+fn classify_blocked_category(url: &str) -> &'static str {
+    let lower = url.to_lowercase();
+    if lower.contains("analytics")
+        || lower.contains("pixel")
+        || lower.contains("track")
+        || lower.contains("hotjar")
+        || lower.contains("clarity")
+        || lower.contains("facebook")
+    {
+        "İzleyici"
+    } else if lower.contains("sentry")
+        || lower.contains("telemetry")
+        || lower.contains("metrics")
+        || lower.contains("beacon")
+        || lower.contains("log_event")
+    {
+        "Telemetri"
+    } else {
+        "Reklam"
+    }
+}
+
+fn shield_enabled_for_host(host: &str) -> bool {
+    let Ok(guard) = cef_shield_cfg().lock() else {
+        return true;
+    };
+    if !guard.enabled {
+        return false;
+    }
+    !guard.disabled_sites.contains(&host.to_lowercase())
+}
+
+#[derive(Clone)]
+struct CefDownloadRecord {
+    id: String,
+    filename: String,
+    url: String,
+    save_path: String,
+    received_bytes: i64,
+    total_bytes: i64,
+    speed_bytes_per_sec: i64,
+    state: String,
+}
+
+struct CefAppState {
+    window: Option<Window>,
+    ui_view: Option<BrowserView>,
+    tab_views: HashMap<String, BrowserView>,
+    tab_urls: HashMap<String, String>,
+    tab_unread_counts: HashMap<String, u32>,
+    notif_perm_cache: HashMap<String, String>,
+    active_tab_id: String,
+    overlay_focused: bool,
+    viewport: ViewportRect,
+    runtime: Option<RuntimeHandle>,
+    server_port: u16,
+    downloads: HashMap<String, CefDownloadRecord>,
+    download_order: Vec<String>,
+    download_callbacks: HashMap<String, DownloadItemCallback>,
+    last_download_emit: Option<Instant>,
+}
+
+impl Default for CefAppState {
+    fn default() -> Self {
+        Self {
+            window: None,
+            ui_view: None,
+            tab_views: HashMap::new(),
+            tab_urls: HashMap::new(),
+            tab_unread_counts: HashMap::new(),
+            notif_perm_cache: HashMap::new(),
+            active_tab_id: "tab-welcome".to_string(),
+            overlay_focused: false,
+            viewport: ViewportRect {
+                x: 246.0,
+                y: 88.0,
+                width: 1106.0,
+                height: 764.0,
+            },
+            runtime: None,
+            server_port: 47921,
+            downloads: HashMap::new(),
+            download_order: Vec::new(),
+            download_callbacks: HashMap::new(),
+            last_download_emit: None,
+        }
+    }
+}
+
+fn resolve_downloads_dir() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            let p = PathBuf::from(profile).join("Downloads");
+            let _ = std::fs::create_dir_all(&p);
+            return p;
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(xdg) = std::env::var("XDG_DOWNLOAD_DIR") {
+            let trimmed = xdg.trim();
+            if !trimmed.is_empty() {
+                let p = PathBuf::from(trimmed);
+                let _ = std::fs::create_dir_all(&p);
+                return p;
+            }
+        }
+        if let Ok(out) = std::process::Command::new("xdg-user-dir")
+            .arg("DOWNLOAD")
+            .output()
+        {
+            if out.status.success() {
+                let dir = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !dir.is_empty() && dir != "/" {
+                    let p = PathBuf::from(dir);
+                    let _ = std::fs::create_dir_all(&p);
+                    return p;
+                }
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            let p = PathBuf::from(home).join("Downloads");
+            let _ = std::fs::create_dir_all(&p);
+            return p;
+        }
+    }
+
+    let fallback = std::env::temp_dir().join("sora-downloads");
+    let _ = std::fs::create_dir_all(&fallback);
+    fallback
+}
+
+fn sanitize_filename(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | '\0' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            _ => c,
+        })
+        .collect();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        "download".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn unique_download_path(dir: &Path, filename: &str) -> PathBuf {
+    let safe = sanitize_filename(filename);
+    let candidate = dir.join(&safe);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let stem = Path::new(&safe)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("download");
+    let ext = Path::new(&safe)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("");
+    for idx in 1..10_000 {
+        let next_name = if ext.is_empty() {
+            format!("{stem} ({idx})")
+        } else {
+            format!("{stem} ({idx}).{ext}")
+        };
+        let next_path = dir.join(next_name);
+        if !next_path.exists() {
+            return next_path;
+        }
+    }
+    candidate
+}
+
+fn reveal_in_file_manager(path: &str) {
+    let target = PathBuf::from(path);
+    #[cfg(target_os = "windows")]
+    {
+        if target.exists() {
+            let _ = std::process::Command::new("explorer")
+                .arg(format!("/select,{}", target.display()))
+                .spawn();
+        } else if let Some(parent) = target.parent() {
+            let _ = std::process::Command::new("explorer").arg(parent).spawn();
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let dir = if target.is_dir() {
+            target
+        } else {
+            target
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(resolve_downloads_dir)
+        };
+        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+    }
+}
+
+fn emit_downloads_snapshot(force: bool) {
+    let maybe_payload = CEF_STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if !force {
+            if let Some(last) = st.last_download_emit {
+                if last.elapsed().as_millis() < 150 {
+                    return None;
+                }
+            }
+        }
+        st.last_download_emit = Some(Instant::now());
+        let list: Vec<Value> = st
+            .download_order
+            .iter()
+            .rev()
+            .filter_map(|id| st.downloads.get(id))
+            .map(|d| {
+                json!({
+                    "id": d.id,
+                    "filename": d.filename,
+                    "url": d.url,
+                    "savePath": d.save_path,
+                    "receivedBytes": d.received_bytes.max(0),
+                    "totalBytes": d.total_bytes.max(0),
+                    "speedBytesPerSec": d.speed_bytes_per_sec.max(0),
+                    "state": d.state,
+                })
+            })
+            .collect();
+        Some(Value::Array(list))
+    });
+    if let Some(payload) = maybe_payload {
+        emit_cef_ui_event("downloads", payload);
+    }
+}
+
+thread_local! {
+    static CEF_STATE: RefCell<CefAppState> = RefCell::new(CefAppState::default());
+}
+
+fn is_external_web_url(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
+}
+
+fn eval_on_ui(js: &str) {
+    CEF_STATE.with(|cell| {
+        let st = cell.borrow();
+        if let Some(ref ui_view) = st.ui_view {
+            if let Some(browser) = ui_view.browser() {
+                if let Some(frame) = browser.main_frame() {
+                    let code = CefString::from(js);
+                    let url = CefString::from("");
+                    frame.execute_java_script(Some(&code), Some(&url), 0);
+                }
+            }
+        }
+    });
+}
+
+fn emit_cef_ui_event(channel: &'static str, payload: Value) {
+    let serialized = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+    let chan_json = serde_json::to_string(channel).unwrap_or_else(|_| "\"ui\"".to_string());
+    let js = format!("window.__SORA_DISPATCH_HOST_EVENT__?.({chan_json}, {serialized});");
+    let mut task = CefUiEvalTask::new(js);
+    let _ = cef::post_task(ThreadId::UI, Some(&mut task));
+}
+
+fn sync_cef_layout_and_tabs() {
+    CEF_STATE.with(|cell| {
+        let st = cell.borrow();
+        let win_bounds = st.window.as_ref().map(|w| w.bounds()).unwrap_or(Rect {
+            x: 0,
+            y: 0,
+            width: 1360,
+            height: 860,
+        });
+
+        if let Some(ref ui_view) = st.ui_view {
+            let full = Rect {
+                x: 0,
+                y: 0,
+                width: win_bounds.width.max(1),
+                height: win_bounds.height.max(1),
+            };
+            ui_view.set_bounds(Some(&full));
+        }
+
+        let active_is_external = st
+            .tab_urls
+            .get(&st.active_tab_id)
+            .map(|u| is_external_web_url(u))
+            .unwrap_or(false);
+        let should_show_content = active_is_external && !st.overlay_focused;
+
+        let vp = st.viewport;
+        let tab_rect = Rect {
+            x: vp.x.max(0.0).round() as i32,
+            y: vp.y.max(0.0).round() as i32,
+            width: vp.width.max(1.0).round() as i32,
+            height: vp.height.max(1.0).round() as i32,
+        };
+
+        for (id, bv) in &st.tab_views {
+            let show = should_show_content && id == &st.active_tab_id;
+            if show {
+                bv.set_bounds(Some(&tab_rect));
+            }
+            bv.set_visible(if show { 1 } else { 0 });
+        }
+    });
+}
+
+fn ensure_tab_browser_view(tab_id: &str, url: &str) {
+    CEF_STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if let Some(bv) = st.tab_views.get(tab_id) {
+            if let Some(browser) = bv.browser() {
+                if let Some(frame) = browser.main_frame() {
+                    let u = CefString::from(url);
+                    frame.load_url(Some(&u));
+                }
+            }
+            return;
+        }
+
+        let mut client = SoraTabClient::new(tab_id.to_string());
+        let u = CefString::from(url);
+        let settings = BrowserSettings::default();
+        let mut bv_delegate = SoraBrowserViewDelegate::new();
+        if let Some(bv) = cef::browser_view_create(
+            Some(&mut client),
+            Some(&u),
+            Some(&settings),
+            None,
+            None,
+            Some(&mut bv_delegate),
+        ) {
+            if let Some(ref window) = st.window {
+                let mut view: View = (&bv).into();
+                window.add_child_view(Some(&mut view));
+            }
+            bv.set_visible(0);
+            st.tab_views.insert(tab_id.to_string(), bv);
+        }
+    });
+}
+
+fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
+    match cmd {
+        IpcCommand::Window(win_cmd) => match win_cmd {
+            WindowCommand::Minimize => {
+                CEF_STATE.with(|c| {
+                    if let Some(ref w) = c.borrow().window {
+                        w.minimize();
+                    }
+                });
+            }
+            WindowCommand::ToggleMaximize => {
+                CEF_STATE.with(|c| {
+                    if let Some(ref w) = c.borrow().window {
+                        if w.is_maximized() != 0 {
+                            w.restore();
+                        } else {
+                            w.maximize();
+                        }
+                    }
+                });
+            }
+            WindowCommand::Close => {
+                CEF_STATE.with(|c| {
+                    if let Some(ref w) = c.borrow().window {
+                        w.close();
+                    }
+                });
+            }
+            WindowCommand::ResizeViewport { rect } => {
+                CEF_STATE.with(|c| {
+                    c.borrow_mut().viewport = rect;
+                });
+                sync_cef_layout_and_tabs();
+            }
+            WindowCommand::SetOverlayFocus { focused } => {
+                CEF_STATE.with(|c| {
+                    c.borrow_mut().overlay_focused = focused;
+                });
+                sync_cef_layout_and_tabs();
+            }
+            _ => {}
+        },
+        IpcCommand::Tab(tab_cmd) => match tab_cmd {
+            TabCommand::Create {
+                tab_id,
+                url,
+                activate,
+            } => {
+                let id = tab_id.unwrap_or_else(|| "tab-new".to_string());
+                CEF_STATE.with(|c| {
+                    let mut st = c.borrow_mut();
+                    st.tab_urls.insert(id.clone(), url.clone());
+                    if activate {
+                        st.active_tab_id = id.clone();
+                    }
+                });
+                if is_external_web_url(&url) {
+                    ensure_tab_browser_view(&id, &url);
+                }
+                sync_cef_layout_and_tabs();
+            }
+            TabCommand::Navigate { tab_id, url } => {
+                CEF_STATE.with(|c| {
+                    let mut st = c.borrow_mut();
+                    st.active_tab_id = tab_id.clone();
+                    st.tab_urls.insert(tab_id.clone(), url.clone());
+                });
+                if is_external_web_url(&url) {
+                    ensure_tab_browser_view(&tab_id, &url);
+                }
+                sync_cef_layout_and_tabs();
+            }
+            TabCommand::Activate { tab_id, url } => {
+                let mut need_load: Option<String> = None;
+                CEF_STATE.with(|c| {
+                    let mut st = c.borrow_mut();
+                    st.active_tab_id = tab_id.clone();
+                    if let Some(u) = url {
+                        st.tab_urls.insert(tab_id.clone(), u.clone());
+                        if is_external_web_url(&u) && !st.tab_views.contains_key(&tab_id) {
+                            need_load = Some(u);
+                        }
+                    }
+                });
+                if let Some(u) = need_load {
+                    ensure_tab_browser_view(&tab_id, &u);
+                }
+                sync_cef_layout_and_tabs();
+            }
+            TabCommand::Close { tab_id } => {
+                CEF_STATE.with(|c| {
+                    let mut st = c.borrow_mut();
+                    st.tab_urls.remove(&tab_id);
+                    if let Some(bv) = st.tab_views.remove(&tab_id) {
+                        bv.set_visible(0);
+                        if let Some(ref w) = st.window {
+                            let mut view: View = (&bv).into();
+                            w.remove_child_view(Some(&mut view));
+                        }
+                    }
+                });
+                sync_cef_layout_and_tabs();
+            }
+            TabCommand::Reload { tab_id, .. } => {
+                CEF_STATE.with(|c| {
+                    if let Some(bv) = c.borrow().tab_views.get(&tab_id) {
+                        if let Some(b) = bv.browser() {
+                            b.reload();
+                        }
+                    }
+                });
+            }
+            TabCommand::GoBack { tab_id } => {
+                CEF_STATE.with(|c| {
+                    if let Some(bv) = c.borrow().tab_views.get(&tab_id) {
+                        if let Some(b) = bv.browser() {
+                            b.go_back();
+                        }
+                    }
+                });
+            }
+            TabCommand::GoForward { tab_id } => {
+                CEF_STATE.with(|c| {
+                    if let Some(bv) = c.borrow().tab_views.get(&tab_id) {
+                        if let Some(b) = bv.browser() {
+                            b.go_forward();
+                        }
+                    }
+                });
+            }
+            _ => {}
+        },
+        IpcCommand::Media(media_cmd) => {
+            let (tab_id, js) = match media_cmd {
+                MediaCommand::SetVolumeBoost {
+                    tab_id,
+                    gain_percent,
+                    bass_boost,
+                } => (
+                    Some(tab_id),
+                    format!(
+                        "{};window.__SORA_MEDIA__?.setVolume({}, {});",
+                        sora_media_engine_script(),
+                        gain_percent,
+                        bass_boost
+                    ),
+                ),
+                MediaCommand::SetMuted { tab_id, muted } => (
+                    Some(tab_id),
+                    format!("window.__SORA_MEDIA__?.setMuted({});", muted),
+                ),
+                MediaCommand::SetAudioOnly { tab_id, enabled } => (
+                    Some(tab_id),
+                    format!("window.__SORA_MEDIA__?.setAudioOnly({});", enabled),
+                ),
+                MediaCommand::TogglePip { tab_id } => {
+                    (Some(tab_id), "window.__SORA_MEDIA__?.togglePiP();".to_string())
+                }
+                MediaCommand::Transport { tab_id, control } => {
+                    (Some(tab_id), transport_action_js(control).to_string())
+                }
+                _ => (None, String::new()),
+            };
+            if !js.is_empty() {
+                CEF_STATE.with(|c| {
+                    let st = c.borrow();
+                    let target = tab_id
+                        .as_deref()
+                        .and_then(|id| st.tab_views.get(id))
+                        .or_else(|| st.tab_views.get(&st.active_tab_id));
+                    if let Some(bv) = target {
+                        if let Some(b) = bv.browser() {
+                            if let Some(f) = b.main_frame() {
+                                let code = CefString::from(js.as_str());
+                                let u = CefString::from("");
+                                f.execute_java_script(Some(&code), Some(&u), 0);
+                            }
+                        }
+                    }
+                });
+            }
+        }
+        IpcCommand::Extension(ext_cmd) => match ext_cmd {
+            ExtensionCommand::List
+            | ExtensionCommand::LoadUnpacked
+            | ExtensionCommand::Remove { .. }
+            | ExtensionCommand::InstallFromStore { .. } => {
+                let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                if let Some(rt) = rt {
+                    std::thread::spawn(move || {
+                        if let Ok(val) = rt.dispatch(IpcCommand::Extension(ExtensionCommand::List)) {
+                            let exts = val.get("extensions").cloned().unwrap_or(json!([]));
+                            emit_cef_ui_event(
+                                "ui",
+                                json!({ "type": "extensions-updated", "extensions": exts }),
+                            );
+                        }
+                    });
+                }
+            }
+            ExtensionCommand::OpenPopup { extension_id } => {
+                let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                if let Some(rt) = rt {
+                    std::thread::spawn(move || {
+                        if let Ok(val) = rt.dispatch(IpcCommand::Extension(
+                            ExtensionCommand::OpenPopup {
+                                extension_id: extension_id.clone(),
+                            },
+                        )) {
+                            if let Some(url) = val.get("popupUrl").and_then(|v| v.as_str()) {
+                                emit_cef_ui_event(
+                                    "ui",
+                                    json!({
+                                        "type": "extension-popup-open",
+                                        "extensionId": extension_id,
+                                        "popupUrl": url
+                                    }),
+                                );
+                            }
+                        }
+                    });
+                }
+            }
+        },
+        IpcCommand::Settings(settings_cmd) => match settings_cmd {
+            SettingsCommand::CheckDefaultBrowser => {
+                std::thread::spawn(|| {
+                    let is_default = default_browser::check_is_default_browser();
+                    emit_cef_ui_event(
+                        "ui",
+                        json!({ "type": "default-browser-status", "isDefault": is_default }),
+                    );
+                });
+            }
+            SettingsCommand::SetDefaultBrowser => {
+                std::thread::spawn(|| {
+                    let (is_default, opened_settings) = default_browser::set_as_default_browser();
+                    emit_cef_ui_event(
+                        "ui",
+                        json!({
+                            "type": "default-browser-status",
+                            "isDefault": is_default,
+                            "openedSettings": opened_settings
+                        }),
+                    );
+                });
+            }
+            SettingsCommand::CheckUpdates => {
+                std::thread::spawn(|| {
+                    let status = sora_updater::check_for_updates(env!("CARGO_PKG_VERSION"));
+                    emit_cef_ui_event("ui", json!({ "type": "update-status", "status": status }));
+                });
+            }
+            SettingsCommand::InstallUpdate {
+                download_url,
+                asset_name,
+            } => {
+                std::thread::spawn(move || {
+                    let kind = sora_updater::detect_install_kind();
+                    let res = sora_updater::download_and_install_update(
+                        &download_url,
+                        &asset_name,
+                        kind,
+                    );
+                    emit_cef_ui_event(
+                        "ui",
+                        match res {
+                            Ok(path) => json!({
+                                "type": "update-install-result",
+                                "ok": true,
+                                "path": path.display().to_string()
+                            }),
+                            Err(err) => json!({
+                                "type": "update-install-result",
+                                "ok": false,
+                                "error": err
+                            }),
+                        },
+                    );
+                });
+            }
+            SettingsCommand::InspectSiteSsl { url } => {
+                std::thread::spawn(move || {
+                    let cert = sora_cef::inspect_site_ssl(&url);
+                    emit_cef_ui_event("ui", json!({ "type": "site-ssl-info", "cert": cert }));
+                });
+            }
+            SettingsCommand::GetNotificationPermissions => {
+                let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                if let Some(rt) = rt {
+                    std::thread::spawn(move || {
+                        if let Ok(val) = rt.dispatch(IpcCommand::Settings(
+                            SettingsCommand::GetNotificationPermissions,
+                        )) {
+                            let sites = val.get("sites").cloned().unwrap_or(json!([]));
+                            emit_cef_ui_event(
+                                "ui",
+                                json!({
+                                    "type": "notification-permissions-data",
+                                    "sites": sites
+                                }),
+                            );
+                        }
+                    });
+                }
+            }
+            SettingsCommand::SetNotificationPermission { origin, permission } => {
+                let host = extract_origin_host(&origin);
+                if !host.is_empty() {
+                    CEF_STATE.with(|c| {
+                        c.borrow_mut().notif_perm_cache.insert(host, permission);
+                    });
+                }
+                let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                if let Some(rt) = rt {
+                    std::thread::spawn(move || {
+                        if let Ok(val) = rt.dispatch(IpcCommand::Settings(
+                            SettingsCommand::GetNotificationPermissions,
+                        )) {
+                            let sites = val.get("sites").cloned().unwrap_or(json!([]));
+                            emit_cef_ui_event(
+                                "ui",
+                                json!({
+                                    "type": "notification-permissions-data",
+                                    "sites": sites
+                                }),
+                            );
+                        }
+                    });
+                }
+            }
+            SettingsCommand::RemoveNotificationPermission { origin } => {
+                let host = extract_origin_host(&origin);
+                if !host.is_empty() {
+                    CEF_STATE.with(|c| {
+                        c.borrow_mut().notif_perm_cache.remove(&host);
+                    });
+                }
+                let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                if let Some(rt) = rt {
+                    std::thread::spawn(move || {
+                        if let Ok(val) = rt.dispatch(IpcCommand::Settings(
+                            SettingsCommand::GetNotificationPermissions,
+                        )) {
+                            let sites = val.get("sites").cloned().unwrap_or(json!([]));
+                            emit_cef_ui_event(
+                                "ui",
+                                json!({
+                                    "type": "notification-permissions-data",
+                                    "sites": sites
+                                }),
+                            );
+                        }
+                    });
+                }
+            }
+            SettingsCommand::TestNotification => {
+                emit_cef_ui_event("ui", json!({ "type": "play-notification-sound" }));
+                std::thread::spawn(|| {
+                    default_browser::send_os_notification(
+                        "Sora Browser",
+                        "Modern bildirim sistemi ve sesi aktif!",
+                    );
+                });
+            }
+            SettingsCommand::CreateDesktopShortcut { url, title } => {
+                std::thread::spawn(move || match default_browser::create_desktop_shortcut(&url, &title) {
+                    Ok(path) => {
+                        let name = path
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or(&title);
+                        default_browser::send_os_notification(
+                            "Masaüstü Kısayolu Oluşturuldu",
+                            name,
+                        );
+                    }
+                    Err(err) => {
+                        default_browser::send_os_notification("Kısayol Oluşturulamadı", &err);
+                    }
+                });
+            }
+            _ => {}
+        },
+        IpcCommand::Device(DeviceCommand::Scan { kind }) => {
+            std::thread::spawn(move || {
+                let devices = sora_cef::scan_hardware_devices(&kind);
+                emit_cef_ui_event(
+                    "ui",
+                    json!({ "type": "hardware-devices-data", "devices": devices }),
+                );
+            });
+        }
+        IpcCommand::Download(dl_cmd) => match dl_cmd {
+            DownloadCommand::Pause { download_id } => {
+                CEF_STATE.with(|cell| {
+                    let mut st = cell.borrow_mut();
+                    let is_paused = st
+                        .downloads
+                        .get(&download_id)
+                        .map(|d| d.state == "paused")
+                        .unwrap_or(false);
+                    if let Some(cb) = st.download_callbacks.get(&download_id) {
+                        if is_paused {
+                            cb.resume();
+                        } else {
+                            cb.pause();
+                        }
+                    }
+                    if let Some(rec) = st.downloads.get_mut(&download_id) {
+                        rec.state = if is_paused {
+                            "inprogress".to_string()
+                        } else {
+                            "paused".to_string()
+                        };
+                    }
+                });
+                emit_downloads_snapshot(true);
+            }
+            DownloadCommand::Resume { download_id } => {
+                CEF_STATE.with(|cell| {
+                    let mut st = cell.borrow_mut();
+                    if let Some(cb) = st.download_callbacks.get(&download_id) {
+                        cb.resume();
+                    }
+                    if let Some(rec) = st.downloads.get_mut(&download_id) {
+                        rec.state = "inprogress".to_string();
+                    }
+                });
+                emit_downloads_snapshot(true);
+            }
+            DownloadCommand::Cancel { download_id } => {
+                CEF_STATE.with(|cell| {
+                    let mut st = cell.borrow_mut();
+                    if let Some(cb) = st.download_callbacks.remove(&download_id) {
+                        cb.cancel();
+                    }
+                    if let Some(rec) = st.downloads.get_mut(&download_id) {
+                        rec.state = "cancelled".to_string();
+                    }
+                });
+                emit_downloads_snapshot(true);
+            }
+            DownloadCommand::RevealInFolder { download_id } => {
+                let path = CEF_STATE.with(|cell| {
+                    let st = cell.borrow();
+                    st.downloads
+                        .get(&download_id)
+                        .map(|d| d.save_path.clone())
+                        .unwrap_or_else(|| download_id.clone())
+                });
+                std::thread::spawn(move || {
+                    reveal_in_file_manager(&path);
+                });
+            }
+            DownloadCommand::List => {
+                emit_downloads_snapshot(true);
+            }
+            _ => {}
+        },
+        IpcCommand::Shield(shield_cmd) => match shield_cmd {
+            ShieldCommand::SetEnabled { enabled } => {
+                if let Ok(mut guard) = cef_shield_cfg().lock() {
+                    guard.enabled = enabled;
+                }
+            }
+            ShieldCommand::SetSiteEnabled { site, enabled } => {
+                let host = extract_origin_host(&site);
+                if !host.is_empty() {
+                    if let Ok(mut guard) = cef_shield_cfg().lock() {
+                        if enabled {
+                            guard.disabled_sites.remove(&host);
+                        } else {
+                            guard.disabled_sites.insert(host);
+                        }
+                    }
+                }
+            }
+            ShieldCommand::SetHttpsUpgrade { enabled } => {
+                if let Ok(mut guard) = cef_shield_cfg().lock() {
+                    guard.https_upgrade = enabled;
+                }
+            }
+            ShieldCommand::GetStats => {}
+        },
+        _ => {}
+    }
+}
+
+wrap_task! {
+    struct CefDispatchTask {
+        cmd: RefCell<Option<IpcCommand>>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            if let Some(cmd) = self.cmd.borrow_mut().take() {
+                handle_cef_ipc_on_ui(cmd);
+            }
+        }
+    }
+}
+
+wrap_task! {
+    struct CefUiEvalTask {
+        js: String,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            eval_on_ui(&self.js);
+        }
+    }
+}
+
+wrap_app! {
+    struct SoraCefApp {
+        url: String,
+    }
+
+    impl App {
+        fn on_before_command_line_processing(
+            &self,
+            _process_type: Option<&CefString>,
+            command_line: Option<&mut CommandLine>,
+        ) {
+            let Some(cmd) = command_line else {
+                return;
+            };
+            let mut switches: Vec<(&str, Option<&str>)> = vec![
+                ("enable-smooth-scrolling", None),
+                ("autoplay-policy", Some("no-user-gesture-required")),
+                ("disable-blink-features", Some("AutomationControlled")),
+                (
+                    "disable-features",
+                    Some("Vulkan,GlicActor,ActorUi,VaapiVideoDecodeLinuxGL,ThirdPartyStoragePartitioning,TrackingProtection3pcd"),
+                ),
+                ("disable-background-mode", None),
+            ];
+            #[cfg(target_os = "linux")]
+            {
+                switches.push(("no-sandbox", None));
+                switches.push(("disable-gpu-sandbox", None));
+                switches.push(("enable-unsafe-swiftshader", None));
+                if std::env::var_os("DISPLAY").is_some() {
+                    switches.push(("ozone-platform", Some("x11")));
+                } else {
+                    switches.push(("ozone-platform-hint", Some("auto")));
+                }
+                switches.push(("disable-accelerated-video-decode", None));
+                switches.push(("disable-gpu-memory-buffer-video-frames", None));
+            }
+            for (name, val) in switches {
+                let k = CefString::from(name);
+                if let Some(v) = val {
+                    let v_cef = CefString::from(v);
+                    cmd.append_switch_with_value(Some(&k), Some(&v_cef));
+                } else {
+                    cmd.append_switch(Some(&k));
+                }
+            }
+        }
+
+        fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
+            Some(SoraBrowserProcessHandler::new(self.url.clone()))
+        }
+    }
+}
+
+wrap_browser_process_handler! {
+    struct SoraBrowserProcessHandler {
+        url: String,
+    }
+
+    impl BrowserProcessHandler {
+        fn on_context_initialized(&self) {
+            let mut client = SoraUiClient::new();
+            let url = CefString::from(self.url.as_str());
+            let browser_settings = BrowserSettings::default();
+            let mut bv_delegate = SoraBrowserViewDelegate::new();
+
+            let browser_view = cef::browser_view_create(
+                Some(&mut client),
+                Some(&url),
+                Some(&browser_settings),
+                None,
+                None,
+                Some(&mut bv_delegate),
+            );
+
+            let mut win_delegate =
+                SoraWindowDelegate::new(std::rc::Rc::new(RefCell::new(browser_view)));
+            let _win = cef::window_create_top_level(Some(&mut win_delegate));
+        }
+
+        fn on_already_running_app_relaunch(
+            &self,
+            command_line: Option<&mut CommandLine>,
+            _current_directory: Option<&CefString>,
+        ) -> i32 {
+            // Focus existing Sora Browser window and open any external URL passed via xdg-open / OS default browser!
+            if let Some(cmd) = command_line {
+                let raw = CefString::from(&cmd.command_line_string()).to_string();
+                for token in raw.split_whitespace() {
+                    let clean = token.trim_matches(|c| c == '"' || c == '\'');
+                    if is_external_web_url(clean) {
+                        emit_cef_ui_event(
+                            "ui",
+                            json!({
+                                "type": "open-url-new-tab",
+                                "url": clean
+                            }),
+                        );
+                        break;
+                    }
+                }
+            }
+            CEF_STATE.with(|c| {
+                if let Some(ref w) = c.borrow().window {
+                    if w.is_minimized() != 0 {
+                        w.restore();
+                    }
+                    w.show();
+                    w.activate();
+                }
+            });
+            1
+        }
+    }
+}
+
+wrap_client! {
+    struct SoraUiClient;
+
+    impl Client {}
+}
+
+fn cef_webstore_installer_script() -> &'static str {
+    r#"(function() {
+  if (window.__SORA_CEF_WS__) return;
+  window.__SORA_CEF_WS__ = true;
+  function isStore() {
+    const h = (location.hostname || '').toLowerCase();
+    return h === 'chromewebstore.google.com' || (h === 'chrome.google.com' && location.pathname.startsWith('/webstore'));
+  }
+  function extractId() {
+    const m = String(location.href).match(/\/([a-p]{32})(?:[/?#]|$)/i);
+    return m ? m[1].toLowerCase() : null;
+  }
+  function getTitle() {
+    const h1 = document.querySelector('h1');
+    const raw = (h1 && h1.textContent) || document.title || 'Extension';
+    return raw.replace(/\s*-\s*Chrome Web Store.*$/i, '').replace(/\s*-\s*Chrome Web Mağazası.*$/i, '').trim();
+  }
+  window.__SORA_WS_DONE__ = function(ok, msg) {
+    const btn = document.getElementById('sora-webstore-install-btn');
+    if (!btn) return;
+    if (ok) {
+      btn.disabled = true;
+      btn.textContent = "Sora'da Kurulu ✓";
+      btn.style.background = '#10B981';
+    } else {
+      btn.disabled = false;
+      btn.textContent = "Tekrar Dene (Sora'ya Kur)";
+      btn.title = String(msg || '');
+    }
+  };
+  function syncPill() {
+    if (!isStore()) return;
+    const extId = extractId();
+    let box = document.getElementById('sora-webstore-installer');
+    if (!extId) {
+      if (box) box.remove();
+      return;
+    }
+    const title = getTitle();
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'sora-webstore-installer';
+      box.style.cssText = 'position:fixed;right:32px;top:132px;z-index:2147483647;display:flex;align-items:center;gap:10px;padding:10px 16px;border-radius:14px;background:rgba(19,22,32,0.96);border:1px solid rgba(255,123,84,0.65);box-shadow:0 12px 32px rgba(0,0,0,0.45);font-family:system-ui,sans-serif;color:#F8FAFC;font-size:13px;';
+      (document.body || document.documentElement).appendChild(box);
+    }
+    if (box.dataset.extId !== extId) {
+      box.dataset.extId = extId;
+      while (box.firstChild) box.removeChild(box.firstChild);
+      const label = document.createElement('span');
+      label.textContent = title || 'Sora';
+      label.style.cssText = 'max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:12.5px;color:#F8FAFC;';
+      const btn = document.createElement('button');
+      btn.id = 'sora-webstore-install-btn';
+      btn.type = 'button';
+      btn.textContent = "Sora'ya Kur (.crx)";
+      btn.style.cssText = 'cursor:pointer;border:none;border-radius:10px;padding:7px 14px;font-weight:700;font-size:12px;color:#fff;background:linear-gradient(90deg,#FF5E5B,#FF9966);box-shadow:0 4px 14px rgba(255,94,91,0.35);white-space:nowrap;';
+      btn.onclick = function() {
+        btn.disabled = true;
+        btn.textContent = 'Kuruluyor...';
+        console.info('__SORA_INSTALL__:' + extId);
+      };
+      box.appendChild(label);
+      box.appendChild(btn);
+    }
+  }
+  if (isStore()) {
+    syncPill();
+    setInterval(syncPill, 900);
+  }
+})();"#
+}
+
+wrap_task! {
+    struct CefActiveTabEvalTask {
+        js: String,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            CEF_STATE.with(|c| {
+                let st = c.borrow();
+                if let Some(bv) = st.tab_views.get(&st.active_tab_id) {
+                    if let Some(b) = bv.browser() {
+                        if let Some(f) = b.main_frame() {
+                            let code = CefString::from(self.js.as_str());
+                            let u = CefString::from("");
+                            f.execute_java_script(Some(&code), Some(&u), 0);
+                        }
+                    }
+                }
+            });
+        }
+    }
+}
+
+fn parse_title_unread_count(title: &str) -> (u32, String) {
+    let trimmed = title.trim();
+    if let Some(rest) = trimmed.strip_prefix('(') {
+        if let Some((num_part, after)) = rest.split_once(')') {
+            let digits: String = num_part.chars().filter(|c| c.is_ascii_digit()).collect();
+            if let Ok(n) = digits.parse::<u32>() {
+                if n > 0 {
+                    let clean = after.trim().to_string();
+                    return (
+                        n,
+                        if clean.is_empty() {
+                            "Sora Browser".to_string()
+                        } else {
+                            clean
+                        },
+                    );
+                }
+            }
+        }
+    }
+    (0, trimmed.to_string())
+}
+
+fn extract_origin_host(url: &str) -> String {
+    let trimmed = url.trim();
+    let without_scheme = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .unwrap_or(trimmed);
+    without_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_lowercase()
+}
+
+fn is_sensitive_auth_url(url: &str) -> bool {
+    let host = extract_origin_host(url);
+    host == "accounts.google.com"
+        || host == "accounts.youtube.com"
+        || host == "myaccount.google.com"
+        || host.ends_with(".accounts.google.com")
+}
+
+fn lookup_notification_permission(url: &str) -> &'static str {
+    let host = extract_origin_host(url);
+    if host.is_empty() {
+        return "default";
+    }
+    CEF_STATE.with(|c| {
+        match c.borrow().notif_perm_cache.get(&host).map(|s| s.as_str()) {
+            Some("denied") => "denied",
+            Some("granted") => "granted",
+            _ => "default",
+        }
+    })
+}
+
+fn cef_web_notification_bridge_script(initial_permission: &str) -> String {
+    let perm_json =
+        serde_json::to_string(initial_permission).unwrap_or_else(|_| "\"default\"".to_string());
+    format!(
+        r#"(function() {{
+  if (window.__SORA_NOTIFY_BRIDGE__) {{
+    window.__SORA_NOTIFY_PERM_VALUE__ = {perm_json};
+    return;
+  }}
+  window.__SORA_NOTIFY_BRIDGE__ = true;
+  window.__SORA_NOTIFY_PERM_VALUE__ = {perm_json};
+
+  function emitSoraNotify(title, options) {{
+    if (window.__SORA_NOTIFY_PERM_VALUE__ === 'denied') return;
+    try {{
+      console.info('__SORA_NOTIFY__:' + JSON.stringify({{
+        origin: location.hostname || location.origin,
+        title: String(title || 'Sora Browser'),
+        body: String((options && options.body) || '')
+      }}));
+    }} catch (_) {{}}
+  }}
+
+  function SoraNotification(title, options) {{
+    this.title = String(title || 'Sora Browser');
+    this.body = String((options && options.body) || '');
+    this.icon = (options && options.icon) || '';
+    this.onclick = null;
+    this.onclose = null;
+    this.onerror = null;
+    this.onshow = null;
+    if (window.__SORA_NOTIFY_PERM_VALUE__ !== 'denied') {{
+      emitSoraNotify(this.title, options);
+      setTimeout(() => {{
+        if (typeof this.onshow === 'function') {{ try {{ this.onshow(); }} catch (_) {{}} }}
+      }}, 10);
+    }}
+  }}
+  SoraNotification.prototype.close = function() {{
+    if (typeof this.onclose === 'function') {{ try {{ this.onclose(); }} catch (_) {{}} }}
+  }};
+  Object.defineProperty(SoraNotification, 'permission', {{
+    get: function() {{ return window.__SORA_NOTIFY_PERM_VALUE__ || 'default'; }},
+    configurable: true
+  }});
+  SoraNotification.requestPermission = function(cb) {{
+    if (window.__SORA_NOTIFY_PERM_VALUE__ !== 'denied') {{
+      window.__SORA_NOTIFY_PERM_VALUE__ = 'granted';
+      try {{
+        console.info('__SORA_NOTIFY_PERM__:' + (location.hostname || location.origin));
+      }} catch (_) {{}}
+    }}
+    const res = window.__SORA_NOTIFY_PERM_VALUE__;
+    if (typeof cb === 'function') {{
+      try {{ cb(res); }} catch (_) {{}}
+    }}
+    return Promise.resolve(res);
+  }};
+  try {{
+    window.Notification = SoraNotification;
+  }} catch (_) {{}}
+
+  // Hook ServiceWorkerRegistration.prototype.showNotification (used by Instagram Web & WhatsApp Web!)
+  try {{
+    if (typeof ServiceWorkerRegistration !== 'undefined' && ServiceWorkerRegistration.prototype) {{
+      const origShow = ServiceWorkerRegistration.prototype.showNotification;
+      ServiceWorkerRegistration.prototype.showNotification = function(title, options) {{
+        emitSoraNotify(title, options);
+        if (typeof origShow === 'function') {{
+          try {{ return origShow.apply(this, arguments); }} catch (_) {{}}
+        }}
+        return Promise.resolve();
+      }};
+    }}
+  }} catch (_) {{}}
+
+  // Hook navigator.permissions.query({{ name: 'notifications' }}) so SPAs detect Sora's live permission
+  try {{
+    if (navigator.permissions && typeof navigator.permissions.query === 'function') {{
+      const origQuery = navigator.permissions.query.bind(navigator.permissions);
+      navigator.permissions.query = function(desc) {{
+        if (desc && desc.name === 'notifications') {{
+          const cur = window.__SORA_NOTIFY_PERM_VALUE__ || 'default';
+          const state = cur === 'default' ? 'prompt' : cur;
+          return Promise.resolve({{
+            name: 'notifications',
+            state: state,
+            onchange: null,
+            addEventListener: function() {{}},
+            removeEventListener: function() {{}}
+          }});
+        }}
+        return origQuery(desc);
+      }};
+    }}
+  }} catch (_) {{}}
+}})();"#
+    )
+}
+
+wrap_display_handler! {
+    struct SoraTabDisplayHandler {
+        tab_id: String,
+    }
+
+    impl DisplayHandler {
+        fn on_address_change(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            url: Option<&CefString>,
+        ) {
+            let Some(frame) = frame else {
+                return;
+            };
+            if frame.is_main() == 0 {
+                return;
+            }
+            let Some(url_cef) = url else {
+                return;
+            };
+            let url_str = url_cef.to_string();
+            if !is_external_web_url(&url_str) {
+                return;
+            }
+            CEF_STATE.with(|cell| {
+                cell.borrow_mut()
+                    .tab_urls
+                    .insert(self.tab_id.clone(), url_str.clone());
+            });
+            let fallback_title = extract_origin_host(&url_str);
+            emit_cef_ui_event(
+                "history",
+                json!({
+                    "tabId": self.tab_id,
+                    "url": url_str,
+                    "title": fallback_title
+                }),
+            );
+        }
+
+        fn on_title_change(
+            &self,
+            browser: Option<&mut Browser>,
+            title: Option<&CefString>,
+        ) {
+            let Some(title_cef) = title else {
+                return;
+            };
+            let title_str = title_cef.to_string().trim().to_string();
+            if title_str.is_empty() {
+                return;
+            }
+            let url_str = browser
+                .and_then(|b| b.main_frame())
+                .map(|f| CefString::from(&f.url()).to_string())
+                .filter(|u| is_external_web_url(u))
+                .or_else(|| {
+                    CEF_STATE.with(|cell| cell.borrow().tab_urls.get(&self.tab_id).cloned())
+                })
+                .unwrap_or_default();
+            if !is_external_web_url(&url_str) {
+                return;
+            }
+            emit_cef_ui_event(
+                "history",
+                json!({
+                    "tabId": self.tab_id,
+                    "url": url_str,
+                    "title": title_str
+                }),
+            );
+
+            // Detect real-time unread message badges in page title (e.g. "(1) Instagram", "(2) WhatsApp")
+            let (unread, clean_title) = parse_title_unread_count(&title_str);
+            let prev_unread = CEF_STATE.with(|cell| {
+                cell.borrow_mut()
+                    .tab_unread_counts
+                    .insert(self.tab_id.clone(), unread)
+                    .unwrap_or(0)
+            });
+            if unread > prev_unread {
+                let host = extract_origin_host(&url_str);
+                let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                std::thread::spawn(move || {
+                    let mut blocked = false;
+                    if let Some(ref rt) = rt {
+                        if let Ok(val) = rt.dispatch(IpcCommand::Settings(
+                            SettingsCommand::GetNotificationPermissions,
+                        )) {
+                            if let Some(arr) = val.get("sites").and_then(|s| s.as_array()) {
+                                let mut found = false;
+                                for item in arr {
+                                    let o = item.get("origin").and_then(|x| x.as_str()).unwrap_or("");
+                                    let p = item.get("permission").and_then(|x| x.as_str()).unwrap_or("");
+                                    if !host.is_empty() && o.eq_ignore_ascii_case(&host) {
+                                        found = true;
+                                        if p == "denied" {
+                                            blocked = true;
+                                        }
+                                        break;
+                                    }
+                                }
+                                if !found && !host.is_empty() {
+                                    let _ = rt.dispatch(IpcCommand::Settings(
+                                        SettingsCommand::SetNotificationPermission {
+                                            origin: host.clone(),
+                                            permission: "granted".to_string(),
+                                        },
+                                    ));
+                                    if let Ok(updated) = rt.dispatch(IpcCommand::Settings(
+                                        SettingsCommand::GetNotificationPermissions,
+                                    )) {
+                                        let sites = updated.get("sites").cloned().unwrap_or(json!([]));
+                                        emit_cef_ui_event(
+                                            "ui",
+                                            json!({
+                                                "type": "notification-permissions-data",
+                                                "sites": sites
+                                            }),
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !blocked {
+                        let body = if host.is_empty() {
+                            format!("{unread} yeni bildirim")
+                        } else {
+                            format!("{unread} yeni bildirim · {host}")
+                        };
+                        default_browser::send_os_notification(&clean_title, &body);
+                    }
+                });
+            }
+        }
+
+        fn on_console_message(
+            &self,
+            _browser: Option<&mut Browser>,
+            _level: LogSeverity,
+            message: Option<&CefString>,
+            _source: Option<&CefString>,
+            _line: i32,
+        ) -> i32 {
+            let Some(msg_cef) = message else {
+                return 0;
+            };
+            let msg = msg_cef.to_string();
+            if let Some(origin) = msg.strip_prefix("__SORA_NOTIFY_PERM__:") {
+                let origin = origin.trim().to_string();
+                let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                if let Some(rt) = rt {
+                    std::thread::spawn(move || {
+                        let _ = rt.dispatch(IpcCommand::Settings(
+                            SettingsCommand::SetNotificationPermission {
+                                origin,
+                                permission: "granted".to_string(),
+                            },
+                        ));
+                        if let Ok(val) = rt.dispatch(IpcCommand::Settings(
+                            SettingsCommand::GetNotificationPermissions,
+                        )) {
+                            let sites = val.get("sites").cloned().unwrap_or(json!([]));
+                            emit_cef_ui_event(
+                                "ui",
+                                json!({ "type": "notification-permissions-data", "sites": sites }),
+                            );
+                        }
+                    });
+                }
+                return 1;
+            }
+            if let Some(payload_raw) = msg.strip_prefix("__SORA_NOTIFY__:") {
+                if let Ok(v) = serde_json::from_str::<Value>(payload_raw) {
+                    let origin = v.get("origin").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    let title = v.get("title").and_then(|x| x.as_str()).unwrap_or("Sora Browser").to_string();
+                    let body = v.get("body").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                    std::thread::spawn(move || {
+                        let mut blocked = false;
+                        if let Some(ref rt) = rt {
+                            if let Ok(val) = rt.dispatch(IpcCommand::Settings(
+                                SettingsCommand::GetNotificationPermissions,
+                            )) {
+                                if let Some(arr) = val.get("sites").and_then(|s| s.as_array()) {
+                                    let mut found = false;
+                                    for item in arr {
+                                        let o = item.get("origin").and_then(|x| x.as_str()).unwrap_or("");
+                                        let p = item.get("permission").and_then(|x| x.as_str()).unwrap_or("");
+                                        if !origin.is_empty() && o.eq_ignore_ascii_case(&origin) {
+                                            found = true;
+                                            if p == "denied" {
+                                                blocked = true;
+                                            }
+                                            break;
+                                        }
+                                    }
+                                    if !found && !origin.is_empty() {
+                                        let _ = rt.dispatch(IpcCommand::Settings(
+                                            SettingsCommand::SetNotificationPermission {
+                                                origin: origin.clone(),
+                                                permission: "granted".to_string(),
+                                            },
+                                        ));
+                                        if let Ok(updated) = rt.dispatch(IpcCommand::Settings(
+                                            SettingsCommand::GetNotificationPermissions,
+                                        )) {
+                                            let sites = updated.get("sites").cloned().unwrap_or(json!([]));
+                                            emit_cef_ui_event(
+                                                "ui",
+                                                json!({ "type": "notification-permissions-data", "sites": sites }),
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if !blocked {
+                            emit_cef_ui_event("ui", json!({ "type": "play-notification-sound" }));
+                            let display_title = if origin.is_empty() {
+                                title
+                            } else {
+                                format!("{title} · {origin}")
+                            };
+                            default_browser::send_os_notification(&display_title, &body);
+                        }
+                    });
+                }
+                return 1;
+            }
+            if let Some(ext_id) = msg.strip_prefix("__SORA_INSTALL__:") {
+                let ext_id = ext_id.trim().to_string();
+                let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                std::thread::spawn(move || {
+                    let res = sora_extensions::install_crx(&ext_id);
+                    if let Some(rt) = rt {
+                        if let Ok(val) = rt.dispatch(IpcCommand::Extension(ExtensionCommand::List)) {
+                            let exts = val.get("extensions").cloned().unwrap_or(json!([]));
+                            emit_cef_ui_event(
+                                "ui",
+                                json!({ "type": "extensions-updated", "extensions": exts }),
+                            );
+                        }
+                    }
+                    let js = match res {
+                        Ok(info) => {
+                            let msg = serde_json::to_string(&format!("{} v{}", info.name, info.version))
+                                .unwrap_or_else(|_| "\"OK\"".to_string());
+                            format!("window.__SORA_WS_DONE__?.(true, {msg});")
+                        }
+                        Err(err) => {
+                            let msg = serde_json::to_string(&err)
+                                .unwrap_or_else(|_| "\"Hata\"".to_string());
+                            format!("window.__SORA_WS_DONE__?.(false, {msg});")
+                        }
+                    };
+                    let mut task = CefActiveTabEvalTask::new(js);
+                    let _ = cef::post_task(ThreadId::UI, Some(&mut task));
+                });
+                return 1;
+            }
+            0
+        }
+    }
+}
+
+wrap_load_handler! {
+    struct SoraTabLoadHandler;
+
+    impl LoadHandler {
+        fn on_load_start(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _transition_type: TransitionType,
+        ) {
+            let Some(frame) = frame else {
+                return;
+            };
+            if frame.is_main() == 0 {
+                return;
+            }
+            let url = CefString::from(&frame.url()).to_string();
+            if !is_external_web_url(&url) || is_sensitive_auth_url(&url) {
+                return;
+            }
+            let perm = lookup_notification_permission(&url);
+            let notify_js = cef_web_notification_bridge_script(perm);
+            let notify_code = CefString::from(notify_js.as_str());
+            let u = CefString::from("");
+            frame.execute_java_script(Some(&notify_code), Some(&u), 0);
+        }
+
+        fn on_load_end(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _http_status_code: i32,
+        ) {
+            let Some(frame) = frame else {
+                return;
+            };
+            if frame.is_main() == 0 {
+                return;
+            }
+            let url = CefString::from(&frame.url()).to_string();
+            if !is_external_web_url(&url) || is_sensitive_auth_url(&url) {
+                return;
+            }
+
+            let lower = url.to_lowercase();
+            if lower.contains("chromewebstore.google.com") || lower.contains("chrome.google.com/webstore") {
+                let code = CefString::from(cef_webstore_installer_script());
+                let u = CefString::from("");
+                frame.execute_java_script(Some(&code), Some(&u), 0);
+            } else {
+                let media_js = CefString::from(sora_media_engine_script());
+                let u = CefString::from("");
+                frame.execute_java_script(Some(&media_js), Some(&u), 0);
+
+                // Re-sync real OS Notification + Sound bridge with live SQLite permission
+                let perm = lookup_notification_permission(&url);
+                let notify_js = cef_web_notification_bridge_script(perm);
+                let notify_code = CefString::from(notify_js.as_str());
+                frame.execute_java_script(Some(&notify_code), Some(&u), 0);
+
+                // Inject cosmetic + YouTube ad-blocker script when Shield is enabled for this site
+                let host = extract_origin_host(&url);
+                if shield_enabled_for_host(&host) {
+                    let adblock_js = sora_privacy::content_webview_adblock_script();
+                    let adblock_code = CefString::from(adblock_js.as_str());
+                    frame.execute_java_script(Some(&adblock_code), Some(&u), 0);
+                }
+
+                let ext_bundle = sora_extensions::build_content_scripts_bundle_for_url(&url);
+                if !ext_bundle.is_empty() {
+                    let ext_code = CefString::from(ext_bundle.as_str());
+                    frame.execute_java_script(Some(&ext_code), Some(&u), 0);
+                }
+            }
+        }
+    }
+}
+
+wrap_permission_handler! {
+    struct SoraTabPermissionHandler;
+
+    impl PermissionHandler {
+        fn on_request_media_access_permission(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _requesting_origin: Option<&CefString>,
+            requested_permissions: u32,
+            callback: Option<&mut MediaAccessCallback>,
+        ) -> i32 {
+            if let Some(cb) = callback {
+                cb.cont(requested_permissions);
+                return 1;
+            }
+            0
+        }
+
+        fn on_show_permission_prompt(
+            &self,
+            _browser: Option<&mut Browser>,
+            _prompt_id: u64,
+            requesting_origin: Option<&CefString>,
+            requested_permissions: u32,
+            callback: Option<&mut PermissionPromptCallback>,
+        ) -> i32 {
+            let Some(cb) = callback else {
+                return 0;
+            };
+            let notif_flag =
+                cef::sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_NOTIFICATIONS as u32;
+            if (requested_permissions & notif_flag) != 0 {
+                let origin_raw = requesting_origin
+                    .map(|s| s.to_string())
+                    .unwrap_or_default();
+                let host = extract_origin_host(&origin_raw);
+                let existing = lookup_notification_permission(&origin_raw);
+                if existing == "denied" {
+                    cb.cont(PermissionRequestResult::DENY);
+                    return 1;
+                }
+                cb.cont(PermissionRequestResult::ACCEPT);
+                if !host.is_empty() {
+                    let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                    if let Some(rt) = rt {
+                        std::thread::spawn(move || {
+                            let _ = rt.dispatch(IpcCommand::Settings(
+                                SettingsCommand::SetNotificationPermission {
+                                    origin: host,
+                                    permission: "granted".to_string(),
+                                },
+                            ));
+                            if let Ok(val) = rt.dispatch(IpcCommand::Settings(
+                                SettingsCommand::GetNotificationPermissions,
+                            )) {
+                                let sites = val.get("sites").cloned().unwrap_or(json!([]));
+                                emit_cef_ui_event(
+                                    "ui",
+                                    json!({
+                                        "type": "notification-permissions-data",
+                                        "sites": sites
+                                    }),
+                                );
+                            }
+                        });
+                    }
+                }
+                return 1;
+            }
+            cb.cont(PermissionRequestResult::ACCEPT);
+            1
+        }
+    }
+}
+
+wrap_download_handler! {
+    struct SoraTabDownloadHandler;
+
+    impl DownloadHandler {
+        fn can_download(
+            &self,
+            _browser: Option<&mut Browser>,
+            _url: Option<&CefString>,
+            _request_method: Option<&CefString>,
+        ) -> i32 {
+            1
+        }
+
+        fn on_before_download(
+            &self,
+            _browser: Option<&mut Browser>,
+            download_item: Option<&mut DownloadItem>,
+            suggested_name: Option<&CefString>,
+            callback: Option<&mut BeforeDownloadCallback>,
+        ) -> i32 {
+            let Some(item) = download_item else {
+                return 0;
+            };
+            let Some(cb) = callback else {
+                return 0;
+            };
+
+            let id = format!("dl-{}", item.id());
+            let url = CefString::from(&item.url()).to_string();
+            let raw_name = suggested_name
+                .map(|s| s.to_string())
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| {
+                    let s = CefString::from(&item.suggested_file_name()).to_string();
+                    if s.trim().is_empty() { None } else { Some(s) }
+                })
+                .unwrap_or_else(|| {
+                    url.split('?')
+                        .next()
+                        .and_then(|base| base.rsplit('/').next())
+                        .filter(|seg| !seg.is_empty())
+                        .unwrap_or("download")
+                        .to_string()
+                });
+
+            let downloads_dir = resolve_downloads_dir();
+            let target_path = unique_download_path(&downloads_dir, &raw_name);
+            let final_filename = target_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("download")
+                .to_string();
+            let target_str = target_path.to_string_lossy().to_string();
+
+            let notify_name = final_filename.clone();
+
+            CEF_STATE.with(|cell| {
+                let mut st = cell.borrow_mut();
+                if !st.download_order.contains(&id) {
+                    st.download_order.push(id.clone());
+                }
+                st.downloads.insert(
+                    id.clone(),
+                    CefDownloadRecord {
+                        id,
+                        filename: final_filename,
+                        url,
+                        save_path: target_str.clone(),
+                        received_bytes: item.received_bytes(),
+                        total_bytes: item.total_bytes(),
+                        speed_bytes_per_sec: item.current_speed(),
+                        state: "inprogress".to_string(),
+                    },
+                );
+            });
+
+            let cef_target = CefString::from(target_str.as_str());
+            cb.cont(Some(&cef_target), 0);
+            emit_downloads_snapshot(true);
+            emit_cef_ui_event("ui", json!({ "type": "play-notification-sound" }));
+            std::thread::spawn(move || {
+                default_browser::send_os_notification("İndirme Başladı", &notify_name);
+            });
+            1
+        }
+
+        fn on_download_updated(
+            &self,
+            _browser: Option<&mut Browser>,
+            download_item: Option<&mut DownloadItem>,
+            callback: Option<&mut DownloadItemCallback>,
+        ) {
+            let Some(item) = download_item else {
+                return;
+            };
+            let id = format!("dl-{}", item.id());
+            let new_state = if item.is_complete() != 0 {
+                "completed"
+            } else if item.is_canceled() != 0 || item.is_interrupted() != 0 {
+                "cancelled"
+            } else if item.is_paused() != 0 {
+                "paused"
+            } else {
+                "inprogress"
+            };
+
+            let mut just_completed_name: Option<String> = None;
+            let mut state_changed = false;
+
+            CEF_STATE.with(|cell| {
+                let mut st = cell.borrow_mut();
+                if let Some(cb) = callback {
+                    if new_state == "inprogress" || new_state == "paused" {
+                        st.download_callbacks.insert(id.clone(), cb.clone());
+                    } else {
+                        st.download_callbacks.remove(&id);
+                    }
+                } else if new_state != "inprogress" && new_state != "paused" {
+                    st.download_callbacks.remove(&id);
+                }
+
+                let full_path = CefString::from(&item.full_path()).to_string();
+                let url = CefString::from(&item.url()).to_string();
+
+                if !st.download_order.contains(&id) {
+                    st.download_order.push(id.clone());
+                }
+
+                let prev_state = st
+                    .downloads
+                    .get(&id)
+                    .map(|d| d.state.clone())
+                    .unwrap_or_default();
+                if prev_state != new_state {
+                    state_changed = true;
+                }
+
+                let fallback_name = Path::new(&full_path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| "download".to_string());
+
+                let entry = st.downloads.entry(id.clone()).or_insert_with(|| CefDownloadRecord {
+                    id: id.clone(),
+                    filename: fallback_name.clone(),
+                    url: url.clone(),
+                    save_path: full_path.clone(),
+                    received_bytes: 0,
+                    total_bytes: 0,
+                    speed_bytes_per_sec: 0,
+                    state: new_state.to_string(),
+                });
+
+                if !full_path.is_empty() {
+                    entry.save_path = full_path;
+                    if let Some(n) = Path::new(&entry.save_path).file_name().and_then(|s| s.to_str()) {
+                        entry.filename = n.to_string();
+                    }
+                }
+                if !url.is_empty() {
+                    entry.url = url;
+                }
+                entry.received_bytes = item.received_bytes();
+                entry.total_bytes = item.total_bytes();
+                entry.speed_bytes_per_sec = if new_state == "inprogress" {
+                    item.current_speed()
+                } else {
+                    0
+                };
+                entry.state = new_state.to_string();
+
+                if state_changed && new_state == "completed" {
+                    just_completed_name = Some(entry.filename.clone());
+                }
+            });
+
+            emit_downloads_snapshot(state_changed);
+
+            if let Some(filename) = just_completed_name {
+                emit_cef_ui_event("ui", json!({ "type": "play-notification-sound" }));
+                std::thread::spawn(move || {
+                    default_browser::send_os_notification("İndirme Tamamlandı", &filename);
+                });
+            }
+        }
+    }
+}
+
+wrap_resource_request_handler! {
+    struct SoraTabResourceRequestHandler {
+        tab_id: String,
+    }
+
+    impl ResourceRequestHandler {
+        fn on_before_resource_load(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _callback: Option<&mut Callback>,
+        ) -> ReturnValue {
+            let Some(req) = request else {
+                return ReturnValue::CONTINUE;
+            };
+            let req_url = CefString::from(&req.url()).to_string();
+            if !is_external_web_url(&req_url) || is_sensitive_auth_url(&req_url) {
+                return ReturnValue::CONTINUE;
+            }
+            let req_host = extract_origin_host(&req_url);
+            if req_host == "localhost" || req_host == "127.0.0.1" || req_host.is_empty() {
+                return ReturnValue::CONTINUE;
+            }
+
+            let source_url = frame
+                .map(|f| CefString::from(&f.url()).to_string())
+                .filter(|u| is_external_web_url(u))
+                .unwrap_or_else(|| CefString::from(&req.first_party_for_cookies()).to_string());
+            let source_host = extract_origin_host(&source_url);
+            if is_sensitive_auth_url(&source_url) {
+                return ReturnValue::CONTINUE;
+            }
+
+            let is_enabled = {
+                let Ok(guard) = cef_shield_cfg().lock() else {
+                    return ReturnValue::CONTINUE;
+                };
+                guard.enabled
+                    && (source_host.is_empty() || !guard.disabled_sites.contains(&source_host))
+            };
+            if !is_enabled {
+                return ReturnValue::CONTINUE;
+            }
+
+            let blocked_category: Option<&'static str> =
+                if let Some(cat) = is_extra_ad_or_tracker_url(&req_url) {
+                    Some(cat)
+                } else {
+                    IO_PRIVACY_ENGINE.with(|cell| {
+                        let decision = cell.borrow_mut().inspect_request(
+                            &self.tab_id,
+                            &req_url,
+                            &source_url,
+                            "other",
+                        );
+                        if decision.should_block {
+                            Some(classify_blocked_category(&req_url))
+                        } else {
+                            None
+                        }
+                    })
+                };
+
+            if let Some(category) = blocked_category {
+                let ts = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                emit_cef_ui_event(
+                    "ui",
+                    json!({
+                        "type": "shield-blocked",
+                        "tabId": self.tab_id,
+                        "entry": {
+                            "url": req_url,
+                            "domain": req_host,
+                            "category": category,
+                            "timestamp": ts
+                        }
+                    }),
+                );
+                return ReturnValue::CANCEL;
+            }
+
+            ReturnValue::CONTINUE
+        }
+    }
+}
+
+wrap_request_handler! {
+    struct SoraTabRequestHandler {
+        tab_id: String,
+    }
+
+    impl RequestHandler {
+        fn resource_request_handler(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _request: Option<&mut Request>,
+            is_navigation: i32,
+            is_download: i32,
+            _request_initiator: Option<&CefString>,
+            _disable_default_handling: Option<&mut i32>,
+        ) -> Option<ResourceRequestHandler> {
+            if is_navigation == 0 && is_download == 0 {
+                Some(SoraTabResourceRequestHandler::new(self.tab_id.clone()))
+            } else {
+                None
+            }
+        }
+    }
+}
+
+wrap_client! {
+    struct SoraTabClient {
+        tab_id: String,
+    }
+
+    impl Client {
+        fn load_handler(&self) -> Option<LoadHandler> {
+            Some(SoraTabLoadHandler::new())
+        }
+
+        fn display_handler(&self) -> Option<DisplayHandler> {
+            Some(SoraTabDisplayHandler::new(self.tab_id.clone()))
+        }
+
+        fn download_handler(&self) -> Option<DownloadHandler> {
+            Some(SoraTabDownloadHandler::new())
+        }
+
+        fn permission_handler(&self) -> Option<PermissionHandler> {
+            Some(SoraTabPermissionHandler::new())
+        }
+
+        fn request_handler(&self) -> Option<RequestHandler> {
+            Some(SoraTabRequestHandler::new(self.tab_id.clone()))
+        }
+    }
+}
+
+wrap_browser_view_delegate! {
+    struct SoraBrowserViewDelegate {}
+
+    impl ViewDelegate {}
+
+    impl BrowserViewDelegate {
+        fn browser_runtime_style(&self) -> RuntimeStyle {
+            RuntimeStyle::ALLOY
+        }
+    }
+}
+
+wrap_window_delegate! {
+    struct SoraWindowDelegate {
+        browser_view: std::rc::Rc<RefCell<Option<BrowserView>>>,
+    }
+
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            Size {
+                width: 1360,
+                height: 860,
+            }
+        }
+
+        fn on_layout_changed(&self, _view: Option<&mut View>, _new_bounds: Option<&Rect>) {
+            sync_cef_layout_and_tabs();
+        }
+    }
+
+    impl PanelDelegate {}
+
+    impl WindowDelegate {
+        fn window_runtime_style(&self) -> RuntimeStyle {
+            RuntimeStyle::ALLOY
+        }
+
+        fn on_window_created(&self, window: Option<&mut Window>) {
+            let Some(window) = window else {
+                return;
+            };
+            let title = CefString::from("Sora Browser");
+            window.set_title(Some(&title));
+
+            if let Some(bv) = self.browser_view.borrow().as_ref() {
+                let mut view: View = bv.into();
+                window.add_child_view(Some(&mut view));
+                CEF_STATE.with(|c| {
+                    let mut st = c.borrow_mut();
+                    st.window = Some(window.clone());
+                    st.ui_view = Some(bv.clone());
+                });
+            }
+            window.show();
+            sync_cef_layout_and_tabs();
+        }
+
+        fn on_window_destroyed(&self, _window: Option<&mut Window>) {
+            CEF_STATE.with(|c| {
+                let mut st = c.borrow_mut();
+                st.tab_views.clear();
+                st.ui_view = None;
+                st.window = None;
+            });
+            cef::quit_message_loop();
+        }
+
+        fn is_frameless(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+
+        fn can_resize(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+
+        fn can_maximize(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+
+        fn can_minimize(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+
+        fn can_close(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+    }
+}
+
+/// Entrypoint for real CEF 144 multi-process execution.
+/// Must be invoked at the very start of `main()` before binding any local ports.
+pub fn run_cef_main() -> Result<(), String> {
+    let _ = cef::api_hash(sys::CEF_API_VERSION_LAST, 0);
+    let args = Args::new();
+    let cmd_args = args.as_main_args();
+
+    // 1. Subprocess check (renderer / GPU / utility / extension worker)
+    let mut sub_app = SoraCefApp::new(String::new());
+    let exit_code = cef::execute_process(Some(cmd_args), Some(&mut sub_app), std::ptr::null_mut());
+    if exit_code >= 0 {
+        std::process::exit(exit_code);
+    }
+
+    // 2. Main Browser Process: boot Sora Rust runtime + embedded React UI server with CEF IPC hook
+    let (runtime_handle, info) = RuntimeHandle::spawn(false)?;
+    CEF_STATE.with(|c| {
+        c.borrow_mut().runtime = Some(runtime_handle.clone());
+    });
+
+    let hook: server::IpcHook = Arc::new(|cmd: IpcCommand| {
+        let mut task = CefDispatchTask::new(RefCell::new(Some(cmd)));
+        let _ = cef::post_task(ThreadId::UI, Some(&mut task));
+    });
+
+    let port = server::spawn_embedded_server_with_hook(runtime_handle.clone(), Some(hook), true)?;
+    CEF_STATE.with(|c| {
+        c.borrow_mut().server_port = port;
+    });
+    let embedded_url = format!("http://127.0.0.1:{port}/");
+
+    println!("============================================================");
+    println!("  Sora Browser — Native Rust + CEF 144 Chromium Core");
+    println!("  • Active Engine : Real CEF (libcef) GPU Accelerated");
+    println!("  • Profile Dir   : {}", info.cache_dir);
+    println!("  • Embedded UI   : {embedded_url}");
+    println!("============================================================");
+
+    // If launched with an external URL (e.g. from xdg-open / GitHub OAuth / OS default browser),
+    // open it in a new tab as soon as the React UI mounts.
+    if let Some(startup_url) = std::env::args()
+        .skip(1)
+        .find(|a| is_external_web_url(a.trim_matches(|c| c == '"' || c == '\'')))
+    {
+        let clean = startup_url
+            .trim_matches(|c| c == '"' || c == '\'')
+            .to_string();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+            emit_cef_ui_event(
+                "ui",
+                json!({
+                    "type": "open-url-new-tab",
+                    "url": clean
+                }),
+            );
+        });
+    }
+
+    // Background auto-update polling: checks on startup and every 10 minutes (600s)
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        loop {
+            let status = sora_updater::check_for_updates(env!("CARGO_PKG_VERSION"));
+            emit_cef_ui_event("ui", json!({ "type": "update-status", "status": status }));
+            std::thread::sleep(std::time::Duration::from_secs(600));
+        }
+    });
+
+    let cache_dir = resolve_user_data_dir().join("CefProfile");
+    let _ = std::fs::create_dir_all(&cache_dir);
+    let cache_str = cache_dir.to_string_lossy().to_string();
+
+    // Preload notification permissions into RAM cache so CEF UI thread never blocks on SQLite
+    if let Ok(val) = runtime_handle.dispatch(IpcCommand::Settings(
+        SettingsCommand::GetNotificationPermissions,
+    )) {
+        if let Some(arr) = val.get("sites").and_then(|s| s.as_array()) {
+            CEF_STATE.with(|c| {
+                let mut st = c.borrow_mut();
+                for item in arr {
+                    let o = item
+                        .get("origin")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .to_lowercase();
+                    let p = item
+                        .get("permission")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("granted")
+                        .to_string();
+                    if !o.is_empty() {
+                        st.notif_perm_cache.insert(o, p);
+                    }
+                }
+            });
+        }
+    }
+
+    let settings = Settings {
+        no_sandbox: 1,
+        persist_session_cookies: 1,
+        root_cache_path: CefString::from(cache_str.as_str()),
+        cache_path: CefString::from(cache_str.as_str()),
+        ..Default::default()
+    };
+
+    let mut app = SoraCefApp::new(embedded_url);
+    let initialized = cef::initialize(
+        Some(cmd_args),
+        Some(&settings),
+        Some(&mut app),
+        std::ptr::null_mut(),
+    );
+    if initialized == 0 {
+        return Err(
+            "CEF initialization failed (libcef.so / libcef.dll could not initialize).".to_string(),
+        );
+    }
+
+    cef::run_message_loop();
+    runtime_handle.persist_open_session();
+    cef::shutdown();
+    std::process::exit(0);
+}

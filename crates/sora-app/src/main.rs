@@ -1,0 +1,114 @@
+//! Sora Browser Desktop Host Entrypoint (Rust + CEF Core)
+//!
+//! Boots:
+//! 1. Persistent SQLite database (`SoraBrowser/UserData/sora_data.db`)
+//! 2. CEF Chrome Runtime (`CefSettings` with pure Chrome User-Agent & GPU flags)
+//! 3. `sora-privacy` (`adblock-rust` + automatic HTTPS upgrade)
+//! 4. `rust-embed` UI asset + `sora-ipc` JSON-RPC loopback server
+//! 5. Frameless native OS window with isolated multi-tab views (`--headless` for CLI checks)
+
+mod assets;
+#[cfg(feature = "cef-native")]
+mod cef_window;
+mod default_browser;
+mod media;
+mod runtime;
+mod server;
+mod window;
+
+use runtime::RuntimeHandle;
+use std::env;
+
+fn configure_linux_rendering_env() {
+    #[cfg(target_os = "linux")]
+    {
+        // Keep GPU DMABuf acceleration enabled by default for fluid 60fps rendering.
+        // Only disable when explicitly requested via SORA_SAFE_COMPOSITING=1.
+        if env::var("SORA_SAFE_COMPOSITING").as_deref() == Ok("1") {
+            if env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+                env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            }
+            if env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none() {
+                env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+            }
+        }
+    }
+}
+
+fn main() {
+    #[cfg(feature = "cef-native")]
+    {
+        if !env::args().any(|a| a == "--headless" || a == "--check") {
+            if let Err(err) = cef_window::run_cef_main() {
+                eprintln!("Sora Browser Native CEF failed: {err}");
+                std::process::exit(1);
+            }
+            return;
+        }
+    }
+
+    configure_linux_rendering_env();
+    let headless = env::args().any(|a| a == "--headless" || a == "--check");
+
+    let (runtime_handle, info) = match RuntimeHandle::spawn(false) {
+        Ok(res) => res,
+        Err(err) => {
+            eprintln!("Failed to boot Sora Browser Core: {err}");
+            std::process::exit(1);
+        }
+    };
+
+    let port = match server::spawn_embedded_server(runtime_handle.clone()) {
+        Ok(p) => p,
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+    };
+    let embedded_url = format!("http://127.0.0.1:{port}");
+
+    println!("Sora Browser v0.4.0 (Rust + CEF Core) initialized.");
+    let backend = sora_cef::detect_render_backend();
+    println!(
+        "  • Active Render Backend: {}",
+        match backend {
+            sora_cef::RenderBackendMode::CefChromeRuntime => "CEF (Chromium Embedded Framework)",
+            sora_cef::RenderBackendMode::NativeWebViewFallback =>
+                "Native WebView Host (CEF Chrome Runtime Ready)",
+        }
+    );
+    println!(
+        "  • CEF Chrome Runtime Config: {}",
+        if info.chrome_enabled {
+            "Enabled (Pure Chrome Identity + Built-in Audio Engine)"
+        } else {
+            "Disabled"
+        }
+    );
+    println!("  • Persistent Profile Cache: {}", info.cache_dir);
+    println!("  • Pure Chrome User-Agent: {}", info.user_agent);
+    println!("  • SQLite Database: {}", info.db_path);
+    println!("  • Privacy Engine: sora-privacy (adblock-rust + Auto HTTPS Upgrade)");
+    println!("  • GPU & CEF Flags: {}", info.gpu_flags.join(" "));
+    println!(
+        "  • Proprietary Codecs (FFmpeg): {}",
+        info.ffmpeg_path.as_deref().unwrap_or("System pipeline")
+    );
+    println!(
+        "  • Widevine CDM (DRM): {}",
+        info.widevine_path
+            .as_deref()
+            .unwrap_or("Auto-detect ready (UserData/WidevineCdm)")
+    );
+    println!("  • Embedded UI & IPC Server: {embedded_url}");
+    println!("  • Restored Tabs: {}", info.tab_count);
+
+    if headless {
+        return;
+    }
+
+    if let Err(err) = window::run_frameless_window(runtime_handle, embedded_url) {
+        eprintln!("Window host error: {err}");
+        std::process::exit(1);
+    }
+}

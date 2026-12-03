@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Bluetooth, CheckCircle2, Cpu, RefreshCw, Usb, X } from 'lucide-react';
 import { useTranslation } from '../i18n/LanguageContext';
-import type { HardwareDeviceInfo } from '../ipc/vellumBridge';
+import type { HardwareDeviceInfo } from '../ipc/soraBridge';
 
 interface DevicePickerModalProps {
   isOpen: boolean;
@@ -168,7 +168,7 @@ export const DevicePickerModal: React.FC<DevicePickerModalProps> = ({
                   setConnectedId(selectedDevice.device_id);
                   onConnect(selectedDevice);
                 }}
-                className="vellum-accent-gradient rounded-xl px-4 py-1.5 text-xs font-semibold shadow disabled:opacity-40"
+                className="sora-accent-gradient rounded-xl px-4 py-1.5 text-xs font-semibold shadow disabled:opacity-40"
               >
                 {t('connect')}
               </button>

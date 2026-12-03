@@ -1,0 +1,9 @@
+[package]
+name = "sora-privacy"
+version.workspace = true
+edition.workspace = true
+description = "Rust-level ad & tracker blocking (adblock-rust) and automatic HTTPS upgrade engine for Sora Browser"
+
+[dependencies]
+adblock = "0.13"
+serde = { version = "1", features = ["derive"] }

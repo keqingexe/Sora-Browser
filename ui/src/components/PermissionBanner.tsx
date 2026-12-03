@@ -27,7 +27,7 @@ export const PermissionBanner: React.FC<PermissionBannerProps> = ({ request, onR
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -8, scale: 0.97 }}
           transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-          className="vesper-glass fixed left-1/2 top-[88px] z-40 w-[340px] -translate-x-1/2 rounded-2xl border border-white/10 p-4 shadow-2xl"
+          className="sora-glass fixed left-1/2 top-[88px] z-40 w-[340px] -translate-x-1/2 rounded-2xl border border-white/10 p-4 shadow-2xl"
         >
           <div className="flex items-start gap-3">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--v-accent-soft)] text-[var(--v-accent-to)]">
@@ -62,7 +62,7 @@ export const PermissionBanner: React.FC<PermissionBannerProps> = ({ request, onR
             </button>
             <button
               onClick={() => onRespond(request.requestId, true, remember)}
-              className="rounded-lg vellum-accent-gradient px-3 py-1.5 text-xs font-semibold text-white shadow-md shadow-[#FF5E5B]/25 transition-opacity hover:opacity-90"
+              className="rounded-lg sora-accent-gradient px-3 py-1.5 text-xs font-semibold text-white shadow-md shadow-[#FF5E5B]/25 transition-opacity hover:opacity-90"
             >
               İzin Ver
             </button>

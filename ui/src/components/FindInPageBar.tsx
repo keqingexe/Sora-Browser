@@ -41,7 +41,7 @@ export const FindInPageBar: React.FC<FindInPageBarProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -10, scale: 0.97 }}
           transition={{ type: 'spring', stiffness: 400, damping: 32 }}
-          className="vesper-glass absolute top-3 right-4 z-30 flex items-center gap-2 rounded-xl border border-white/10 px-3 py-1.5 shadow-2xl focus-within:border-[var(--v-accent-solid)]"
+          className="sora-glass absolute top-3 right-4 z-30 flex items-center gap-2 rounded-xl border border-white/10 px-3 py-1.5 shadow-2xl focus-within:border-[var(--v-accent-solid)]"
         >
           <Search className="h-3.5 w-3.5 text-[var(--v-muted)]" />
           <input

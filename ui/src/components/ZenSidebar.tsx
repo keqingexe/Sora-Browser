@@ -30,7 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import type { BlockedRequestLog, BookmarkItem, BrowserTab, WorkspaceId } from '../types/browser';
-import type { UpdateStatusInfo, WebStoreDetectionEvent } from '../ipc/vellumBridge';
+import type { UpdateStatusInfo, WebStoreDetectionEvent } from '../ipc/soraBridge';
 import { useTranslation } from '../i18n/LanguageContext';
 import { translateDefaultFolder } from '../i18n/translations';
 
@@ -87,7 +87,7 @@ interface ZenSidebarProps {
 
 const TabFavicon: React.FC<{ url: string; size?: number }> = ({ url, size = 16 }) => {
   const [failed, setFailed] = useState(false);
-  if (url.startsWith('vesper://') || url.startsWith('vellum://')) {
+  if (url.startsWith('sora://') || url.startsWith('sora://')) {
     return <Sparkles className="h-4 w-4 shrink-0" />;
   }
   let host = '';
@@ -201,11 +201,11 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
       : bookmarks.filter((b) => b.folder === selectedFolder);
 
   const getTabDisplayTitle = (tab: BrowserTab): string => {
-    const norm = tab.url.replace(/^(sora|vellum):\/\//, 'vesper://');
-    if (norm === 'vesper://newtab') return t('newTab');
-    if (norm === 'vesper://settings') return t('settings');
-    if (norm === 'vesper://history') return t('history');
-    if (norm === 'vesper://extensions') return t('extensions');
+    const norm = tab.url.replace(/^sora:\/\//, 'sora://');
+    if (norm === 'sora://newtab') return t('newTab');
+    if (norm === 'sora://settings') return t('settings');
+    if (norm === 'sora://history') return t('history');
+    if (norm === 'sora://extensions') return t('extensions');
     return tab.title;
   };
 
@@ -294,7 +294,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
               <button
                 type="button"
                 onClick={onSetDefaultBrowser}
-                className="vellum-accent-gradient flex-1 rounded-lg py-1 text-[10.5px] font-semibold"
+                className="sora-accent-gradient flex-1 rounded-lg py-1 text-[10.5px] font-semibold"
               >
                 {t('makeDefaultBrowser')}
               </button>
@@ -403,7 +403,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                   />
                   <button
                     type="submit"
-                    className="vellum-accent-gradient rounded-lg px-2 py-1 text-[10.5px] font-semibold"
+                    className="sora-accent-gradient rounded-lg px-2 py-1 text-[10.5px] font-semibold"
                   >
                     {t('add')}
                   </button>
@@ -562,7 +562,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                   collapsed ? 'h-9 w-9 p-0' : 'gap-1 px-1.5 py-2'
                 } ${
                   isActive
-                    ? 'vellum-accent-gradient border-transparent font-semibold shadow-md'
+                    ? 'sora-accent-gradient border-transparent font-semibold shadow-md'
                     : 'border-white/10 bg-white/[0.05] text-[var(--v-muted)] hover:border-[var(--v-accent-border)] hover:bg-white/[0.09] hover:text-[var(--v-text)]'
                 }`}
               >
@@ -611,7 +611,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                       collapsed ? 'justify-center px-0' : 'gap-2.5 px-3'
                     } ${
                       isActive
-                        ? 'vellum-accent-gradient font-semibold shadow-lg'
+                        ? 'sora-accent-gradient font-semibold shadow-lg'
                         : 'text-[var(--v-muted)] hover:bg-white/[0.06] hover:text-[var(--v-text)]'
                     }`}
                   >
@@ -893,7 +893,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             type="button"
             onClick={onInstallUpdate}
             title={`${t('updateBtn')} (${updateStatus.latestVersion})`}
-            className={`vellum-accent-gradient flex w-full items-center justify-center gap-1.5 rounded-xl py-1.5 text-[11px] font-semibold shadow-md transition-opacity hover:opacity-90 ${
+            className={`sora-accent-gradient flex w-full items-center justify-center gap-1.5 rounded-xl py-1.5 text-[11px] font-semibold shadow-md transition-opacity hover:opacity-90 ${
               collapsed ? 'px-0' : 'px-2.5'
             }`}
           >
@@ -917,7 +917,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             title={t('downloads')}
             className={`relative flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
               downloadsOpen
-                ? 'vellum-accent-gradient shadow-md'
+                ? 'sora-accent-gradient shadow-md'
                 : activeDownloadCount > 0
                   ? 'bg-[var(--v-accent-soft)] text-[var(--v-accent-to)] ring-1 ring-[var(--v-accent-border)]'
                   : 'text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]'
@@ -925,7 +925,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
           >
             <Download className={`h-4 w-4 ${activeDownloadCount > 0 && !downloadsOpen ? 'animate-bounce' : ''}`} />
             {activeDownloadCount > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full vellum-accent-gradient px-1 text-[9px] font-bold shadow">
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full sora-accent-gradient px-1 text-[9px] font-bold shadow">
                 {activeDownloadCount}
               </span>
             )}
@@ -936,7 +936,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             onClick={onOpenHistory}
             title={t('history')}
             className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
-              activeTab.url === 'vesper://history' || activeTab.url === 'vellum://history' || activeTab.url === 'sora://history'
+              activeTab.url === 'sora://history' || activeTab.url === 'sora://history' || activeTab.url === 'sora://history'
                 ? 'bg-[var(--v-accent-soft)] text-[var(--v-accent-to)]'
                 : 'text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]'
             }`}
@@ -949,7 +949,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             onClick={onOpenExtensions}
             title={t('extensions')}
             className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
-              activeTab.url === 'vesper://extensions' || activeTab.url === 'vellum://extensions' || activeTab.url === 'sora://extensions'
+              activeTab.url === 'sora://extensions' || activeTab.url === 'sora://extensions' || activeTab.url === 'sora://extensions'
                 ? 'bg-[var(--v-accent-soft)] text-[var(--v-accent-to)]'
                 : 'text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]'
             }`}
@@ -962,7 +962,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             onClick={onOpenSettings}
             title={t('settings')}
             className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
-              activeTab.url === 'vesper://settings' || activeTab.url === 'vellum://settings' || activeTab.url === 'sora://settings'
+              activeTab.url === 'sora://settings' || activeTab.url === 'sora://settings' || activeTab.url === 'sora://settings'
                 ? 'bg-[var(--v-accent-soft)] text-[var(--v-accent-to)]'
                 : 'text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]'
             }`}

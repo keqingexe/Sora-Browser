@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { vellumIpc } from '../ipc/vellumBridge';
-import type { VellumSettings } from '../types/browser';
+import { soraIpc } from '../ipc/soraBridge';
+import type { SoraSettings } from '../types/browser';
 
-const STORAGE_KEY = 'vellum.settings.v1';
+const STORAGE_KEY = 'sora.settings.v1';
 
-export const DEFAULT_SETTINGS: VellumSettings = {
+export const DEFAULT_SETTINGS: SoraSettings = {
   theme: 'midnight-coral',
   newTabBackground: null,
   compactSidebar: false,
@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS: VellumSettings = {
   memorySaverMinutes: '15',
 };
 
-function loadSettings(): VellumSettings {
+function loadSettings(): SoraSettings {
   if (typeof window === 'undefined') return DEFAULT_SETTINGS;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -32,7 +32,7 @@ function loadSettings(): VellumSettings {
 }
 
 export function useSettings() {
-  const [settings, setSettings] = useState<VellumSettings>(loadSettings);
+  const [settings, setSettings] = useState<SoraSettings>(loadSettings);
 
   useEffect(() => {
     try {
@@ -45,7 +45,7 @@ export function useSettings() {
       document.documentElement.dataset.theme = settings.theme;
     }
 
-    vellumIpc.send({
+    soraIpc.send({
       domain: 'settings',
       payload: {
         action: 'apply',
@@ -56,7 +56,7 @@ export function useSettings() {
     });
   }, [settings]);
 
-  const updateSettings = useCallback((patch: Partial<VellumSettings>) => {
+  const updateSettings = useCallback((patch: Partial<SoraSettings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Clock, Download, Flame, Globe, Loader2, Lock, MonitorDown, Search, Star, X } from 'lucide-react';
 import type { BrowserTab, HistoryEntry, TopSiteItem } from '../types/browser';
-import type { UpdateStatusInfo } from '../ipc/vellumBridge';
+import type { UpdateStatusInfo } from '../ipc/soraBridge';
 import { useTranslation } from '../i18n/LanguageContext';
 
 interface TopAddressBarProps {
@@ -66,19 +66,19 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const isInternalNewTab =
-    activeTab.url === 'vesper://newtab' ||
-    activeTab.url === 'vellum://newtab' ||
+    activeTab.url === 'sora://newtab' ||
+    activeTab.url === 'sora://newtab' ||
     activeTab.url === 'sora://newtab';
   const canBookmark =
     !isInternalNewTab &&
     activeTab.url.trim().length > 0 &&
-    !activeTab.url.startsWith('vesper://') &&
-    !activeTab.url.startsWith('vellum://') &&
+    !activeTab.url.startsWith('sora://') &&
+    !activeTab.url.startsWith('sora://') &&
     !activeTab.url.startsWith('sora://');
 
   const formattedDisplayUrl = isInternalNewTab
     ? ''
-    : activeTab.url.replace(/^(vesper|vellum):\/\//, 'sora://');
+    : activeTab.url.replace(/^sora:\/\//, 'sora://');
 
   useEffect(() => {
     if (!focused) {
@@ -272,7 +272,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
             onInstallUpdate();
           }}
           title={`${t('updateAvailableLabel')} ${updateStatus.latestVersion}`}
-          className="vellum-accent-gradient absolute left-1.5 z-10 inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-semibold shadow-lg transition-opacity hover:opacity-90 disabled:opacity-70"
+          className="sora-accent-gradient absolute left-1.5 z-10 inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-semibold shadow-lg transition-opacity hover:opacity-90 disabled:opacity-70"
         >
           {updatingNow ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />

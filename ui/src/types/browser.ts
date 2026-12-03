@@ -98,7 +98,7 @@ export type ThemeId = 'midnight-coral' | 'cyber-violet' | 'emerald-gold' | 'zen-
 export type SearchEngineId = 'duckduckgo' | 'google' | 'brave' | 'startpage';
 export type SleepTimeoutOption = '5' | '15' | '30' | 'off';
 
-export interface VellumSettings {
+export interface SoraSettings {
   theme: ThemeId;
   newTabBackground?: string | null;
   compactSidebar: boolean;

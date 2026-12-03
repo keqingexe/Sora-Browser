@@ -60,7 +60,7 @@ export const ControlBar: React.FC<ControlBarProps> = ({
   const [inputValue, setInputValue] = useState(activeTab.url);
 
   useEffect(() => {
-    setInputValue(activeTab.url === 'vesper://newtab' ? '' : activeTab.url);
+    setInputValue(activeTab.url === 'sora://newtab' ? '' : activeTab.url);
   }, [activeTab.id, activeTab.url]);
 
   const canGoBack = activeTab.historyIndex > 0;

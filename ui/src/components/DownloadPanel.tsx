@@ -122,7 +122,7 @@ export const DownloadPanel: React.FC<DownloadPanelProps> = ({
                       <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-white/10">
                         <div
                           style={{ width: `${pct}%` }}
-                          className="h-full rounded-full vellum-accent-gradient transition-all duration-300"
+                          className="h-full rounded-full sora-accent-gradient transition-all duration-300"
                         />
                       </div>
                     )}

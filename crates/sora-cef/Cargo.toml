@@ -1,0 +1,16 @@
+[package]
+name = "sora-cef"
+version.workspace = true
+edition.workspace = true
+description = "CEF Chrome Runtime integration, multi-browser views, Volume Booster injection, downloads, permissions, and privacy hooks for Sora Browser"
+
+[features]
+default = []
+# Enable when linking the platform libcef binary distribution
+cef-sys = []
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+sora-ipc = { path = "../sora-ipc" }
+sora-privacy = { path = "../sora-privacy" }
+sora-storage = { path = "../sora-storage" }

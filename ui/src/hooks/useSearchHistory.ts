@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { HistoryEntry } from '../types/browser';
 
-const STORAGE_KEY = 'vellum.history.v1';
+const STORAGE_KEY = 'sora.history.v1';
 const MAX_HISTORY_ENTRIES = 250;
 
 function loadHistory(): HistoryEntry[] {

@@ -24,13 +24,13 @@ import type {
   HistoryEntry,
   InstalledExtension,
   TopSiteItem,
-  VellumSettings,
+  SoraSettings,
 } from '../types/browser';
 import {
-  vellumIpc,
+  soraIpc,
   type NotificationPermissionEntry,
   type UpdateStatusInfo,
-} from '../ipc/vellumBridge';
+} from '../ipc/soraBridge';
 import { useTranslation } from '../i18n/LanguageContext';
 import { NewTabView } from './NewTabView';
 import { SettingsView } from './SettingsView';
@@ -43,7 +43,7 @@ interface WebViewportProps {
   extensionError: string | null;
   crxInstalling: boolean;
   crxStatus: { type: 'success' | 'error'; message: string } | null;
-  settings: VellumSettings;
+  settings: SoraSettings;
   isDefaultBrowser: boolean;
   certificates: CertificateSummary | null;
   notificationPermissions: NotificationPermissionEntry[];
@@ -63,7 +63,7 @@ interface WebViewportProps {
   onTestNotification: () => void;
   onInstallCrx: (rawInput: string) => void;
   onOpenChromeWebStore: () => void;
-  onUpdateSettings: (patch: Partial<VellumSettings>) => void;
+  onUpdateSettings: (patch: Partial<SoraSettings>) => void;
   onRequestCertificates: () => void;
   onClearBrowsingData: () => void;
   onOpenUserDataFolder: () => void;
@@ -157,9 +157,9 @@ export const WebViewport: React.FC<WebViewportProps> = ({
     );
   }, [history, historyFilter]);
 
-  const internalRoute = activeTab.url.replace(/^(sora|vellum):\/\//, 'vesper://');
+  const internalRoute = activeTab.url.replace(/^sora:\/\//, 'sora://');
 
-  if (internalRoute === 'vesper://newtab') {
+  if (internalRoute === 'sora://newtab') {
     return (
       <NewTabView
         topSites={topSites}
@@ -175,9 +175,9 @@ export const WebViewport: React.FC<WebViewportProps> = ({
     );
   }
 
-  if (internalRoute === 'vesper://history') {
+  if (internalRoute === 'sora://history') {
     return (
-      <div className="h-full w-full overflow-y-auto vellum-radial-bg p-8 sm:p-12 text-[var(--v-text)]">
+      <div className="h-full w-full overflow-y-auto sora-radial-bg p-8 sm:p-12 text-[var(--v-text)]">
         <div className="mx-auto max-w-3xl space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-5">
             <div>
@@ -276,13 +276,13 @@ export const WebViewport: React.FC<WebViewportProps> = ({
     );
   }
 
-  if (internalRoute === 'vesper://architecture') {
+  if (internalRoute === 'sora://architecture') {
     return (
       <motion.div
         key="arch-page"
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
-        className="h-full overflow-y-auto vellum-radial-bg p-8 sm:p-14 text-[var(--v-text)]"
+        className="h-full overflow-y-auto sora-radial-bg p-8 sm:p-14 text-[var(--v-text)]"
       >
         <div className="mx-auto max-w-3xl space-y-8">
           <div className="border-b border-white/10 pb-6">
@@ -337,13 +337,13 @@ export const WebViewport: React.FC<WebViewportProps> = ({
     );
   }
 
-  if (internalRoute === 'vesper://extensions') {
+  if (internalRoute === 'sora://extensions') {
     return (
       <motion.div
         key="ext-page"
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
-        className="vellum-radial-bg h-full overflow-y-auto p-8 sm:p-14 text-[var(--v-text)]"
+        className="sora-radial-bg h-full overflow-y-auto p-8 sm:p-14 text-[var(--v-text)]"
       >
         <div className="mx-auto max-w-3xl space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-6">
@@ -388,7 +388,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
               <button
                 type="submit"
                 disabled={crxInstalling || !crxInput.trim()}
-                className="vellum-accent-gradient inline-flex h-11 shrink-0 items-center gap-2 rounded-xl px-4 text-xs font-semibold shadow-lg transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="sora-accent-gradient inline-flex h-11 shrink-0 items-center gap-2 rounded-xl px-4 text-xs font-semibold shadow-lg transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 {crxInstalling ? (
                   <>
@@ -525,7 +525,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
     );
   }
 
-  if (internalRoute === 'vesper://settings') {
+  if (internalRoute === 'sora://settings') {
     return (
       <SettingsView
         settings={settings}
@@ -544,7 +544,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
         onRequestCertificates={onRequestCertificates}
         onClearBrowsingData={onClearBrowsingData}
         onOpenUserDataFolder={onOpenUserDataFolder}
-        onOpenAbout={() => onNavigate('vesper://about')}
+        onOpenAbout={() => onNavigate('sora://about')}
         onOpenDeveloperGithub={onOpenDeveloperGithub}
         onOpenDeveloperInstagram={onOpenDeveloperInstagram}
         onOpenPartnerKoonOs={onOpenPartnerKoonOs}
@@ -559,13 +559,13 @@ export const WebViewport: React.FC<WebViewportProps> = ({
     );
   }
 
-  if (internalRoute === 'vesper://about') {
+  if (internalRoute === 'sora://about') {
     return (
       <motion.div
         key="about-page"
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
-        className="h-full overflow-y-auto vellum-radial-bg p-8 sm:p-14 text-[var(--v-text)]"
+        className="h-full overflow-y-auto sora-radial-bg p-8 sm:p-14 text-[var(--v-text)]"
       >
         <div className="mx-auto max-w-3xl space-y-6">
           <div className="border-b border-white/10 pb-6">
@@ -627,7 +627,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
   }
 
   // External URL Viewport Container (Native WebView / Electron WebContentsView Mount Area)
-  if (vellumIpc.isNativeHost) {
+  if (soraIpc.isNativeHost) {
     return (
       <div
         key={activeTab.id + activeTab.url}

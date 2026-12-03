@@ -1,0 +1,10 @@
+[package]
+name = "sora-extensions"
+version.workspace = true
+edition.workspace = true
+description = "Chrome Web Store CRX3 downloader, extractor, manifest parser, and lightweight chrome.* API bridge for Sora Browser"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sora-storage = { path = "../sora-storage" }

@@ -1,0 +1,31 @@
+[package]
+name = "sora-app"
+version.workspace = true
+edition.workspace = true
+description = "Sora Browser standalone Rust + CEF desktop executable with embedded React UI, frameless OS window, multi-tab isolation, SQLite, adblock, and Web Audio engine"
+
+[[bin]]
+name = "sora-app"
+path = "src/main.rs"
+
+[features]
+default = []
+cef-native = ["dep:cef"]
+
+[dependencies]
+cef = { version = "144", optional = true }
+rust-embed = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tao = "0.30"
+wry = { version = "0.47", features = ["devtools"] }
+sora-ipc = { path = "../sora-ipc" }
+sora-tabs = { path = "../sora-tabs" }
+sora-storage = { path = "../sora-storage" }
+sora-privacy = { path = "../sora-privacy" }
+sora-cef = { path = "../sora-cef" }
+sora-extensions = { path = "../sora-extensions" }
+sora-updater = { path = "../sora-updater" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"

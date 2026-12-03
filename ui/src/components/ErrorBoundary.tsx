@@ -19,16 +19,16 @@ export class ErrorBoundary extends React.Component<
   }
 
   override componentDidCatch(error: Error, info: React.ErrorInfo): void {
-    console.error('[Vellum UI Error]', error, info);
+    console.error('[Sora UI Error]', error, info);
   }
 
   override render() {
     if (this.state.hasError) {
       return (
         <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#0B0C10] px-6 text-center text-[#F8FAFC]">
-          <h1 className="font-serif text-2xl font-semibold tracking-[0.26em]">VELLUM</h1>
+          <h1 className="font-serif text-2xl font-semibold tracking-[0.26em]">SORA</h1>
           <p className="mt-2 max-w-md text-xs text-[#94A3B8]">
-            Vellum arayüzü oluşturulurken bir çalışma zamanı hatası yakalandı: {this.state.message}
+            Sora arayüzü oluşturulurken bir çalışma zamanı hatası yakalandı: {this.state.message}
           </p>
           <button
             onClick={() => window.location.reload()}

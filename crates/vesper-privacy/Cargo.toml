@@ -1,9 +1,0 @@
-[package]
-name = "vesper-privacy"
-version.workspace = true
-edition.workspace = true
-description = "Rust-level ad & tracker blocking (adblock-rust) and automatic HTTPS upgrade engine"
-
-[dependencies]
-adblock = "0.13"
-serde = { version = "1", features = ["derive"] }

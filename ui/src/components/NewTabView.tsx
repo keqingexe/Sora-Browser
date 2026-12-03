@@ -124,7 +124,7 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
           : undefined
       }
       className={`relative flex h-full w-full flex-col items-center justify-center overflow-y-auto px-6 py-10 text-[var(--v-text)] ${
-        backgroundImage ? '' : 'vellum-radial-bg'
+        backgroundImage ? '' : 'sora-radial-bg'
       }`}
     >
       {backgroundImage && (
@@ -316,7 +316,7 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
                 <div className="relative flex h-[74px] w-[74px] items-center justify-center rounded-2xl border border-white/10 bg-white/[0.05] backdrop-blur-md transition-all duration-200 hover:-translate-y-1 group-hover:-translate-y-1 group-hover:border-[var(--v-accent-border)] group-hover:bg-white/[0.09] group-hover:shadow-[0_10px_24px_-8px_rgba(255,94,91,0.22)]">
                   <SiteFavicon hostname={site.hostname} title={site.title} />
                   {site.pinned && (
-                    <span className="absolute bottom-2 right-2 h-1.5 w-1.5 rounded-full vellum-accent-gradient" />
+                    <span className="absolute bottom-2 right-2 h-1.5 w-1.5 rounded-full sora-accent-gradient" />
                   )}
                 </div>
                 <span className="mt-2.5 max-w-[96px] truncate text-[12px] font-medium text-[var(--v-muted)] transition-colors group-hover:text-[var(--v-text)]">

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { TopSiteItem } from '../types/browser';
 
-const STORAGE_KEY = 'vesper.topSites.v1';
+const STORAGE_KEY = 'sora.topSites.v1';
 
 const DEFAULT_TOP_SITES: TopSiteItem[] = [
   {
@@ -102,7 +102,7 @@ function formatSiteTitle(hostname: string, fallbackTitle?: string): string {
 
 /**
  * Firefox-style dynamic Top Sites & visit frequency manager.
- * Persists visitCount + lastVisitedAt in localStorage (mirroring Rust `vesper-storage` history schema).
+ * Persists visitCount + lastVisitedAt in localStorage (mirroring Rust `sora-storage` history schema).
  */
 export function useTopSites(maxVisible = 8) {
   const [sites, setSites] = useState<TopSiteItem[]>(loadInitialSites);
@@ -116,7 +116,7 @@ export function useTopSites(maxVisible = 8) {
   }, [sites]);
 
   const recordVisit = useCallback((url: string, title?: string) => {
-    if (!url || url.startsWith('vesper://')) return;
+    if (!url || url.startsWith('sora://')) return;
 
     try {
       const parsed = new URL(url);

@@ -89,7 +89,7 @@ export const MediaControlPopover: React.FC<MediaControlPopoverProps> = ({
               <button
                 onClick={() => onTransport('playPause')}
                 title={t('playPauseTrack')}
-                className="flex h-8 w-8 items-center justify-center rounded-lg vellum-accent-gradient shadow-md transition-opacity hover:opacity-90"
+                className="flex h-8 w-8 items-center justify-center rounded-lg sora-accent-gradient shadow-md transition-opacity hover:opacity-90"
               >
                 <Play className="h-3.5 w-3.5 fill-current" />
               </button>
@@ -158,7 +158,7 @@ export const MediaControlPopover: React.FC<MediaControlPopoverProps> = ({
               <button
                 onClick={() => onVolumeChange(volume, !bassBoost)}
                 className={`relative h-5 w-9 rounded-full transition-colors ${
-                  bassBoost ? 'vellum-accent-gradient' : 'bg-white/10'
+                  bassBoost ? 'sora-accent-gradient' : 'bg-white/10'
                 }`}
               >
                 <span

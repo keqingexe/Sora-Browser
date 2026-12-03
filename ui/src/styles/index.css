@@ -93,7 +93,7 @@
   }
 }
 
-.vellum-radial-bg {
+.sora-radial-bg {
   background: radial-gradient(
     ellipse at top,
     var(--v-radial-top) 0%,
@@ -102,20 +102,20 @@
   );
 }
 
-.vellum-accent-gradient {
+.sora-accent-gradient {
   background: linear-gradient(90deg, var(--v-accent-from), var(--v-accent-to));
   color: var(--v-accent-contrast);
 }
 
-.vesper-glass {
+.sora-glass {
   background: var(--v-surface);
 }
 
-.vesper-drag-region {
+.sora-drag-region {
   -webkit-app-region: drag;
 }
 
-.vesper-no-drag {
+.sora-no-drag {
   -webkit-app-region: no-drag;
 }
 

@@ -30,17 +30,17 @@ import { SUPPORTED_LANGUAGES, type LanguagePreference } from '../i18n/translatio
 import type {
   NotificationPermissionEntry,
   UpdateStatusInfo,
-} from '../ipc/vellumBridge';
+} from '../ipc/soraBridge';
 import type {
   CertificateSummary,
   SearchEngineId,
   SleepTimeoutOption,
   ThemeId,
-  VellumSettings,
+  SoraSettings,
 } from '../types/browser';
 
 interface SettingsViewProps {
-  settings: VellumSettings;
+  settings: SoraSettings;
   isDefaultBrowser: boolean;
   certificates: CertificateSummary | null;
   notificationPermissions: NotificationPermissionEntry[];
@@ -51,7 +51,7 @@ interface SettingsViewProps {
     error?: string;
     timestamp: number;
   } | null;
-  onUpdateSettings: (patch: Partial<VellumSettings>) => void;
+  onUpdateSettings: (patch: Partial<SoraSettings>) => void;
   onSetDefaultBrowser: () => void;
   onImportCookies: () => void;
   onRequestNotificationPermissions: () => void;
@@ -345,10 +345,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <motion.div
-      key="vellum-settings-page"
+      key="sora-settings-page"
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      className="vellum-radial-bg h-full overflow-y-auto p-6 sm:p-10 text-[var(--v-text)]"
+      className="sora-radial-bg h-full overflow-y-auto p-6 sm:p-10 text-[var(--v-text)]"
     >
       <div className="mx-auto max-w-3xl space-y-8 pb-12">
         {/* Header */}
@@ -490,7 +490,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="button"
                 onClick={() => wallpaperInputRef.current?.click()}
-                className="vellum-accent-gradient inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold shadow transition-opacity hover:opacity-90"
+                className="sora-accent-gradient inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold shadow transition-opacity hover:opacity-90"
               >
                 <ImageIcon className="h-3.5 w-3.5" />
                 {t('chooseWallpaperBtn')}
@@ -568,7 +568,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   type="button"
                   onClick={onSetDefaultBrowser}
-                  className="vellum-accent-gradient rounded-xl px-4 py-2 text-xs font-semibold shadow-md transition-opacity hover:opacity-90"
+                  className="sora-accent-gradient rounded-xl px-4 py-2 text-xs font-semibold shadow-md transition-opacity hover:opacity-90"
                 >
                   {t('makeDefaultBrowser')}
                 </button>
@@ -941,7 +941,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <button
                     type="button"
                     onClick={onInstallUpdate}
-                    className="vellum-accent-gradient rounded-xl px-4 py-2 text-xs font-semibold shadow-md transition-opacity hover:opacity-90"
+                    className="sora-accent-gradient rounded-xl px-4 py-2 text-xs font-semibold shadow-md transition-opacity hover:opacity-90"
                   >
                     {t('updateBtn')} ({updateStatus.latestVersion})
                   </button>
@@ -1007,7 +1007,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="button"
               onClick={onOpenDeveloperGithub}
-              className="vellum-accent-gradient inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-lg transition-opacity hover:opacity-90"
+              className="sora-accent-gradient inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-lg transition-opacity hover:opacity-90"
             >
               <Github className="h-4 w-4" />
               <span>{t('visitGithubProfile')}</span>
@@ -1181,7 +1181,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <button
                     type="button"
                     onClick={onTestNotification}
-                    className="vellum-accent-gradient inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold shadow transition-opacity hover:opacity-90"
+                    className="sora-accent-gradient inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold shadow transition-opacity hover:opacity-90"
                   >
                     <Volume2 className="h-3.5 w-3.5" />
                     {t('testNotificationBtn')}

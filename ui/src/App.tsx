@@ -15,14 +15,14 @@ import { useSearchHistory } from './hooks/useSearchHistory';
 import { useSettings } from './hooks/useSettings';
 import { useTopSites } from './hooks/useTopSites';
 import { useTranslation } from './i18n/LanguageContext';
-import { vellumIpc } from './ipc/vellumBridge';
+import { soraIpc } from './ipc/soraBridge';
 import type {
   HardwareDeviceInfo,
   NotificationPermissionEntry,
   SiteSslCertInfo,
   UpdateStatusInfo,
   WebStoreDetectionEvent,
-} from './ipc/vellumBridge';
+} from './ipc/soraBridge';
 import { playModernNotificationChime } from './utils/notificationSound';
 import type {
   BlockedRequestLog,
@@ -42,14 +42,14 @@ function createFreshNewTab(workspace: WorkspaceId = 'genel'): BrowserTab {
     id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     workspace,
     title: 'Yeni Sekme',
-    url: 'vesper://newtab',
+    url: 'sora://newtab',
     pinned: false,
     lifecycle: 'active',
     estimatedRamMb: 64,
     isLoading: false,
     loadProgress: 100,
     isSecure: true,
-    history: ['vesper://newtab'],
+    history: ['sora://newtab'],
     historyIndex: 0,
   };
 }
@@ -86,9 +86,9 @@ function normalizeNavigationInput(
   rawQuery: string;
 } {
   const trimmed = raw.trim();
-  if (trimmed.startsWith('vesper://') || trimmed.startsWith('vellum://') || trimmed.startsWith('sora://')) {
-    const normalized = trimmed.replace(/^(sora|vellum):\/\//, 'vesper://');
-    const page = normalized.replace('vesper://', '');
+  if (trimmed.startsWith('sora://') || trimmed.startsWith('sora://') || trimmed.startsWith('sora://')) {
+    const normalized = trimmed.replace(/^sora:\/\//, 'sora://');
+    const page = normalized.replace('sora://', '');
     const titleMap: Record<string, string> = {
       newtab: 'Yeni Sekme',
       history: 'Geçmiş',
@@ -145,9 +145,9 @@ function normalizeNavigationInput(
   };
 }
 
-const PINNED_TABS_KEY = 'vellum.pinnedTabs.v1';
-const BOOKMARKS_KEY = 'vellum.bookmarks.v1';
-const BOOKMARK_FOLDERS_KEY = 'vellum.bookmarkFolders.v1';
+const PINNED_TABS_KEY = 'sora.pinnedTabs.v1';
+const BOOKMARKS_KEY = 'sora.bookmarks.v1';
+const BOOKMARK_FOLDERS_KEY = 'sora.bookmarkFolders.v1';
 const DEFAULT_BOOKMARK_FOLDERS = ['Genel', 'Geliştirme', 'Koleksiyon'];
 
 function loadInitialTabsWithPinned(): BrowserTab[] {
@@ -169,7 +169,7 @@ function loadInitialTabsWithPinned(): BrowserTab[] {
         estimatedRamMb: 64,
         isLoading: false,
         loadProgress: 100,
-        isSecure: p.url.startsWith('https://') || p.url.startsWith('vellum://') || p.url.startsWith('vesper://'),
+        isSecure: p.url.startsWith('https://') || p.url.startsWith('sora://') || p.url.startsWith('sora://'),
         history: [p.url],
         historyIndex: 0,
       }));
@@ -264,7 +264,7 @@ export const App: React.FC = () => {
   const [isDefaultBrowser, setIsDefaultBrowser] = useState<boolean>(true);
   const [defaultBrowserDismissed, setDefaultBrowserDismissed] = useState<boolean>(() => {
     try {
-      return window.localStorage.getItem('vellum.defaultBrowserDismissed') === '1';
+      return window.localStorage.getItem('sora.defaultBrowserDismissed') === '1';
     } catch {
       return false;
     }
@@ -329,10 +329,10 @@ export const App: React.FC = () => {
 
   // Listen to live host events from Electron (shield logs, context-menu new tab, extensions)
   useEffect(() => {
-    vellumIpc.send({ domain: 'extension', payload: { action: 'list' } });
-    vellumIpc.send({ domain: 'settings', payload: { action: 'checkDefaultBrowser' } });
-    vellumIpc.send({ domain: 'settings', payload: { action: 'getNotificationPermissions' } });
-    return vellumIpc.onUiEvent((ev) => {
+    soraIpc.send({ domain: 'extension', payload: { action: 'list' } });
+    soraIpc.send({ domain: 'settings', payload: { action: 'checkDefaultBrowser' } });
+    soraIpc.send({ domain: 'settings', payload: { action: 'getNotificationPermissions' } });
+    return soraIpc.onUiEvent((ev) => {
       if (!ev) return;
       if (ev.type === 'shield-blocked' && ev.entry) {
         setBlockedLogsByTab((prev) => {
@@ -382,7 +382,7 @@ export const App: React.FC = () => {
 
   // Automatically record real web page visits (link clicks, in-page navigation, title updates)
   useEffect(() => {
-    return vellumIpc.onHistoryVisit((record) => {
+    return soraIpc.onHistoryVisit((record) => {
       if (!record?.url) return;
       if (!record.url.startsWith('http://') && !record.url.startsWith('https://')) return;
       try {
@@ -421,7 +421,7 @@ export const App: React.FC = () => {
 
   // Listen to live downloads streamed from Electron `will-download` (`downloads-updated`)
   useEffect(() => {
-    return vellumIpc.onDownloadsUpdated((list) => {
+    return soraIpc.onDownloadsUpdated((list) => {
       if (!Array.isArray(list)) return;
       setDownloads(
         list.map((item) => ({
@@ -440,7 +440,7 @@ export const App: React.FC = () => {
 
   // Listen to Chrome Web Store extension page detection for one-click install banner
   useEffect(() => {
-    return vellumIpc.onWebStoreDetected((info) => {
+    return soraIpc.onWebStoreDetected((info) => {
       if (!info?.tabId) return;
       setWebStoreByTab((prev) => ({
         ...prev,
@@ -456,11 +456,11 @@ export const App: React.FC = () => {
     setCrxStatus(null);
     setExtensionError(null);
     try {
-      const result = await vellumIpc.installCrxExtension(cleaned);
+      const result = await soraIpc.installCrxExtension(cleaned);
       if (result.ok) {
         setCrxStatus({
           type: 'success',
-          message: `"${result.name || result.id}" eklentisi Vellum'a kuruldu (v${result.version || '1.0'}).`,
+          message: `"${result.name || result.id}" eklentisi Sora'a kuruldu (v${result.version || '1.0'}).`,
         });
       } else {
         setCrxStatus({
@@ -497,7 +497,7 @@ export const App: React.FC = () => {
       if (key === lastKey) return;
       lastKey = key;
 
-      vellumIpc.send({
+      soraIpc.send({
         domain: 'window',
         payload: {
           action: 'resizeViewport',
@@ -533,8 +533,8 @@ export const App: React.FC = () => {
       Boolean(siteSslModalCert) ||
       Boolean(extensionPopup) ||
       Boolean(permissionRequest) ||
-      (!vellumIpc.usesExternalPopovers && (mediaOpen || downloadsOpen));
-    vellumIpc.send({
+      (!soraIpc.usesExternalPopovers && (mediaOpen || downloadsOpen));
+    soraIpc.send({
       domain: 'window',
       payload: { action: 'setOverlayFocus', focused: anyOverlayOpen },
     });
@@ -553,7 +553,7 @@ export const App: React.FC = () => {
 
   // Show floating transparent Media & Audio Engine overlay directly above WebContentsView without resizing/shifting the page
   useEffect(() => {
-    vellumIpc.send({
+    soraIpc.send({
       domain: 'window',
       payload: {
         action: 'setMediaPopover',
@@ -592,7 +592,7 @@ export const App: React.FC = () => {
 
   // Show floating transparent Downloads overlay directly above WebContentsView without hiding/shifting the page
   useEffect(() => {
-    vellumIpc.send({
+    soraIpc.send({
       domain: 'window',
       payload: {
         action: 'setDownloadsPopover',
@@ -613,11 +613,11 @@ export const App: React.FC = () => {
   useEffect(() => {
     const onMediaClosed = () => setMediaOpen(false);
     const onDownloadsClosed = () => setDownloadsOpen(false);
-    window.addEventListener('vellum-media-popover-closed', onMediaClosed);
-    window.addEventListener('vellum-downloads-popover-closed', onDownloadsClosed);
+    window.addEventListener('sora-media-popover-closed', onMediaClosed);
+    window.addEventListener('sora-downloads-popover-closed', onDownloadsClosed);
     return () => {
-      window.removeEventListener('vellum-media-popover-closed', onMediaClosed);
-      window.removeEventListener('vellum-downloads-popover-closed', onDownloadsClosed);
+      window.removeEventListener('sora-media-popover-closed', onMediaClosed);
+      window.removeEventListener('sora-downloads-popover-closed', onDownloadsClosed);
     };
   }, []);
 
@@ -656,7 +656,7 @@ export const App: React.FC = () => {
           return t;
         })
       );
-      vellumIpc.send({
+      soraIpc.send({
         domain: 'tab',
         payload: { action: 'activate', tab_id: tabId, url: target?.url },
       });
@@ -665,7 +665,7 @@ export const App: React.FC = () => {
   );
 
   const handleNewTab = useCallback(
-    (initialUrl = 'vesper://newtab', workspaceOverride?: WorkspaceId) => {
+    (initialUrl = 'sora://newtab', workspaceOverride?: WorkspaceId) => {
       const normalized = normalizeNavigationInput(initialUrl, settings.searchEngine);
       const id = `tab-${Date.now()}`;
       const mediaSite = isMediaPlatformUrl(normalized.url);
@@ -693,18 +693,18 @@ export const App: React.FC = () => {
       ]);
       setActiveWorkspace(targetWs);
       setActiveTabId(id);
-      vellumIpc.send({
+      soraIpc.send({
         domain: 'tab',
         payload: { action: 'create', tab_id: id, url: normalized.url, activate: true },
       });
-      if (normalized.url !== 'vesper://newtab') {
+      if (normalized.url !== 'sora://newtab') {
         if (normalized.kind === 'search') {
           addHistoryEntry(normalized.rawQuery, normalized.rawQuery, 'search');
         } else if (normalized.kind === 'url') {
           addHistoryEntry(normalized.url, normalized.title, 'url');
           recordVisit(normalized.url, normalized.title);
         }
-        vellumIpc.send({
+        soraIpc.send({
           domain: 'history',
           payload: { action: 'recordVisit', url: normalized.url, title: normalized.title },
         });
@@ -720,7 +720,7 @@ export const App: React.FC = () => {
 
   const handleOpenInternalTab = useCallback(
     (targetUrl: 'sora://settings' | 'sora://history' | 'sora://extensions', title: string) => {
-      const legacyUrl = targetUrl.replace(/^sora:\/\//, 'vesper://');
+      const legacyUrl = targetUrl.replace(/^sora:\/\//, 'sora://');
       const existing = tabs.find((t) => t.url === targetUrl || t.url === legacyUrl);
       if (existing) {
         handleSelectTab(existing.id);
@@ -750,7 +750,7 @@ export const App: React.FC = () => {
         newTab,
       ]);
       setActiveTabId(id);
-      vellumIpc.send({
+      soraIpc.send({
         domain: 'tab',
         payload: { action: 'create', tab_id: id, url: targetUrl, activate: true },
       });
@@ -765,7 +765,7 @@ export const App: React.FC = () => {
       if (firstInWs) {
         handleSelectTab(firstInWs.id);
       } else {
-        handleNewTab('vesper://newtab', ws);
+        handleNewTab('sora://newtab', ws);
       }
     },
     [tabs, handleSelectTab, handleNewTab]
@@ -823,7 +823,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      vellumIpc.send({ domain: 'tab', payload: { action: 'close', tab_id: tabId } });
+      soraIpc.send({ domain: 'tab', payload: { action: 'close', tab_id: tabId } });
       setBlockedLogsByTab((prev) => {
         if (!(tabId in prev)) return prev;
         const copy = { ...prev };
@@ -837,7 +837,7 @@ export const App: React.FC = () => {
         setTabs([freshTab]);
         setActiveTabId(freshTab.id);
         setActiveWorkspace(freshTab.workspace);
-        vellumIpc.send({
+        soraIpc.send({
           domain: 'tab',
           payload: { action: 'activate', tab_id: freshTab.id, url: freshTab.url },
         });
@@ -855,7 +855,7 @@ export const App: React.FC = () => {
         );
         setActiveTabId(fallback.id);
         setActiveWorkspace(fallback.workspace);
-        vellumIpc.send({
+        soraIpc.send({
           domain: 'tab',
           payload: { action: 'activate', tab_id: fallback.id, url: fallback.url },
         });
@@ -871,7 +871,7 @@ export const App: React.FC = () => {
       setTabs((prev) => {
         const others = prev.filter((t) => t.workspace !== activeWorkspace);
         const next = [...others, ...reorderedWsTabs];
-        vellumIpc.send({
+        soraIpc.send({
           domain: 'tab',
           payload: { action: 'reorder', tab_ids: next.map((t) => t.id) },
         });
@@ -908,11 +908,11 @@ export const App: React.FC = () => {
         })
       );
 
-      vellumIpc.send({
+      soraIpc.send({
         domain: 'tab',
         payload: { action: 'navigate', tab_id: targetId, url },
       });
-      if (!url.startsWith('vesper://')) {
+      if (!url.startsWith('sora://')) {
         setBlockedLogsByTab((prev) => ({ ...prev, [targetId]: [] }));
         if (kind === 'search') {
           addHistoryEntry(rawQuery, rawQuery, 'search');
@@ -920,7 +920,7 @@ export const App: React.FC = () => {
           addHistoryEntry(url, title, 'url');
           recordVisit(url, title);
         }
-        vellumIpc.send({
+        soraIpc.send({
           domain: 'history',
           payload: { action: 'recordVisit', url, title },
         });
@@ -941,8 +941,8 @@ export const App: React.FC = () => {
           : t
       )
     );
-    vellumIpc.send({ domain: 'tab', payload: { action: 'goBack', tab_id: activeTab.id } });
-    vellumIpc.send({
+    soraIpc.send({ domain: 'tab', payload: { action: 'goBack', tab_id: activeTab.id } });
+    soraIpc.send({
       domain: 'tab',
       payload: { action: 'navigate', tab_id: activeTab.id, url: prevUrl },
     });
@@ -960,8 +960,8 @@ export const App: React.FC = () => {
           : t
       )
     );
-    vellumIpc.send({ domain: 'tab', payload: { action: 'goForward', tab_id: activeTab.id } });
-    vellumIpc.send({
+    soraIpc.send({ domain: 'tab', payload: { action: 'goForward', tab_id: activeTab.id } });
+    soraIpc.send({
       domain: 'tab',
       payload: { action: 'navigate', tab_id: activeTab.id, url: nextUrl },
     });
@@ -969,7 +969,7 @@ export const App: React.FC = () => {
   }, [activeTab, triggerLoadingAnimation]);
 
   const handleReload = useCallback(() => {
-    vellumIpc.send({
+    soraIpc.send({
       domain: 'tab',
       payload: { action: 'reload', tab_id: activeTab.id, ignore_cache: false },
     });
@@ -981,7 +981,7 @@ export const App: React.FC = () => {
       prev.map((t) => {
         if (t.id !== tabId) return t;
         const nextMuted = !t.isMuted;
-        vellumIpc.send({
+        soraIpc.send({
           domain: 'media',
           payload: { action: 'setMuted', tab_id: tabId, muted: nextMuted },
         });
@@ -1005,7 +1005,7 @@ export const App: React.FC = () => {
         return t;
       })
     );
-    vellumIpc.send({ domain: 'tab', payload: { action: 'sleepInactive' } });
+    soraIpc.send({ domain: 'tab', payload: { action: 'sleepInactive' } });
   }, [activeTabId]);
 
   const handleToggleShield = useCallback(() => {
@@ -1015,9 +1015,9 @@ export const App: React.FC = () => {
         const nextEnabled = !currentlyEnabled;
         if (nextEnabled && !shieldEnabled) {
           setShieldEnabled(true);
-          vellumIpc.send({ domain: 'shield', payload: { action: 'setEnabled', enabled: true } });
+          soraIpc.send({ domain: 'shield', payload: { action: 'setEnabled', enabled: true } });
         }
-        vellumIpc.send({
+        soraIpc.send({
           domain: 'shield',
           payload: { action: 'setSiteEnabled', site: activeSiteHost, enabled: nextEnabled },
         });
@@ -1028,7 +1028,7 @@ export const App: React.FC = () => {
 
     setShieldEnabled((prev) => {
       const next = !prev;
-      vellumIpc.send({ domain: 'shield', payload: { action: 'setEnabled', enabled: next } });
+      soraIpc.send({ domain: 'shield', payload: { action: 'setEnabled', enabled: next } });
       return next;
     });
   }, [activeSiteHost, shieldEnabled]);
@@ -1047,10 +1047,10 @@ export const App: React.FC = () => {
       setFindQuery(q);
       if (!q.trim()) {
         setFindMatch({ active: 0, total: 0 });
-        vellumIpc.send({ domain: 'tab', payload: { action: 'stopFinding', tab_id: activeTab.id } });
+        soraIpc.send({ domain: 'tab', payload: { action: 'stopFinding', tab_id: activeTab.id } });
         return;
       }
-      vellumIpc.send({
+      soraIpc.send({
         domain: 'tab',
         payload: {
           action: 'findInPage',
@@ -1069,7 +1069,7 @@ export const App: React.FC = () => {
   const handleFindNext = useCallback(
     (forward: boolean) => {
       if (!findQuery.trim()) return;
-      vellumIpc.send({
+      soraIpc.send({
         domain: 'tab',
         payload: {
           action: 'findInPage',
@@ -1089,7 +1089,7 @@ export const App: React.FC = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'F12') {
         e.preventDefault();
-        vellumIpc.send({
+        soraIpc.send({
           domain: 'tab',
           payload: { action: 'openDevTools', tab_id: activeTab.id },
         });
@@ -1114,7 +1114,7 @@ export const App: React.FC = () => {
         setFindOpen(true);
       } else if (key === 'p') {
         e.preventDefault();
-        vellumIpc.send({ domain: 'tab', payload: { action: 'print', tab_id: activeTab.id } });
+        soraIpc.send({ domain: 'tab', payload: { action: 'print', tab_id: activeTab.id } });
         window.print();
       }
     };
@@ -1128,17 +1128,17 @@ export const App: React.FC = () => {
       <header
         onMouseDown={(e) => {
           if (e.button !== 0) return;
-          if ((e.target as HTMLElement).closest('.vesper-no-drag')) return;
-          vellumIpc.send({ domain: 'window', payload: { action: 'startDrag' } });
+          if ((e.target as HTMLElement).closest('.sora-no-drag')) return;
+          soraIpc.send({ domain: 'window', payload: { action: 'startDrag' } });
         }}
         onDoubleClick={(e) => {
-          if ((e.target as HTMLElement).closest('.vesper-no-drag')) return;
+          if ((e.target as HTMLElement).closest('.sora-no-drag')) return;
           setWindowState((s) => ({ ...s, isMaximized: !s.isMaximized }));
-          vellumIpc.send({ domain: 'window', payload: { action: 'toggleMaximize' } });
+          soraIpc.send({ domain: 'window', payload: { action: 'toggleMaximize' } });
         }}
-        className="vesper-drag-region flex h-[36px] w-full shrink-0 items-center justify-between px-2.5"
+        className="sora-drag-region flex h-[36px] w-full shrink-0 items-center justify-between px-2.5"
       >
-        <div className="vesper-no-drag flex items-center gap-2">
+        <div className="sora-no-drag flex items-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -1157,11 +1157,11 @@ export const App: React.FC = () => {
         </div>
 
         {/* Right: Minimal OS Window Controls */}
-        <div className="vesper-no-drag flex items-center gap-0.5">
+        <div className="sora-no-drag flex items-center gap-0.5">
           <button
             onClick={() => {
               setWindowState((s) => ({ ...s, isMinimized: true }));
-              vellumIpc.send({ domain: 'window', payload: { action: 'minimize' } });
+              soraIpc.send({ domain: 'window', payload: { action: 'minimize' } });
             }}
             aria-label={t('minimize')}
             className="flex h-7 w-8 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-white/[0.08] hover:text-[#F8FAFC]"
@@ -1172,7 +1172,7 @@ export const App: React.FC = () => {
           <button
             onClick={() => {
               setWindowState((s) => ({ ...s, isMaximized: !s.isMaximized }));
-              vellumIpc.send({ domain: 'window', payload: { action: 'toggleMaximize' } });
+              soraIpc.send({ domain: 'window', payload: { action: 'toggleMaximize' } });
             }}
             aria-label={windowState.isMaximized ? t('restore') : t('maximize')}
             className="flex h-7 w-8 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-white/[0.08] hover:text-[#F8FAFC]"
@@ -1186,7 +1186,7 @@ export const App: React.FC = () => {
 
           <button
             onClick={() => {
-              vellumIpc.send({ domain: 'window', payload: { action: 'close' } });
+              soraIpc.send({ domain: 'window', payload: { action: 'close' } });
             }}
             aria-label={t('close')}
             className="flex h-7 w-8 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-[#FF5E5B] hover:text-white"
@@ -1221,7 +1221,7 @@ export const App: React.FC = () => {
           updateStatus={updateStatus}
           onInstallUpdate={() => {
             if (updateStatus?.downloadUrl && updateStatus?.assetName) {
-              vellumIpc.send({
+              soraIpc.send({
                 domain: 'settings',
                 payload: {
                   action: 'installUpdate',
@@ -1234,12 +1234,12 @@ export const App: React.FC = () => {
             }
           }}
           onSetDefaultBrowser={() => {
-            vellumIpc.send({ domain: 'settings', payload: { action: 'setDefaultBrowser' } });
+            soraIpc.send({ domain: 'settings', payload: { action: 'setDefaultBrowser' } });
           }}
           onDismissDefaultBrowser={() => {
             setDefaultBrowserDismissed(true);
             try {
-              window.localStorage.setItem('vellum.defaultBrowserDismissed', '1');
+              window.localStorage.setItem('sora.defaultBrowserDismissed', '1');
             } catch {
               // Ignore
             }
@@ -1283,12 +1283,12 @@ export const App: React.FC = () => {
           }}
           onOpenHistory={() => handleOpenInternalTab('sora://history', t('history'))}
           onOpenExtensions={() => {
-            vellumIpc.send({ domain: 'extension', payload: { action: 'list' } });
+            soraIpc.send({ domain: 'extension', payload: { action: 'list' } });
             handleOpenInternalTab('sora://extensions', t('extensions'));
           }}
           onOpenSettings={() => handleOpenInternalTab('sora://settings', t('settings'))}
           onOpenGithub={() => {
-            if (activeTab.url === 'vesper://newtab') {
+            if (activeTab.url === 'sora://newtab') {
               handleNavigate('https://github.com');
             } else {
               handleNewTab('https://github.com');
@@ -1306,7 +1306,7 @@ export const App: React.FC = () => {
             updateStatus={updateStatus}
             onInstallUpdate={() => {
               if (updateStatus?.downloadUrl && updateStatus?.assetName) {
-                vellumIpc.send({
+                soraIpc.send({
                   domain: 'settings',
                   payload: {
                     action: 'installUpdate',
@@ -1334,7 +1334,7 @@ export const App: React.FC = () => {
               if (!activeTab.url.startsWith('http://') && !activeTab.url.startsWith('https://')) {
                 return;
               }
-              vellumIpc.send({
+              soraIpc.send({
                 domain: 'settings',
                 payload: {
                   action: 'createDesktopShortcut',
@@ -1346,7 +1346,7 @@ export const App: React.FC = () => {
             onRemoveHistoryEntry={removeHistoryEntry}
             onOpenCommandPalette={() => setCommandPaletteOpen(true)}
             onInspectSsl={() => {
-              vellumIpc.send({
+              soraIpc.send({
                 domain: 'settings',
                 payload: { action: 'inspectSiteSsl', url: activeTab.url },
               });
@@ -1372,7 +1372,7 @@ export const App: React.FC = () => {
             onClose={() => {
               setFindOpen(false);
               setFindQuery('');
-              vellumIpc.send({
+              soraIpc.send({
                 domain: 'tab',
                 payload: { action: 'stopFinding', tab_id: activeTab.id },
               });
@@ -1395,48 +1395,48 @@ export const App: React.FC = () => {
             cookieImportResult={cookieImportResult}
             onNavigate={handleNavigate}
             onSetDefaultBrowser={() => {
-              vellumIpc.send({ domain: 'settings', payload: { action: 'setDefaultBrowser' } });
+              soraIpc.send({ domain: 'settings', payload: { action: 'setDefaultBrowser' } });
             }}
             onImportCookies={() => {
-              vellumIpc.send({ domain: 'settings', payload: { action: 'importCookies' } });
+              soraIpc.send({ domain: 'settings', payload: { action: 'importCookies' } });
             }}
             onRequestNotificationPermissions={() => {
-              vellumIpc.send({
+              soraIpc.send({
                 domain: 'settings',
                 payload: { action: 'getNotificationPermissions' },
               });
             }}
             onSetNotificationPermission={(origin, permission) => {
-              vellumIpc.send({
+              soraIpc.send({
                 domain: 'settings',
                 payload: { action: 'setNotificationPermission', origin, permission },
               });
             }}
             onRemoveNotificationPermission={(origin) => {
-              vellumIpc.send({
+              soraIpc.send({
                 domain: 'settings',
                 payload: { action: 'removeNotificationPermission', origin },
               });
             }}
             onTestNotification={() => {
               playModernNotificationChime();
-              vellumIpc.send({ domain: 'settings', payload: { action: 'testNotification' } });
+              soraIpc.send({ domain: 'settings', payload: { action: 'testNotification' } });
             }}
             onInstallCrx={handleInstallCrx}
             onOpenChromeWebStore={() => handleNewTab('https://chromewebstore.google.com')}
             onUpdateSettings={updateSettings}
             onRequestCertificates={() => {
-              vellumIpc.send({ domain: 'settings', payload: { action: 'getCertificates' } });
+              soraIpc.send({ domain: 'settings', payload: { action: 'getCertificates' } });
             }}
             onClearBrowsingData={() => {
               clearHistory();
-              vellumIpc.send({ domain: 'settings', payload: { action: 'clearBrowsingData' } });
-              if (!vellumIpc.isNativeHost) {
+              soraIpc.send({ domain: 'settings', payload: { action: 'clearBrowsingData' } });
+              if (!soraIpc.isNativeHost) {
                 setBrowsingDataClearedAt(Date.now());
               }
             }}
             onOpenUserDataFolder={() => {
-              vellumIpc.send({ domain: 'settings', payload: { action: 'openUserDataFolder' } });
+              soraIpc.send({ domain: 'settings', payload: { action: 'openUserDataFolder' } });
             }}
             onOpenDeveloperGithub={() => handleNewTab('https://github.com/keqingexe')}
             onOpenDeveloperInstagram={() =>
@@ -1449,25 +1449,25 @@ export const App: React.FC = () => {
             backupMessage={backupMessage}
             onExportBackup={(passphrase) => {
               setBackupMessage(null);
-              vellumIpc.send({
+              soraIpc.send({
                 domain: 'settings',
                 payload: { action: 'exportBackup', passphrase },
               });
             }}
             onImportBackup={(passphrase) => {
               setBackupMessage(null);
-              vellumIpc.send({
+              soraIpc.send({
                 domain: 'settings',
                 payload: { action: 'importBackup', passphrase },
               });
             }}
             onOpenDevicePicker={() => setDevicePickerOpen(true)}
             onCheckUpdates={() => {
-              vellumIpc.send({ domain: 'settings', payload: { action: 'checkUpdates' } });
+              soraIpc.send({ domain: 'settings', payload: { action: 'checkUpdates' } });
             }}
             onInstallUpdate={() => {
               if (updateStatus?.downloadUrl && updateStatus?.assetName) {
-                vellumIpc.send({
+                soraIpc.send({
                   domain: 'settings',
                   payload: {
                     action: 'installUpdate',
@@ -1483,31 +1483,31 @@ export const App: React.FC = () => {
             onClearHistory={clearHistory}
             onLoadUnpackedExtension={() => {
               setExtensionError(null);
-              vellumIpc.send({ domain: 'extension', payload: { action: 'loadUnpacked' } });
+              soraIpc.send({ domain: 'extension', payload: { action: 'loadUnpacked' } });
             }}
             onRemoveExtension={(extensionId) => {
-              vellumIpc.removeCrxExtension(extensionId).catch(() => {});
+              soraIpc.removeCrxExtension(extensionId).catch(() => {});
             }}
             onOpenExtensionPopup={(extensionId) => {
               const found = installedExtensions.find((e) => e.id === extensionId);
               if (found?.popupUrl) {
                 setExtensionPopup({ extensionId, popupUrl: found.popupUrl });
               }
-              vellumIpc.send({
+              soraIpc.send({
                 domain: 'extension',
                 payload: { action: 'openPopup', extension_id: extensionId },
               });
             }}
             onTogglePinSite={(id) => {
               togglePinSite(id);
-              vellumIpc.send({
+              soraIpc.send({
                 domain: 'history',
                 payload: { action: 'togglePinSite', site_id: id },
               });
             }}
             onRemoveSite={(id) => {
               removeSite(id);
-              vellumIpc.send({
+              soraIpc.send({
                 domain: 'history',
                 payload: { action: 'removeSite', site_id: id },
               });
@@ -1527,7 +1527,7 @@ export const App: React.FC = () => {
       />
 
       <MediaControlPopover
-        isOpen={mediaOpen && !vellumIpc.usesExternalPopovers}
+        isOpen={mediaOpen && !soraIpc.usesExternalPopovers}
         sidebarCollapsed={sidebarCollapsed}
         tab={activeTab}
         onClose={() => setMediaOpen(false)}
@@ -1539,7 +1539,7 @@ export const App: React.FC = () => {
                 : t
             )
           );
-          vellumIpc.send({
+          soraIpc.send({
             domain: 'media',
             payload: {
               action: 'setVolumeBoost',
@@ -1555,16 +1555,16 @@ export const App: React.FC = () => {
           setTabs((prev) =>
             prev.map((t) => (t.id === activeTab.id ? { ...t, audioOnly: next } : t))
           );
-          vellumIpc.send({
+          soraIpc.send({
             domain: 'media',
             payload: { action: 'setAudioOnly', tab_id: activeTab.id, enabled: next },
           });
         }}
         onTogglePip={() => {
-          vellumIpc.send({ domain: 'media', payload: { action: 'togglePip', tab_id: activeTab.id } });
+          soraIpc.send({ domain: 'media', payload: { action: 'togglePip', tab_id: activeTab.id } });
         }}
         onTransport={(control) => {
-          vellumIpc.send({
+          soraIpc.send({
             domain: 'media',
             payload: { action: 'transport', tab_id: activeTab.id, control },
           });
@@ -1572,7 +1572,7 @@ export const App: React.FC = () => {
       />
 
       <DownloadPanel
-        isOpen={downloadsOpen && !vellumIpc.usesExternalPopovers}
+        isOpen={downloadsOpen && !soraIpc.usesExternalPopovers}
         downloads={downloads}
         onClose={() => setDownloadsOpen(false)}
         onTogglePause={(id) => {
@@ -1581,20 +1581,20 @@ export const App: React.FC = () => {
               d.id === id ? { ...d, status: d.status === 'paused' ? 'inprogress' : 'paused' } : d
             )
           );
-          vellumIpc.send({ domain: 'download', payload: { action: 'pause', download_id: id } });
+          soraIpc.send({ domain: 'download', payload: { action: 'pause', download_id: id } });
         }}
         onCancel={(id) => {
           setDownloads((prev) =>
             prev.map((d) => (d.id === id ? { ...d, status: 'cancelled' } : d))
           );
-          vellumIpc.send({ domain: 'download', payload: { action: 'cancel', download_id: id } });
+          soraIpc.send({ domain: 'download', payload: { action: 'cancel', download_id: id } });
         }}
         onRevealInFolder={(id) => {
           const target = downloads.find((d) => d.id === id);
           if (target?.savePath) {
-            vellumIpc.showItemInFolder(target.savePath);
+            soraIpc.showItemInFolder(target.savePath);
           } else {
-            vellumIpc.send({
+            soraIpc.send({
               domain: 'download',
               payload: { action: 'revealInFolder', download_id: id },
             });
@@ -1605,7 +1605,7 @@ export const App: React.FC = () => {
       <PermissionBanner
         request={permissionRequest}
         onRespond={(requestId, allow, remember) => {
-          vellumIpc.send({
+          soraIpc.send({
             domain: 'permission',
             payload: { action: 'respond', request_id: requestId, allow, remember },
           });
@@ -1618,10 +1618,10 @@ export const App: React.FC = () => {
         devices={hardwareDevices}
         onClose={() => setDevicePickerOpen(false)}
         onScan={(kind) => {
-          vellumIpc.send({ domain: 'device', payload: { action: 'scan', kind } });
+          soraIpc.send({ domain: 'device', payload: { action: 'scan', kind } });
         }}
         onConnect={(dev) => {
-          vellumIpc.send({
+          soraIpc.send({
             domain: 'device',
             payload: { action: 'select', request_id: 'manual', device_id: dev.device_id },
           });
