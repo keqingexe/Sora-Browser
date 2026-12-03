@@ -1,0 +1,49 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg-grad" x1="48" y1="32" x2="464" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#181D2E" />
+      <stop offset="48%" stop-color="#11141E" />
+      <stop offset="100%" stop-color="#0B0C10" />
+    </linearGradient>
+    <linearGradient id="coral-grad" x1="110" y1="108" x2="402" y2="404" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF5E5B" />
+      <stop offset="100%" stop-color="#FF9966" />
+    </linearGradient>
+    <linearGradient id="frame-stroke" x1="96" y1="96" x2="416" y2="416" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF5E5B" stop-opacity="0.7" />
+      <stop offset="100%" stop-color="#FF9966" stop-opacity="0.3" />
+    </linearGradient>
+    <filter id="coral-glow" x="64" y="64" width="384" height="384" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="0" stdDeviation="16" flood-color="#FF5E5B" flood-opacity="0.45" />
+    </filter>
+  </defs>
+
+  <!-- Midnight Ember Rounded Squircle Base -->
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#bg-grad)" stroke="rgba(255,255,255,0.12)" stroke-width="4" />
+
+  <!-- Floating Outer Layered Zen Frame -->
+  <rect x="76" y="76" width="360" height="360" rx="72" fill="rgba(255,255,255,0.03)" stroke="url(#frame-stroke)" stroke-width="5" />
+
+  <!-- Inner Layered Zen Frame -->
+  <rect x="112" y="112" width="288" height="288" rx="52" fill="rgba(11,12,16,0.55)" stroke="rgba(255,255,255,0.08)" stroke-width="3" />
+
+  <!-- Floating Electric Coral Geometric V Emblem -->
+  <g filter="url(#coral-glow)">
+    <path
+      d="M164 168L256 356L348 168"
+      stroke="url(#coral-grad)"
+      stroke-width="26"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M214 168L256 258L298 168"
+      stroke="url(#coral-grad)"
+      stroke-width="12"
+      stroke-opacity="0.72"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <circle cx="256" cy="146" r="11" fill="url(#coral-grad)" />
+  </g>
+</svg>
