@@ -125,6 +125,7 @@ export type IpcCommand =
   | { domain: 'settings'; payload: { action: 'getCertificates' } }
   | { domain: 'settings'; payload: { action: 'checkDefaultBrowser' } }
   | { domain: 'settings'; payload: { action: 'setDefaultBrowser' } }
+  | { domain: 'settings'; payload: { action: 'importCookies' } }
   | {
       domain: 'media';
       payload: {
@@ -238,6 +239,13 @@ export interface DefaultBrowserStatusHostEvent {
   openedSettings?: boolean;
 }
 
+export interface CookiesImportedHostEvent {
+  type: 'cookies-imported';
+  imported: number;
+  skipped: number;
+  error?: string;
+}
+
 export type UiHostEvent =
   | ShieldBlockedHostEvent
   | OpenUrlNewTabHostEvent
@@ -245,7 +253,8 @@ export type UiHostEvent =
   | ExtensionErrorHostEvent
   | BrowsingDataClearedHostEvent
   | CertificatesDataHostEvent
-  | DefaultBrowserStatusHostEvent;
+  | DefaultBrowserStatusHostEvent
+  | CookiesImportedHostEvent;
 
 export interface HostDownloadRecord {
   id: string;
@@ -310,13 +319,31 @@ class VesperIpcBridge {
   }
 
   public async installCrxExtension(input: string): Promise<CrxInstallResult> {
-    if (typeof window === 'undefined' || !window.__VESPER_IPC__?.installCrxExtension) {
+    if (typeof window !== 'undefined' && window.__VESPER_IPC__?.installCrxExtension) {
+      return window.__VESPER_IPC__.installCrxExtension(input);
+    }
+    try {
+      const res = await fetch('/api/ipc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          domain: 'extension',
+          payload: { action: 'installFromStore', store_id: input, name: input },
+        }),
+      });
+      const json = await res.json();
+      return {
+        ok: Boolean(json?.ok),
+        id: input,
+        name: input,
+        error: json?.ok ? undefined : json?.error || 'Eklenti kurulamadı.',
+      };
+    } catch {
       return {
         ok: false,
-        error: 'CRX kurulumu yalnızca Vellum masaüstü (Electron) ortamında desteklenir.',
+        error: 'Eklenti kurulumu yalnızca Vellum Rust/CEF masaüstü çekirdeğinde desteklenir.',
       };
     }
-    return window.__VESPER_IPC__.installCrxExtension(input);
   }
 
   public async removeCrxExtension(extensionId: string): Promise<{ ok: boolean; error?: string }> {
@@ -346,7 +373,9 @@ class VesperIpcBridge {
     if (typeof window === 'undefined' || !filePath) return;
     if (window.__VESPER_IPC__?.showItemInFolder) {
       window.__VESPER_IPC__.showItemInFolder(filePath);
+      return;
     }
+    this.send({ domain: 'download', payload: { action: 'revealInFolder', download_id: filePath } });
   }
 
   public send(command: IpcCommand): void {
@@ -357,7 +386,7 @@ class VesperIpcBridge {
       return;
     }
 
-    // When served by the embedded Rust `vesper-app` server (non-5173 port), forward to `/api/ipc`
+    // Forward directly to the embedded Rust/CEF `vesper-app` JSON-RPC IPC endpoint
     if (!import.meta.env.DEV) {
       fetch('/api/ipc', {
         method: 'POST',

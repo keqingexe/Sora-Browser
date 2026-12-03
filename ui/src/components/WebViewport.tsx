@@ -43,8 +43,15 @@ interface WebViewportProps {
   isDefaultBrowser: boolean;
   certificates: CertificateSummary | null;
   browsingDataClearedAt: number | null;
+  cookieImportResult: {
+    imported: number;
+    skipped: number;
+    error?: string;
+    timestamp: number;
+  } | null;
   onNavigate: (url: string) => void;
   onSetDefaultBrowser: () => void;
+  onImportCookies: () => void;
   onInstallCrx: (rawInput: string) => void;
   onOpenChromeWebStore: () => void;
   onUpdateSettings: (patch: Partial<VellumSettings>) => void;
@@ -86,8 +93,10 @@ export const WebViewport: React.FC<WebViewportProps> = ({
   isDefaultBrowser,
   certificates,
   browsingDataClearedAt,
+  cookieImportResult,
   onNavigate,
   onSetDefaultBrowser,
+  onImportCookies,
   onInstallCrx,
   onOpenChromeWebStore,
   onUpdateSettings,
@@ -490,8 +499,10 @@ export const WebViewport: React.FC<WebViewportProps> = ({
         isDefaultBrowser={isDefaultBrowser}
         certificates={certificates}
         browsingDataClearedAt={browsingDataClearedAt}
+        cookieImportResult={cookieImportResult}
         onUpdateSettings={onUpdateSettings}
         onSetDefaultBrowser={onSetDefaultBrowser}
+        onImportCookies={onImportCookies}
         onRequestCertificates={onRequestCertificates}
         onClearBrowsingData={onClearBrowsingData}
         onOpenUserDataFolder={onOpenUserDataFolder}

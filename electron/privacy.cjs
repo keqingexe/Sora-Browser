@@ -438,6 +438,37 @@ function attachPrivacyShield(targetSession, hooks = {}) {
     return !disabledSites.has(normalized);
   }
 
+  const chromeFull = process.versions.chrome || '134.0.0.0';
+  const chromeMajor = chromeFull.split('.')[0] || '134';
+  const secPlatform =
+    process.platform === 'win32'
+      ? '"Windows"'
+      : process.platform === 'darwin'
+        ? '"macOS"'
+        : '"Linux"';
+  const cleanSecChUa = `"Chromium";v="${chromeMajor}", "Google Chrome";v="${chromeMajor}", "Not:A-Brand";v="24"`;
+  const cleanSecChUaFull = `"Chromium";v="${chromeFull}", "Google Chrome";v="${chromeFull}", "Not:A-Brand";v="24.0.0.0"`;
+
+  function isGoogleSignInHost(hostname) {
+    const h = (hostname || '').toLowerCase();
+    return h === 'accounts.google.com' || h === 'accounts.youtube.com';
+  }
+
+  function isGoogleAuthHost(hostname) {
+    const h = (hostname || '').toLowerCase();
+    return (
+      h === 'accounts.google.com' ||
+      h === 'accounts.youtube.com' ||
+      h === 'myaccount.google.com' ||
+      h === 'apis.google.com' ||
+      h === 'ogs.google.com' ||
+      h === 'play.google.com' ||
+      h.endsWith('.googleusercontent.com') ||
+      h.endsWith('.gstatic.com') ||
+      h === 'gstatic.com'
+    );
+  }
+
   // 1. Ad / Tracker / Telemetry Blocking + Tracking Param Strip + Automatic HTTPS Upgrade
   targetSession.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (details, callback) => {
     if (!state.enabled) {
@@ -450,14 +481,16 @@ function attachPrivacyShield(targetSession, hooks = {}) {
         ? hooks.resolveTabInfo(details.webContentsId)
         : null;
 
-    let siteHost = tabInfo?.siteHost || '';
-    if (!siteHost && details.referrer) {
+    let refHost = '';
+    if (details.referrer) {
       try {
-        siteHost = new URL(details.referrer).hostname;
+        refHost = new URL(details.referrer).hostname.toLowerCase();
       } catch {
         // Ignore
       }
     }
+
+    const siteHost = tabInfo?.siteHost || refHost || '';
 
     if (!isSiteShieldEnabled(siteHost)) {
       callback({});
@@ -473,7 +506,13 @@ function attachPrivacyShield(targetSession, hooks = {}) {
     }
 
     const host = parsed.hostname.toLowerCase();
-    if (isLocalHost(host) || isWhitelistedMediaUrl(details.url, parsed)) {
+    if (
+      isLocalHost(host) ||
+      isWhitelistedMediaUrl(details.url, parsed) ||
+      isGoogleSignInHost(host) ||
+      isGoogleSignInHost(siteHost) ||
+      isGoogleSignInHost(refHost)
+    ) {
       callback({});
       return;
     }
@@ -514,29 +553,6 @@ function attachPrivacyShield(targetSession, hooks = {}) {
     callback({});
   });
 
-  const chromeFull = process.versions.chrome || '135.0.0.0';
-  const chromeMajor = chromeFull.split('.')[0] || '135';
-  const secPlatform =
-    process.platform === 'win32'
-      ? '"Windows"'
-      : process.platform === 'darwin'
-        ? '"macOS"'
-        : '"Linux"';
-  const cleanSecChUa = `"Chromium";v="${chromeMajor}", "Google Chrome";v="${chromeMajor}", "Not:A-Brand";v="24"`;
-  const cleanSecChUaFull = `"Chromium";v="${chromeFull}", "Google Chrome";v="${chromeFull}", "Not:A-Brand";v="24.0.0.0"`;
-
-  function isGoogleAuthHost(hostname) {
-    const h = (hostname || '').toLowerCase();
-    return (
-      h === 'accounts.google.com' ||
-      h === 'accounts.youtube.com' ||
-      h === 'apis.google.com' ||
-      h.endsWith('.googleusercontent.com') ||
-      h.endsWith('.gstatic.com') ||
-      h === 'gstatic.com'
-    );
-  }
-
   function stripElectronFromUa(ua) {
     if (typeof ua !== 'string' || !ua) return ua;
     return ua
@@ -551,8 +567,27 @@ function attachPrivacyShield(targetSession, hooks = {}) {
   // 2. Strip Third-Party Tracking Cookies + Global Privacy Control (Sec-GPC: 1) + Clean Chrome UA & Client Hints
   targetSession.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
     const headers = { ...details.requestHeaders };
-    headers['Sec-GPC'] = '1';
-    headers['DNT'] = '1';
+    let reqHost = '';
+    let refHost = '';
+    try {
+      reqHost = new URL(details.url).hostname.toLowerCase();
+    } catch {
+      // Ignore
+    }
+    if (details.referrer) {
+      try {
+        refHost = new URL(details.referrer).hostname.toLowerCase();
+      } catch {
+        // Ignore
+      }
+    }
+
+    const isGoogleSignIn = isGoogleSignInHost(reqHost) || isGoogleSignInHost(refHost);
+
+    if (!isGoogleSignIn) {
+      headers['Sec-GPC'] = '1';
+      headers['DNT'] = '1';
+    }
 
     if (headers['User-Agent']) {
       headers['User-Agent'] = stripElectronFromUa(headers['User-Agent']);
@@ -574,10 +609,8 @@ function attachPrivacyShield(targetSession, hooks = {}) {
     if ('Sec-CH-UA-Mobile' in headers) headers['Sec-CH-UA-Mobile'] = '?0';
     if ('sec-ch-ua-mobile' in headers) headers['sec-ch-ua-mobile'] = '?0';
 
-    if (state.enabled && state.blockThirdPartyCookies && details.referrer) {
+    if (state.enabled && state.blockThirdPartyCookies && refHost && reqHost) {
       try {
-        const reqHost = new URL(details.url).hostname;
-        const refHost = new URL(details.referrer).hostname;
         const reqDomain = getBaseDomain(reqHost);
         const refDomain = getBaseDomain(refHost);
         if (

@@ -3,22 +3,24 @@
 //! Connects CEF Chrome Runtime, SQLite persistence (`rusqlite`),
 //! Rust ad-blocking (`adblock-rust`), and Tab Hibernation into one IPC dispatcher.
 
+use crate::default_browser;
 use crate::media::MediaSessionState;
 use serde_json::{json, Value};
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use vesper_cef::{CefEngineHost, CefRuntimeConfig};
 use vesper_ipc::{
     BookmarkCommand, DownloadCommand, ExtensionCommand, HistoryCommand, IpcCommand, MediaCommand,
-    PermissionCommand, ShieldCommand, TabCommand, WindowCommand,
+    PermissionCommand, SettingsCommand, ShieldCommand, TabCommand, WindowCommand,
 };
-use vesper_storage::{SessionTabRecord, SqliteStorage};
+use vesper_storage::{resolve_user_data_dir, SessionTabRecord, SqliteStorage};
 use vesper_tabs::{TabLifecycle, TabManager};
 
 pub struct RuntimeBootInfo {
     pub chrome_enabled: bool,
     pub cache_dir: String,
+    pub user_agent: String,
     pub db_path: String,
     pub tab_count: usize,
     pub gpu_flags: Vec<String>,
@@ -59,6 +61,7 @@ impl RuntimeHandle {
                             .config()
                             .map(|c| c.cache_path.display().to_string())
                             .unwrap_or_default(),
+                        user_agent: rt.engine.user_agent(),
                         db_path: rt
                             .storage
                             .db_path()
@@ -68,7 +71,7 @@ impl RuntimeHandle {
                         gpu_flags: rt
                             .engine
                             .config()
-                            .map(|c| c.media.chromium_switches())
+                            .map(|c| c.chromium_switches())
                             .unwrap_or_default(),
                         ffmpeg_path: rt
                             .engine
@@ -217,29 +220,44 @@ impl VesperRuntime {
                 }
                 WindowCommand::Minimize | WindowCommand::Close | WindowCommand::StartDrag => {
                     self.persist_open_session();
+                    if matches!(win_cmd, WindowCommand::Close) {
+                        self.engine.shutdown();
+                    }
                     Ok(json!({ "ok": true }))
                 }
+                WindowCommand::SetMediaPopover { .. }
+                | WindowCommand::CloseMediaPopover
+                | WindowCommand::SetDownloadsPopover { .. }
+                | WindowCommand::CloseDownloadsPopover => Ok(json!({ "ok": true })),
             },
 
             IpcCommand::Tab(tab_cmd) => match tab_cmd {
-                TabCommand::Create { url, activate } => {
-                    let id = self.tabs.create_tab(url.clone(), "Yeni Sekme", activate);
+                TabCommand::Create {
+                    tab_id,
+                    url,
+                    activate,
+                } => {
+                    let id = tab_id.unwrap_or_else(|| {
+                        self.tabs.create_tab(url.clone(), "Yeni Sekme", activate)
+                    });
                     self.engine.create_browser_view(&id, &url)?;
                     self.persist_open_session();
                     Ok(json!({ "tabId": id }))
                 }
                 TabCommand::Close { tab_id } => {
                     self.tabs.close_tab(&tab_id);
+                    self.engine.close_browser_view(&tab_id);
                     self.persist_open_session();
                     Ok(json!({ "closed": tab_id }))
                 }
-                TabCommand::Activate { tab_id } => {
+                TabCommand::Activate { tab_id, url } => {
                     if let Some(woke) = self.tabs.activate_tab(&tab_id) {
                         if woke {
                             let _ = self.engine.wake_hibernated_browser(&tab_id);
                         }
                     }
-                    Ok(json!({ "activeTabId": tab_id }))
+                    let active_url = self.engine.activate_browser_view(&tab_id, url.as_deref());
+                    Ok(json!({ "activeTabId": tab_id, "url": active_url }))
                 }
                 TabCommand::Navigate { tab_id, url } => {
                     let final_url = self.engine.navigate(&tab_id, &url)?;
@@ -294,10 +312,19 @@ impl VesperRuntime {
                     self.engine.print_page(&tab_id)?;
                     Ok(json!({ "printing": true }))
                 }
-                TabCommand::GoBack { .. }
-                | TabCommand::GoForward { .. }
-                | TabCommand::Reload { .. }
-                | TabCommand::Stop { .. } => Ok(json!({ "ok": true })),
+                TabCommand::GoBack { tab_id } => {
+                    let url = self.engine.go_back(&tab_id);
+                    Ok(json!({ "ok": true, "url": url }))
+                }
+                TabCommand::GoForward { tab_id } => {
+                    let url = self.engine.go_forward(&tab_id);
+                    Ok(json!({ "ok": true, "url": url }))
+                }
+                TabCommand::Reload { tab_id, .. } => {
+                    let url = self.engine.reload(&tab_id);
+                    Ok(json!({ "ok": true, "url": url }))
+                }
+                TabCommand::Stop { .. } => Ok(json!({ "ok": true })),
             },
 
             IpcCommand::Bookmark(bm_cmd) => match bm_cmd {
@@ -389,6 +416,10 @@ impl VesperRuntime {
                     self.engine.privacy_mut().set_enabled(enabled);
                     Ok(json!({ "stats": self.engine.privacy().stats() }))
                 }
+                ShieldCommand::SetSiteEnabled { site, enabled } => {
+                    self.engine.set_site_shield_enabled(&site, enabled);
+                    Ok(json!({ "site": site, "enabled": enabled }))
+                }
                 ShieldCommand::SetHttpsUpgrade { enabled } => {
                     self.engine.privacy_mut().set_https_upgrade_enabled(enabled);
                     Ok(json!({ "stats": self.engine.privacy().stats() }))
@@ -398,6 +429,11 @@ impl VesperRuntime {
 
             IpcCommand::Extension(ext_cmd) => match ext_cmd {
                 ExtensionCommand::List => Ok(json!({ "extensions": self.engine.extensions() })),
+                ExtensionCommand::LoadUnpacked => Ok(json!({ "ok": true })),
+                ExtensionCommand::Remove { extension_id } => {
+                    let removed = self.engine.remove_extension(&extension_id);
+                    Ok(json!({ "ok": removed, "extensionId": extension_id }))
+                }
                 ExtensionCommand::OpenPopup { extension_id } => {
                     let popup = self.engine.open_extension_popup(&extension_id);
                     Ok(json!({ "popupUrl": popup }))
@@ -405,6 +441,38 @@ impl VesperRuntime {
                 ExtensionCommand::InstallFromStore { store_id, name } => {
                     Ok(json!({ "queued": true, "storeId": store_id, "name": name }))
                 }
+            },
+
+            IpcCommand::Settings(settings_cmd) => match settings_cmd {
+                SettingsCommand::Apply { https_only, .. } => {
+                    self.engine.privacy_mut().set_https_upgrade_enabled(https_only);
+                    Ok(json!({ "ok": true }))
+                }
+                SettingsCommand::ClearBrowsingData => {
+                    let ts = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0);
+                    Ok(json!({ "cleared": true, "timestamp": ts }))
+                }
+                SettingsCommand::OpenUserDataFolder => {
+                    default_browser::open_path_in_os(&resolve_user_data_dir());
+                    Ok(json!({ "ok": true }))
+                }
+                SettingsCommand::GetCertificates => Ok(json!({
+                    "totalRootCount": 0,
+                    "activeSite": serde_json::Value::Null,
+                    "rootCertificates": []
+                })),
+                SettingsCommand::CheckDefaultBrowser => {
+                    let is_default = default_browser::check_is_default_browser();
+                    Ok(json!({ "isDefault": is_default }))
+                }
+                SettingsCommand::SetDefaultBrowser => {
+                    let (is_default, opened_settings) = default_browser::set_as_default_browser();
+                    Ok(json!({ "isDefault": is_default, "openedSettings": opened_settings }))
+                }
+                SettingsCommand::ImportCookies => Ok(json!({ "ok": true })),
             },
 
             IpcCommand::Media(media_cmd) => match media_cmd {

@@ -230,6 +230,12 @@ export const App: React.FC = () => {
   );
   const [certificates, setCertificates] = useState<CertificateSummary | null>(null);
   const [browsingDataClearedAt, setBrowsingDataClearedAt] = useState<number | null>(null);
+  const [cookieImportResult, setCookieImportResult] = useState<{
+    imported: number;
+    skipped: number;
+    error?: string;
+    timestamp: number;
+  } | null>(null);
   const [isDefaultBrowser, setIsDefaultBrowser] = useState<boolean>(true);
   const [defaultBrowserDismissed, setDefaultBrowserDismissed] = useState<boolean>(() => {
     try {
@@ -319,6 +325,13 @@ export const App: React.FC = () => {
         setCertificates(ev.data);
       } else if (ev.type === 'browsing-data-cleared') {
         setBrowsingDataClearedAt(ev.timestamp || Date.now());
+      } else if (ev.type === 'cookies-imported') {
+        setCookieImportResult({
+          imported: ev.imported,
+          skipped: ev.skipped,
+          error: ev.error,
+          timestamp: Date.now(),
+        });
       } else if (ev.type === 'default-browser-status') {
         setIsDefaultBrowser(Boolean(ev.isDefault));
       }
@@ -1225,9 +1238,13 @@ export const App: React.FC = () => {
             isDefaultBrowser={isDefaultBrowser}
             certificates={certificates}
             browsingDataClearedAt={browsingDataClearedAt}
+            cookieImportResult={cookieImportResult}
             onNavigate={handleNavigate}
             onSetDefaultBrowser={() => {
               vesperIpc.send({ domain: 'settings', payload: { action: 'setDefaultBrowser' } });
+            }}
+            onImportCookies={() => {
+              vesperIpc.send({ domain: 'settings', payload: { action: 'importCookies' } });
             }}
             onInstallCrx={handleInstallCrx}
             onOpenChromeWebStore={() => handleNewTab('https://chromewebstore.google.com')}

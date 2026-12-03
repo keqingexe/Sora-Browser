@@ -10,12 +10,89 @@
 //! - Chrome Web Store MV3 extensions and extension popup views
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 use vesper_ipc::{DownloadState, IpcEvent, PermissionKind, ViewportRect};
 use vesper_privacy::{PrivacyEngine, ShieldDecision};
 use vesper_storage::resolve_user_data_dir;
+
+pub const CHROME_UA_VERSION: &str = "134.0.6998.205";
+pub const CHROME_UA_MAJOR: &str = "134";
+
+/// Returns a pure, Google OAuth-compatible Chrome User-Agent without Electron, Vellum, or CEF tokens.
+pub fn build_clean_chrome_user_agent() -> String {
+    let os_token = if cfg!(target_os = "windows") {
+        "Windows NT 10.0; Win64; x64"
+    } else if cfg!(target_os = "macos") {
+        "Macintosh; Intel Mac OS X 10_15_7"
+    } else {
+        "X11; Linux x86_64"
+    };
+    format!(
+        "Mozilla/5.0 ({os_token}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{CHROME_UA_VERSION} Safari/537.36"
+    )
+}
+
+/// Returns an early document-start stealth script aligning `navigator.webdriver`,
+/// `navigator.userAgentData`, and `window.chrome` with standard desktop Google Chrome.
+pub fn google_oauth_stealth_script() -> String {
+    let platform = if cfg!(target_os = "windows") {
+        "Windows"
+    } else if cfg!(target_os = "macos") {
+        "macOS"
+    } else {
+        "Linux"
+    };
+    format!(
+        r#"(function() {{
+  try {{
+    Object.defineProperty(Navigator.prototype, 'webdriver', {{
+      get: () => false,
+      configurable: true
+    }});
+  }} catch (_) {{}}
+  try {{
+    const brands = [
+      {{ brand: 'Chromium', version: '{CHROME_UA_MAJOR}' }},
+      {{ brand: 'Google Chrome', version: '{CHROME_UA_MAJOR}' }},
+      {{ brand: 'Not:A-Brand', version: '24' }}
+    ];
+    const fullBrands = [
+      {{ brand: 'Chromium', version: '{CHROME_UA_VERSION}' }},
+      {{ brand: 'Google Chrome', version: '{CHROME_UA_VERSION}' }},
+      {{ brand: 'Not:A-Brand', version: '24.0.0.0' }}
+    ];
+    const patched = {{
+      brands,
+      mobile: false,
+      platform: '{platform}',
+      getHighEntropyValues: async () => ({{
+        brands,
+        fullVersionList: fullBrands,
+        mobile: false,
+        platform: '{platform}',
+        uaFullVersion: '{CHROME_UA_VERSION}'
+      }}),
+      toJSON: () => ({{ brands, mobile: false, platform: '{platform}' }})
+    }};
+    Object.defineProperty(Navigator.prototype, 'userAgentData', {{
+      get: () => patched,
+      configurable: true
+    }});
+  }} catch (_) {{}}
+  try {{
+    if (!window.chrome) {{
+      Object.defineProperty(window, 'chrome', {{
+        value: {{ runtime: {{}} }},
+        writable: true,
+        configurable: true
+      }});
+    }}
+  }} catch (_) {{}}
+}})();"#
+    )
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RenderBackendMode {
@@ -110,10 +187,30 @@ pub struct CefRuntimeConfig {
     pub enable_chrome_web_store_extensions: bool,
     pub enable_pdf_viewer: bool,
     pub frameless_window: bool,
+    pub disable_automation_controlled: bool,
+    pub user_agent: String,
+    pub accept_language_list: String,
     pub root_cache_path: PathBuf,
     pub cache_path: PathBuf,
     pub remote_debugging_port: Option<u16>,
     pub media: MediaHardwareConfig,
+}
+
+impl CefRuntimeConfig {
+    /// Returns the complete CEF / Chromium command-line switch list including
+    /// pure Chrome User-Agent, Google OAuth anti-automation flag, WebRTC hardening, and GPU flags.
+    pub fn chromium_switches(&self) -> Vec<String> {
+        let mut flags = self.media.chromium_switches();
+        if self.enable_chrome_runtime {
+            flags.push("--enable-chrome-runtime".to_string());
+        }
+        if self.disable_automation_controlled {
+            flags.push("--disable-blink-features=AutomationControlled".to_string());
+        }
+        flags.push(format!("--user-agent={}", self.user_agent));
+        flags.push("--force-webrtc-ip-handling-policy=default_public_interface_only".to_string());
+        flags
+    }
 }
 
 impl Default for CefRuntimeConfig {
@@ -125,6 +222,9 @@ impl Default for CefRuntimeConfig {
             enable_chrome_web_store_extensions: true,
             enable_pdf_viewer: true,
             frameless_window: true,
+            disable_automation_controlled: true,
+            user_agent: build_clean_chrome_user_agent(),
+            accept_language_list: "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7".to_string(),
             root_cache_path: user_data.clone(),
             cache_path: user_data.join("CefCache"),
             remote_debugging_port: Some(9222),
@@ -166,17 +266,24 @@ pub struct PendingPermission {
 struct BrowserInstance {
     url: String,
     is_hibernated: bool,
+    is_visible: bool,
     devtools_open: bool,
+    history: Vec<String>,
+    history_index: usize,
 }
 
 pub struct CefEngineHost {
     config: Option<CefRuntimeConfig>,
+    is_initialized: bool,
+    is_shut_down: bool,
     viewport: ViewportRect,
     overlay_has_focus: bool,
+    active_tab_id: Option<String>,
     browsers: HashMap<String, BrowserInstance>,
     downloads: HashMap<String, DownloadItem>,
     pending_permissions: HashMap<String, PendingPermission>,
     extensions: Vec<ChromeExtension>,
+    disabled_shield_sites: HashSet<String>,
     privacy: PrivacyEngine,
     events: Vec<IpcEvent>,
     next_id: u64,
@@ -192,6 +299,8 @@ impl CefEngineHost {
     pub fn new() -> Self {
         Self {
             config: None,
+            is_initialized: false,
+            is_shut_down: false,
             viewport: ViewportRect {
                 x: 228.0,
                 y: 80.0,
@@ -199,6 +308,7 @@ impl CefEngineHost {
                 height: 720.0,
             },
             overlay_has_focus: false,
+            active_tab_id: None,
             browsers: HashMap::new(),
             downloads: HashMap::new(),
             pending_permissions: HashMap::new(),
@@ -220,6 +330,7 @@ impl CefEngineHost {
                     enabled: true,
                 },
             ],
+            disabled_shield_sites: HashSet::new(),
             privacy: PrivacyEngine::new(),
             events: Vec::new(),
             next_id: 1,
@@ -232,12 +343,35 @@ impl CefEngineHost {
             .map_err(|e| format!("Failed to create root_cache_path: {e}"))?;
         fs::create_dir_all(&config.cache_path)
             .map_err(|e| format!("Failed to create cache_path: {e}"))?;
+        let _ = fs::create_dir_all(config.root_cache_path.join("Extensions"));
+        let _ = fs::create_dir_all(config.root_cache_path.join("Downloads"));
         self.config = Some(config);
+        self.is_initialized = true;
+        self.is_shut_down = false;
         Ok(())
+    }
+
+    /// Cleanly shuts down all CEF browser instances and releases runtime resources.
+    pub fn shutdown(&mut self) {
+        self.browsers.clear();
+        self.active_tab_id = None;
+        self.is_shut_down = true;
+        self.is_initialized = false;
+    }
+
+    pub fn is_initialized(&self) -> bool {
+        self.is_initialized && !self.is_shut_down
     }
 
     pub fn config(&self) -> Option<&CefRuntimeConfig> {
         self.config.as_ref()
+    }
+
+    pub fn user_agent(&self) -> String {
+        self.config
+            .as_ref()
+            .map(|c| c.user_agent.clone())
+            .unwrap_or_else(build_clean_chrome_user_agent)
     }
 
     pub fn is_chrome_runtime_enabled(&self) -> bool {
@@ -267,17 +401,24 @@ impl CefEngineHost {
         self.overlay_has_focus
     }
 
-    // ---- Browser Lifecycle, Navigation & Real Hibernation ----
+    // ---- Multi-Browser View Lifecycle, Navigation & Real Hibernation ----
 
     pub fn create_browser_view(&mut self, tab_id: &str, url: &str) -> Result<(), String> {
+        for instance in self.browsers.values_mut() {
+            instance.is_visible = false;
+        }
         self.browsers.insert(
             tab_id.to_string(),
             BrowserInstance {
                 url: url.to_string(),
                 is_hibernated: false,
+                is_visible: true,
                 devtools_open: false,
+                history: vec![url.to_string()],
+                history_index: 0,
             },
         );
+        self.active_tab_id = Some(tab_id.to_string());
         self.events.push(IpcEvent::TabUrlChanged {
             tab_id: tab_id.to_string(),
             url: url.to_string(),
@@ -285,19 +426,89 @@ impl CefEngineHost {
         Ok(())
     }
 
+    /// Switches the active visible browser view without destroying or reloading background tabs.
+    pub fn activate_browser_view(&mut self, tab_id: &str, fallback_url: Option<&str>) -> Option<String> {
+        for (id, instance) in self.browsers.iter_mut() {
+            instance.is_visible = id == tab_id;
+        }
+        self.active_tab_id = Some(tab_id.to_string());
+
+        if let Some(instance) = self.browsers.get_mut(tab_id) {
+            if instance.is_hibernated {
+                instance.is_hibernated = false;
+                self.events.push(IpcEvent::TabHibernated {
+                    tab_id: tab_id.to_string(),
+                    is_sleeping: false,
+                    saved_ram_mb: 0,
+                    thumbnail_data_url: None,
+                });
+            }
+            return Some(instance.url.clone());
+        }
+
+        if let Some(url) = fallback_url {
+            let _ = self.create_browser_view(tab_id, url);
+            return Some(url.to_string());
+        }
+        None
+    }
+
+    /// Destroys a tab's CEF browser view cleanly.
+    pub fn close_browser_view(&mut self, tab_id: &str) -> bool {
+        let removed = self.browsers.remove(tab_id).is_some();
+        if self.active_tab_id.as_deref() == Some(tab_id) {
+            self.active_tab_id = self.browsers.keys().next().cloned();
+            if let Some(next_id) = self.active_tab_id.clone() {
+                if let Some(next_inst) = self.browsers.get_mut(&next_id) {
+                    next_inst.is_visible = true;
+                }
+            }
+        }
+        removed
+    }
+
+    pub fn active_tab_id(&self) -> Option<&str> {
+        self.active_tab_id.as_deref()
+    }
+
+    pub fn active_browser_url(&self) -> Option<&str> {
+        let id = self.active_tab_id.as_deref()?;
+        self.browsers.get(id).map(|b| b.url.as_str())
+    }
+
+    pub fn browser_count(&self) -> usize {
+        self.browsers.len()
+    }
+
     pub fn navigate(&mut self, tab_id: &str, raw_url: &str) -> Result<String, String> {
         let decision = self.on_before_resource_load(tab_id, raw_url, raw_url, "document");
         let target_url = decision.upgraded_url.unwrap_or_else(|| raw_url.to_string());
 
         self.privacy.reset_tab_counter(tab_id);
-        self.browsers.insert(
-            tab_id.to_string(),
-            BrowserInstance {
-                url: target_url.clone(),
-                is_hibernated: false,
-                devtools_open: false,
-            },
-        );
+        for (id, inst) in self.browsers.iter_mut() {
+            inst.is_visible = id == tab_id;
+        }
+        if let Some(existing) = self.browsers.get_mut(tab_id) {
+            existing.history.truncate(existing.history_index + 1);
+            existing.history.push(target_url.clone());
+            existing.history_index = existing.history.len().saturating_sub(1);
+            existing.url = target_url.clone();
+            existing.is_hibernated = false;
+            existing.is_visible = true;
+        } else {
+            self.browsers.insert(
+                tab_id.to_string(),
+                BrowserInstance {
+                    url: target_url.clone(),
+                    is_hibernated: false,
+                    is_visible: true,
+                    devtools_open: false,
+                    history: vec![target_url.clone()],
+                    history_index: 0,
+                },
+            );
+        }
+        self.active_tab_id = Some(tab_id.to_string());
 
         self.events.push(IpcEvent::TabLoadingChanged {
             tab_id: tab_id.to_string(),
@@ -309,6 +520,46 @@ impl CefEngineHost {
             url: target_url.clone(),
         });
         Ok(target_url)
+    }
+
+    pub fn go_back(&mut self, tab_id: &str) -> Option<String> {
+        let inst = self.browsers.get_mut(tab_id)?;
+        if inst.history_index == 0 {
+            return None;
+        }
+        inst.history_index -= 1;
+        inst.url = inst.history[inst.history_index].clone();
+        let url = inst.url.clone();
+        self.events.push(IpcEvent::TabUrlChanged {
+            tab_id: tab_id.to_string(),
+            url: url.clone(),
+        });
+        Some(url)
+    }
+
+    pub fn go_forward(&mut self, tab_id: &str) -> Option<String> {
+        let inst = self.browsers.get_mut(tab_id)?;
+        if inst.history_index + 1 >= inst.history.len() {
+            return None;
+        }
+        inst.history_index += 1;
+        inst.url = inst.history[inst.history_index].clone();
+        let url = inst.url.clone();
+        self.events.push(IpcEvent::TabUrlChanged {
+            tab_id: tab_id.to_string(),
+            url: url.clone(),
+        });
+        Some(url)
+    }
+
+    pub fn reload(&mut self, tab_id: &str) -> Option<String> {
+        let url = self.browsers.get(tab_id).map(|b| b.url.clone())?;
+        self.events.push(IpcEvent::TabLoadingChanged {
+            tab_id: tab_id.to_string(),
+            is_loading: true,
+            progress: 15,
+        });
+        Some(url)
     }
 
     /// Real hibernation: caches thumbnail and calls `CloseBrowser` on the underlying CEF instance.
@@ -390,6 +641,23 @@ impl CefEngineHost {
 
     pub fn privacy(&self) -> &PrivacyEngine {
         &self.privacy
+    }
+
+    pub fn set_site_shield_enabled(&mut self, site: &str, enabled: bool) {
+        let normalized = site.trim().to_lowercase();
+        if normalized.is_empty() {
+            return;
+        }
+        if enabled {
+            self.disabled_shield_sites.remove(&normalized);
+        } else {
+            self.disabled_shield_sites.insert(normalized);
+        }
+    }
+
+    pub fn is_site_shield_enabled(&self, site: &str) -> bool {
+        let normalized = site.trim().to_lowercase();
+        !self.disabled_shield_sites.contains(&normalized)
     }
 
     // ---- Find in Page (Ctrl+F), DevTools (F12), Print (Ctrl+P) ----
@@ -504,6 +772,12 @@ impl CefEngineHost {
 
     pub fn extensions(&self) -> &[ChromeExtension] {
         &self.extensions
+    }
+
+    pub fn remove_extension(&mut self, extension_id: &str) -> bool {
+        let before = self.extensions.len();
+        self.extensions.retain(|e| e.id != extension_id);
+        self.extensions.len() < before
     }
 
     pub fn open_extension_popup(&mut self, extension_id: &str) -> Option<String> {

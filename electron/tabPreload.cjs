@@ -2,8 +2,8 @@
 
 const { webFrame } = require('electron');
 
-const chromeFull = process.versions.chrome || '135.0.0.0';
-const chromeMajor = chromeFull.split('.')[0] || '135';
+const chromeFull = process.versions.chrome || '134.0.0.0';
+const chromeMajor = chromeFull.split('.')[0] || '134';
 const platformName =
   process.platform === 'win32'
     ? 'Windows'

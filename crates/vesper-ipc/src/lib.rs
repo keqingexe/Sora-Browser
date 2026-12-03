@@ -49,14 +49,35 @@ pub enum WindowCommand {
     StartDrag,
     ResizeViewport { rect: ViewportRect },
     SetOverlayFocus { focused: bool },
+    SetMediaPopover {
+        open: bool,
+        #[serde(default, rename = "sidebarWidth")]
+        sidebar_width: f64,
+    },
+    CloseMediaPopover,
+    SetDownloadsPopover {
+        open: bool,
+        #[serde(default, rename = "sidebarWidth")]
+        sidebar_width: f64,
+    },
+    CloseDownloadsPopover,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase")]
 pub enum TabCommand {
-    Create { url: String, activate: bool },
+    Create {
+        #[serde(default)]
+        tab_id: Option<String>,
+        url: String,
+        activate: bool,
+    },
     Close { tab_id: String },
-    Activate { tab_id: String },
+    Activate {
+        tab_id: String,
+        #[serde(default)]
+        url: Option<String>,
+    },
     Navigate { tab_id: String, url: String },
     GoBack { tab_id: String },
     GoForward { tab_id: String },
@@ -120,6 +141,7 @@ pub enum PermissionCommand {
 #[serde(tag = "action", rename_all = "camelCase")]
 pub enum ShieldCommand {
     SetEnabled { enabled: bool },
+    SetSiteEnabled { site: String, enabled: bool },
     SetHttpsUpgrade { enabled: bool },
     GetStats,
 }
@@ -128,8 +150,29 @@ pub enum ShieldCommand {
 #[serde(tag = "action", rename_all = "camelCase")]
 pub enum ExtensionCommand {
     List,
+    LoadUnpacked,
+    Remove { extension_id: String },
     OpenPopup { extension_id: String },
     InstallFromStore { store_id: String, name: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum SettingsCommand {
+    Apply {
+        #[serde(default, rename = "httpsOnly")]
+        https_only: bool,
+        #[serde(default, rename = "webrtcProtection")]
+        webrtc_protection: bool,
+        #[serde(default, rename = "blockThirdPartyCookies")]
+        block_third_party_cookies: bool,
+    },
+    ClearBrowsingData,
+    OpenUserDataFolder,
+    GetCertificates,
+    CheckDefaultBrowser,
+    SetDefaultBrowser,
+    ImportCookies,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -181,6 +224,7 @@ pub enum IpcCommand {
     Shield(ShieldCommand),
     Extension(ExtensionCommand),
     Media(MediaCommand),
+    Settings(SettingsCommand),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -246,5 +290,12 @@ pub enum IpcEvent {
     ExtensionPopupOpened {
         extension_id: String,
         popup_url: String,
+    },
+    DefaultBrowserStatus {
+        is_default: bool,
+        opened_settings: bool,
+    },
+    BrowsingDataCleared {
+        timestamp: u64,
     },
 }

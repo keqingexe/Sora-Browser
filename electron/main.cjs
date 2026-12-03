@@ -36,7 +36,6 @@ app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'default_public_interface_only');
 app.commandLine.appendSwitch('enable-web-bluetooth');
-app.commandLine.appendSwitch('enable-experimental-web-platform-features');
 app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
 
 function buildCleanChromeUserAgent() {
@@ -1137,6 +1136,57 @@ function emitWebStoreDetection(tabId, webContents) {
   });
 }
 
+function parseCookiesFileContent(rawText) {
+  const trimmed = String(rawText || '').trim();
+  if (!trimmed) return [];
+
+  // 1. JSON format (Cookie-Editor, EditThisCookie, Export Cookies)
+  if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      const list = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.cookies)
+          ? parsed.cookies
+          : [];
+      return list.filter((item) => item && typeof item === 'object' && item.name && item.domain);
+    } catch {
+      return [];
+    }
+  }
+
+  // 2. Netscape cookies.txt format (Get cookies.txt LOCALLY)
+  const cookies = [];
+  for (const rawLine of trimmed.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    let httpOnly = false;
+    let effective = line;
+    if (effective.startsWith('#HttpOnly_')) {
+      httpOnly = true;
+      effective = effective.slice('#HttpOnly_'.length);
+    } else if (effective.startsWith('#')) {
+      continue;
+    }
+    const parts = effective.split('\t');
+    if (parts.length < 7) continue;
+    const [domain, includeSubdomains, cookiePath, secureFlag, expiration, name, ...valParts] = parts;
+    const value = valParts.join('\t');
+    if (!domain || !name) continue;
+    cookies.push({
+      domain,
+      hostOnly: includeSubdomains.toUpperCase() !== 'TRUE' && !domain.startsWith('.'),
+      path: cookiePath || '/',
+      secure: secureFlag.toUpperCase() === 'TRUE',
+      httpOnly,
+      expirationDate: Number(expiration) || undefined,
+      name,
+      value,
+    });
+  }
+  return cookies;
+}
+
 function collectCertificateSummary() {
   const rootPems = Array.isArray(tls.rootCertificates) ? tls.rootCertificates : [];
   const rootCertificates = [];
@@ -1996,6 +2046,113 @@ function handleVesperIpc(cmd) {
           });
         }
       });
+    } else if (payload.action === 'importCookies') {
+      dialog
+        .showOpenDialog(mainWindow, {
+          title: 'Çerez / Oturum Dosyası Seç (.json / .txt)',
+          properties: ['openFile'],
+          filters: [
+            { name: 'Cookie Files (JSON / Netscape TXT)', extensions: ['json', 'txt'] },
+            { name: 'All Files', extensions: ['*'] },
+          ],
+        })
+        .then(async (result) => {
+          if (result.canceled || !result.filePaths?.[0]) return;
+          const filePath = result.filePaths[0];
+          try {
+            const stat = fs.statSync(filePath);
+            if (stat.size > 10 * 1024 * 1024) {
+              throw new Error('Dosya boyutu 10 MB sınırını aşıyor.');
+            }
+            const rawText = fs.readFileSync(filePath, 'utf8');
+            const parsedCookies = parseCookiesFileContent(rawText);
+            if (parsedCookies.length === 0) {
+              throw new Error('Dosyada geçerli çerez kaydı bulunamadı.');
+            }
+
+            let imported = 0;
+            let skipped = 0;
+            const nowSec = Math.floor(Date.now() / 1000);
+
+            for (const c of parsedCookies) {
+              try {
+                const name = String(c.name || '').trim();
+                const value = String(c.value ?? '');
+                const rawDomain = String(c.domain || '').trim();
+                if (!name || !rawDomain) {
+                  skipped += 1;
+                  continue;
+                }
+
+                const isHostPrefix = name.startsWith('__Host-');
+                const isSecurePrefix = name.startsWith('__Secure-');
+                const cleanHost = rawDomain.replace(/^\./, '');
+                const cookiePath = isHostPrefix ? '/' : String(c.path || '/') || '/';
+                const rawSameSite = String(c.sameSite || '').toLowerCase();
+                let sameSite = 'unspecified';
+                if (rawSameSite === 'no_restriction' || rawSameSite === 'none') {
+                  sameSite = 'no_restriction';
+                } else if (rawSameSite === 'lax') {
+                  sameSite = 'lax';
+                } else if (rawSameSite === 'strict') {
+                  sameSite = 'strict';
+                }
+
+                const secure =
+                  Boolean(c.secure) ||
+                  isHostPrefix ||
+                  isSecurePrefix ||
+                  sameSite === 'no_restriction';
+
+                const details = {
+                  url: `${secure ? 'https' : 'http'}://${cleanHost}${cookiePath.startsWith('/') ? cookiePath : '/' + cookiePath}`,
+                  name,
+                  value,
+                  path: cookiePath,
+                  secure,
+                  httpOnly: Boolean(c.httpOnly),
+                  sameSite,
+                };
+
+                if (!isHostPrefix && !c.hostOnly) {
+                  details.domain = rawDomain;
+                }
+
+                const exp = Number(c.expirationDate);
+                if (Number.isFinite(exp) && exp > nowSec) {
+                  details.expirationDate = exp;
+                }
+
+                await defaultSession.cookies.set(details);
+                imported += 1;
+              } catch {
+                skipped += 1;
+              }
+            }
+
+            if (typeof defaultSession.cookies.flushStore === 'function') {
+              await defaultSession.cookies.flushStore();
+            }
+
+            if (uiView && !uiView.webContents.isDestroyed()) {
+              uiView.webContents.send('vellum-ui-event', {
+                type: 'cookies-imported',
+                imported,
+                skipped,
+              });
+            }
+          } catch (err) {
+            if (uiView && !uiView.webContents.isDestroyed()) {
+              uiView.webContents.send('vellum-ui-event', {
+                type: 'cookies-imported',
+                imported: 0,
+                skipped: 0,
+                error: err?.message || 'Çerez dosyası okunamadı.',
+              });
+            }
+          }
+        })
+        .catch(() => {});
     }
     return;
   }
@@ -2165,6 +2322,7 @@ function startUiStaticServer(distDir) {
         }
         res.writeHead(200, {
           'Content-Type': mimeFor(target),
+          'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
           'X-Frame-Options': 'DENY',
           'Referrer-Policy': 'no-referrer',
@@ -2301,9 +2459,13 @@ async function createMainWindow() {
   // Load Vellum React UI (`ui-dist` when packaged in ASAR, `../ui/dist` in local prod, `http://localhost:5173` in dev)
   const isDev = process.env.VESPER_DEV === '1';
   const packagedDist = path.join(__dirname, 'ui-dist');
-  const distDir = fs.existsSync(packagedDist)
-    ? packagedDist
-    : path.resolve(__dirname, '..', 'ui', 'dist');
+  const localDist = path.resolve(__dirname, '..', 'ui', 'dist');
+  const distDir =
+    app.isPackaged && fs.existsSync(packagedDist)
+      ? packagedDist
+      : fs.existsSync(localDist)
+        ? localDist
+        : packagedDist;
 
   if (isDev) {
     await uiView.webContents.loadURL('http://localhost:5173');

@@ -8,6 +8,7 @@
 //! 5. Frameless native OS window (`winit`, or `--headless` for CLI verification)
 
 mod assets;
+mod default_browser;
 mod media;
 mod runtime;
 mod server;
@@ -19,15 +20,15 @@ use std::env;
 fn configure_linux_video_rendering_env() {
     #[cfg(target_os = "linux")]
     {
-        // Prevents Wayland/X11 WebKitGTK 4.1 DMABuf renderer deadlocks when video playback starts.
-        if env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
-            env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
-        }
-        // Optional software-compositing fallback when requested via VESPER_SAFE_COMPOSITING=1
-        if env::var("VESPER_SAFE_COMPOSITING").as_deref() == Ok("1")
-            && env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none()
-        {
-            env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+        // Keep GPU DMABuf acceleration enabled by default for smooth 60fps rendering.
+        // Only fall back to software/non-DMABuf compositing when explicitly requested.
+        if env::var("VESPER_SAFE_COMPOSITING").as_deref() == Ok("1") {
+            if env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+                env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            }
+            if env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none() {
+                env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+            }
         }
     }
 }
@@ -78,6 +79,7 @@ fn main() {
         }
     );
     println!("  • Persistent Profile Cache: {}", info.cache_dir);
+    println!("  • Pure Chrome User-Agent: {}", info.user_agent);
     println!("  • SQLite Database: {}", info.db_path);
     println!("  • Privacy Engine: adblock-rust + Auto HTTPS Upgrade");
     println!("  • GPU Video Flags: {}", info.gpu_flags.join(" "));
