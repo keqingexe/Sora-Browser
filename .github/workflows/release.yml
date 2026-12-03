@@ -31,7 +31,7 @@ jobs:
       - name: Install Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libsqlite3-dev libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev pkg-config dpkg-dev bzip2
+          sudo apt-get install -y libsqlite3-dev libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev librsvg2-bin libssl-dev pkg-config dpkg-dev bzip2
 
       - name: Download CEF 144 Linux Minimal
         run: |
@@ -112,6 +112,8 @@ jobs:
           cp target/release/sora-app "$APPDIR/usr/bin/sora-app"
           chmod 755 "$APPDIR/usr/bin/sora-app"
           cp ui/src/assets/logo.svg "$APPDIR/sora-browser.svg"
+          rsvg-convert -w 256 -h 256 ui/src/assets/logo.svg -o "$APPDIR/sora-browser.png"
+          cp "$APPDIR/sora-browser.png" "$APPDIR/.DirIcon"
           cp "$DEB_ROOT/usr/share/applications/sora-browser.desktop" "$APPDIR/sora-browser.desktop"
           sed -i 's|Exec=/usr/bin/sora-browser %U|Exec=sora-app %U|' "$APPDIR/sora-browser.desktop"
           cat > "$APPDIR/AppRun" << 'EOF'
@@ -215,7 +217,11 @@ jobs:
           SectionEnd
           "@
           Set-Content -Path "sora-installer.nsi" -Value $nsi -Encoding UTF8
-          & "C:\Program Files (x86)\NSIS\makensis.exe" sora-installer.nsi
+          if (-not (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+          }
+          $makensis = if (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe") { "C:\Program Files (x86)\NSIS\makensis.exe" } else { "makensis.exe" }
+          & $makensis sora-installer.nsi
 
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
