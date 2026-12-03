@@ -1,6 +1,6 @@
 //! Sora Browser Smart GitHub Auto-Updater
 //!
-//! - Checks `https://api.github.com/repos/keqingexe/VellumBrowser/releases/latest` in background
+//! - Checks `https://api.github.com/repos/keqingexe/Sora-Browser/releases/latest` in background
 //! - Compares against `CARGO_PKG_VERSION`
 //! - Auto-detects install type:
 //!   * Linux `APPIMAGE` env var -> `.AppImage`
@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub const GITHUB_LATEST_RELEASE_API: &str =
-    "https://api.github.com/repos/keqingexe/Vellum-Browser/releases/latest";
+    "https://api.github.com/repos/keqingexe/Sora-Browser/releases/latest";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -117,7 +117,7 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         install_kind,
         asset_name: None,
         download_url: None,
-        release_url: "https://github.com/keqingexe/Vellum-Browser/releases".to_string(),
+        release_url: "https://github.com/keqingexe/Sora-Browser/releases".to_string(),
     };
 
     let output = match Command::new("curl")
@@ -149,7 +149,7 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
     let release_url = json
         .get("html_url")
         .and_then(|v| v.as_str())
-        .unwrap_or("https://github.com/keqingexe/Vellum-Browser/releases")
+        .unwrap_or("https://github.com/keqingexe/Sora-Browser/releases")
         .to_string();
 
     let mut asset_name = None;

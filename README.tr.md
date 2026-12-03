@@ -22,25 +22,25 @@ Geliştirici: **[Yuheng Keqing (`@keqingexe`)](https://github.com/keqingexe)**
 
 **Sora Browser**, dikkat dağıtmayan yüzen çerçeveli Zen çalışma alanını GPU hızlandırmalı yüksek hızlı modern bir gezinme motoru ve yerleşik gizlilik korumasıyla birleştirir. İmzası olan **Midnight Ember & Electric Coral** tasarım dili üzerine kurulan Sora; sekmelerinizi düzenli tutar, medya ve video oynatımını kesintisiz sürdürür ve engellenen her izleyiciyi tek bakışta şeffaf biçimde görmenizi sağlar.
 
-> **Kapalı Kaynak Bildirimi:** Sora Browser **kapalı kaynaklı özel (Proprietary — All Rights Reserved)** bir yazılımdır. Kaynak kodu kamuya açık değildir; dışarıdan katkı (PR), fork veya resmi olmayan yeniden dağıtım kabul edilmez. Resmi sürümler yalnızca **[Releases](https://github.com/keqingexe/Vellum-Browser/releases)** sayfası üzerinden yayınlanır.
+> **Kapalı Kaynak Bildirimi:** Sora Browser **kapalı kaynaklı özel (Proprietary — All Rights Reserved)** bir yazılımdır. Kaynak kodu kamuya açık değildir; dışarıdan katkı (PR), fork veya resmi olmayan yeniden dağıtım kabul edilmez. Resmi sürümler yalnızca **[Releases](https://github.com/keqingexe/Sora-Browser/releases)** sayfası üzerinden yayınlanır.
 
 ---
 
 ## Kurulum
 
 ### Windows
-1. [Releases](https://github.com/keqingexe/Vellum-Browser/releases) sayfasından `Sora-Browser-*-Setup.exe` kurulum dosyasını indirin.
+1. [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasından `Sora-Browser-*-Setup.exe` kurulum dosyasını indirin.
 2. Kurulumu çalıştırın ve **Ayarlar** bölümünden **Sora Browser**'ı varsayılan tarayıcınız olarak ayarlayın.
 
 ### Linux (Ubuntu / Debian)
-1. [Releases](https://github.com/keqingexe/Vellum-Browser/releases) sayfasından `Sora-Browser-*-linux-amd64.deb` paketini indirin.
+1. [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasından `Sora-Browser-*-linux-amd64.deb` paketini indirin.
 2. Terminal üzerinden kurun:
    ```bash
    sudo apt install ./Sora-Browser-*-linux-amd64.deb
    ```
 
 ### Linux (Arch Linux / Diğer Dağıtımlar — AppImage)
-1. [Releases](https://github.com/keqingexe/Vellum-Browser/releases) sayfasından `Sora-Browser-*-x86_64.AppImage` dosyasını indirin.
+1. [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasından `Sora-Browser-*-x86_64.AppImage` dosyasını indirin.
 2. Kalıcı bir klasöre taşıyıp çalıştırılabilir hale getirin:
    ```bash
    mkdir -p ~/Applications
@@ -110,6 +110,6 @@ Telif Hakkı © 2026 **Yuheng Keqing (`@keqingexe`)**.
 Sora Browser **kapalı kaynaklı özel bir yazılımdır**:
 - Kaynak kodun veya derlenmiş paketlerin izinsiz kopyalanması, dağıtılması, değiştirilmesi, tersine mühendislik (reverse engineering) yapılması ve türevlerinin oluşturulması kesinlikle yasaktır.
 - Açık kaynak katkı (PR), fork ve resmi olmayan yeniden paketlemeler **kabul edilmez**.
-- Resmi sürümler **yalnızca** hak sahibi tarafından yayınlanan resmi **[Releases](https://github.com/keqingexe/Vellum-Browser/releases)** sayfasından dağıtılır.
+- Resmi sürümler **yalnızca** hak sahibi tarafından yayınlanan resmi **[Releases](https://github.com/keqingexe/Sora-Browser/releases)** sayfasından dağıtılır.
 
 Tüm hukuki şartlar için [LICENSE](./LICENSE) dosyasına bakın.

@@ -22,25 +22,25 @@ Created and maintained by **[Yuheng Keqing (`@keqingexe`)](https://github.com/ke
 
 **Sora Browser** pairs a distraction-free, floating-frame Zen workspace with a fast, GPU-accelerated modern browsing engine and built-in privacy protection. Crafted around the signature **Midnight Ember & Electric Coral** visual language, Sora keeps your tabs cleanly organized, your audio and video uninterrupted, and every blocked tracker visible at a glance.
 
-> **Proprietary Software Notice:** Sora Browser is **closed-source software** (**All Rights Reserved**). Source code is not public, and external pull requests, forks, or unofficial redistributions are not accepted. Official builds are distributed exclusively through the **[Releases](https://github.com/keqingexe/Vellum-Browser/releases)** page.
+> **Proprietary Software Notice:** Sora Browser is **closed-source software** (**All Rights Reserved**). Source code is not public, and external pull requests, forks, or unofficial redistributions are not accepted. Official builds are distributed exclusively through the **[Releases](https://github.com/keqingexe/Sora-Browser/releases)** page.
 
 ---
 
 ## Installation
 
 ### Windows
-1. Download `Sora-Browser-*-Setup.exe` from the [Releases](https://github.com/keqingexe/Vellum-Browser/releases) page.
+1. Download `Sora-Browser-*-Setup.exe` from the [Releases](https://github.com/keqingexe/Sora-Browser/releases) page.
 2. Run the installer and set **Sora Browser** as your default browser from **Settings**.
 
 ### Linux (Ubuntu / Debian)
-1. Download `Sora-Browser-*-linux-amd64.deb` from [Releases](https://github.com/keqingexe/Vellum-Browser/releases).
+1. Download `Sora-Browser-*-linux-amd64.deb` from [Releases](https://github.com/keqingexe/Sora-Browser/releases).
 2. Install via terminal:
    ```bash
    sudo apt install ./Sora-Browser-*-linux-amd64.deb
    ```
 
 ### Linux (Arch Linux / Other Distros — AppImage)
-1. Download `Sora-Browser-*-x86_64.AppImage` from [Releases](https://github.com/keqingexe/Vellum-Browser/releases).
+1. Download `Sora-Browser-*-x86_64.AppImage` from [Releases](https://github.com/keqingexe/Sora-Browser/releases).
 2. Move it to a permanent directory and make it executable:
    ```bash
    mkdir -p ~/Applications
@@ -110,6 +110,6 @@ Copyright © 2026 **Yuheng Keqing (`@keqingexe`)**.
 Sora Browser is **closed-source proprietary software**:
 - Unauthorized copying, redistribution, modification, reverse engineering, decompilation, or creation of derivative works is strictly prohibited.
 - External pull requests, community forks, and unofficial repackaged builds are **not accepted**.
-- Official binaries are distributed **exclusively through official [Releases](https://github.com/keqingexe/Vellum-Browser/releases)** published by the copyright holder.
+- Official binaries are distributed **exclusively through official [Releases](https://github.com/keqingexe/Sora-Browser/releases)** published by the copyright holder.
 
 See the full legal terms in [LICENSE](./LICENSE).
