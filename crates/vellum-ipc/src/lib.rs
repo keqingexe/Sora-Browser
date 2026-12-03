@@ -198,6 +198,10 @@ pub enum SettingsCommand {
     InspectSiteSsl {
         url: String,
     },
+    CreateDesktopShortcut {
+        url: String,
+        title: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

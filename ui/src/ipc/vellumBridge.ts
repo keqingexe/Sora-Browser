@@ -145,6 +145,10 @@ export type IpcCommand =
       payload: { action: 'installUpdate'; download_url: string; asset_name: string };
     }
   | { domain: 'settings'; payload: { action: 'inspectSiteSsl'; url: string } }
+  | {
+      domain: 'settings';
+      payload: { action: 'createDesktopShortcut'; url: string; title: string };
+    }
   | { domain: 'device'; payload: { action: 'scan'; kind: string } }
   | { domain: 'device'; payload: { action: 'select'; request_id: string; device_id: string } }
   | { domain: 'device'; payload: { action: 'cancel'; request_id: string } }

@@ -461,6 +461,171 @@ pub fn pick_save_file(title: &str, default_name: &str) -> Option<PathBuf> {
     }
 }
 
+/// Creates a native OS Desktop shortcut (`.desktop` on Linux, `.lnk` on Windows)
+/// that launches the given URL directly inside Sora Browser.
+pub fn create_desktop_shortcut(url: &str, title: &str) -> Result<PathBuf, String> {
+    let trimmed_url = url.trim();
+    if !trimmed_url.starts_with("http://") && !trimmed_url.starts_with("https://") {
+        return Err("Only http/https websites can be added as desktop shortcuts.".to_string());
+    }
+
+    let host = trimmed_url
+        .strip_prefix("https://")
+        .or_else(|| trimmed_url.strip_prefix("http://"))
+        .unwrap_or(trimmed_url)
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("website")
+        .to_lowercase();
+
+    let clean_title = title.trim();
+    let display_name = if clean_title.is_empty() {
+        host.clone()
+    } else {
+        clean_title.to_string()
+    };
+
+    let safe_file_stem: String = display_name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0' | '\n' | '\r' => ' ',
+            _ => c,
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let safe_file_stem = if safe_file_stem.is_empty() {
+        "Sora Web App".to_string()
+    } else {
+        safe_file_stem.chars().take(60).collect()
+    };
+
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let desktop_dir = run_cmd_stdout("xdg-user-dir", &["DESKTOP"])
+            .filter(|s| !s.is_empty() && s != "/")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                let d1 = home_dir().join("Desktop");
+                if d1.exists() {
+                    d1
+                } else {
+                    let d2 = home_dir().join("Masaüstü");
+                    if d2.exists() { d2 } else { d1 }
+                }
+            });
+        let _ = fs::create_dir_all(&desktop_dir);
+
+        let launcher = {
+            let local_bin = home_dir().join(".local/bin/sora-browser");
+            if local_bin.exists() {
+                local_bin.to_string_lossy().to_string()
+            } else if let Ok(appimage) = env::var("APPIMAGE") {
+                if !appimage.trim().is_empty() {
+                    appimage
+                } else {
+                    env::current_exe()
+                        .map(|p| p.to_string_lossy().to_string())
+                        .unwrap_or_else(|_| "sora-browser".to_string())
+                }
+            } else {
+                env::current_exe()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_else(|_| "sora-browser".to_string())
+            }
+        };
+
+        // Best-effort site favicon download so the desktop shortcut has the real website icon
+        let mut icon_value = "sora-browser".to_string();
+        if !host.is_empty() {
+            let icon_slug: String = host
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                .collect();
+            let icons_dir = home_dir().join(".local/share/icons/hicolor/128x128/apps");
+            let _ = fs::create_dir_all(&icons_dir);
+            let icon_path = icons_dir.join(format!("sora-site-{icon_slug}.png"));
+            let favicon_url = format!("https://www.google.com/s2/favicons?domain={host}&sz=128");
+            if let Ok(status) = Command::new("curl")
+                .args([
+                    "-fsSL",
+                    "--max-time",
+                    "5",
+                    "-o",
+                    &icon_path.to_string_lossy(),
+                    &favicon_url,
+                ])
+                .status()
+            {
+                if status.success()
+                    && fs::metadata(&icon_path).map(|m| m.len() > 100).unwrap_or(false)
+                {
+                    icon_value = icon_path.to_string_lossy().to_string();
+                }
+            }
+        }
+
+        let shortcut_path = desktop_dir.join(format!("{safe_file_stem}.desktop"));
+        let escaped_url = trimmed_url.replace('"', "\\\"");
+        let desktop_content = format!(
+            "[Desktop Entry]\n\
+             Version=1.0\n\
+             Type=Application\n\
+             Name={display_name}\n\
+             Comment={display_name} (Sora Browser)\n\
+             Exec=\"{launcher}\" \"{escaped_url}\"\n\
+             Icon={icon_value}\n\
+             Terminal=false\n\
+             StartupNotify=true\n\
+             Categories=Network;WebBrowser;\n"
+        );
+        fs::write(&shortcut_path, desktop_content)
+            .map_err(|e| format!("Failed to write desktop shortcut: {e}"))?;
+        let _ = fs::set_permissions(&shortcut_path, fs::Permissions::from_mode(0o755));
+        Ok(shortcut_path)
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let desktop_dir = env::var("USERPROFILE")
+            .map(|p| PathBuf::from(p).join("Desktop"))
+            .unwrap_or_else(|_| PathBuf::from("."));
+        let shortcut_path = desktop_dir.join(format!("{safe_file_stem}.lnk"));
+        let exe_path = env::current_exe()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|_| "sora-app.exe".to_string());
+        let ps_lnk = shortcut_path.to_string_lossy().replace('\'', "''");
+        let ps_exe = exe_path.replace('\'', "''");
+        let ps_url = trimmed_url.replace('\'', "''");
+        let ps_desc = display_name.replace('\'', "''");
+        let ps = format!(
+            "$ws = New-Object -ComObject WScript.Shell; \
+             $s = $ws.CreateShortcut('{ps_lnk}'); \
+             $s.TargetPath = '{ps_exe}'; \
+             $s.Arguments = '\"{ps_url}\"'; \
+             $s.Description = '{ps_desc} - Sora Browser'; \
+             $s.Save()"
+        );
+        let status = Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps])
+            .status()
+            .map_err(|e| format!("Failed to run PowerShell: {e}"))?;
+        if status.success() {
+            Ok(shortcut_path)
+        } else {
+            Err("PowerShell shortcut creation failed.".to_string())
+        }
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        Err("Desktop shortcuts are only supported on Linux and Windows.".to_string())
+    }
+}
+
 pub fn system_locale() -> String {
     for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(val) = env::var(key) {

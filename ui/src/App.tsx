@@ -1330,6 +1330,19 @@ export const App: React.FC = () => {
                 );
               }
             }}
+            onCreateDesktopShortcut={() => {
+              if (!activeTab.url.startsWith('http://') && !activeTab.url.startsWith('https://')) {
+                return;
+              }
+              vellumIpc.send({
+                domain: 'settings',
+                payload: {
+                  action: 'createDesktopShortcut',
+                  url: activeTab.url,
+                  title: activeTab.title || activeTab.url,
+                },
+              });
+            }}
             onRemoveHistoryEntry={removeHistoryEntry}
             onOpenCommandPalette={() => setCommandPaletteOpen(true)}
             onInspectSsl={() => {

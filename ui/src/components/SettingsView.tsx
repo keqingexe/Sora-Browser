@@ -1077,6 +1077,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
           </div>
+
+          <div className="flex items-start gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-xs leading-relaxed text-[var(--v-muted)]">
+            <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--v-accent-to)]" />
+            <span>{t('developerFeedbackNote')}</span>
+          </div>
         </section>
 
         {/* 6. İş Birliği / Partnership Card */}

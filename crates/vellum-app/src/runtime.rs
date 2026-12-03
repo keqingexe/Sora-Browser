@@ -579,6 +579,7 @@ impl VellumRuntime {
                     );
                     Ok(json!({ "ok": true }))
                 }
+                SettingsCommand::CreateDesktopShortcut { .. } => Ok(json!({ "ok": true })),
                 SettingsCommand::ExportBackup { passphrase } => {
                     let data = self.storage.export_encrypted_backup(&passphrase)?;
                     if let Some(save_path) = default_browser::pick_save_file(

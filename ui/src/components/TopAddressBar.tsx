@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Clock, Download, Flame, Globe, Loader2, Lock, Search, Star, X } from 'lucide-react';
+import { Check, Clock, Download, Flame, Globe, Loader2, Lock, MonitorDown, Search, Star, X } from 'lucide-react';
 import type { BrowserTab, HistoryEntry, TopSiteItem } from '../types/browser';
 import type { UpdateStatusInfo } from '../ipc/vellumBridge';
 import { useTranslation } from '../i18n/LanguageContext';
@@ -14,6 +14,7 @@ interface TopAddressBarProps {
   onInstallUpdate?: () => void;
   onNavigate: (input: string) => void;
   onToggleBookmark: () => void;
+  onCreateDesktopShortcut?: () => void;
   onRemoveHistoryEntry: (id: string) => void;
   onOpenCommandPalette: () => void;
   onInspectSsl?: () => void;
@@ -48,6 +49,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
   onInstallUpdate,
   onNavigate,
   onToggleBookmark,
+  onCreateDesktopShortcut,
   onRemoveHistoryEntry,
   onOpenCommandPalette,
   onInspectSsl,
@@ -56,6 +58,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
   const { t } = useTranslation();
   const [focused, setFocused] = useState(false);
   const [updatingNow, setUpdatingNow] = useState(false);
+  const [shortcutCreated, setShortcutCreated] = useState(false);
   const [inputValue, setInputValue] = useState('');
   const [isDirty, setIsDirty] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number>(-1);
@@ -441,6 +444,31 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
             >
               Ctrl+K
             </button>
+          )}
+
+          {/* Create Desktop Shortcut Button (visible on real http/https websites) */}
+          {canBookmark && onCreateDesktopShortcut && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.85 }}
+              onClick={() => {
+                onCreateDesktopShortcut();
+                setShortcutCreated(true);
+                window.setTimeout(() => setShortcutCreated(false), 2500);
+              }}
+              title={shortcutCreated ? t('desktopShortcutCreated') : t('createDesktopShortcut')}
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                shortcutCreated
+                  ? 'text-[#34D399]'
+                  : 'text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]'
+              }`}
+            >
+              {shortcutCreated ? (
+                <Check className="h-3.5 w-3.5" />
+              ) : (
+                <MonitorDown className="h-3.5 w-3.5" />
+              )}
+            </motion.button>
           )}
 
           {/* Animated Star Bookmark Toggle */}

@@ -806,6 +806,23 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     );
                 });
             }
+            SettingsCommand::CreateDesktopShortcut { url, title } => {
+                std::thread::spawn(move || match default_browser::create_desktop_shortcut(&url, &title) {
+                    Ok(path) => {
+                        let name = path
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or(&title);
+                        default_browser::send_os_notification(
+                            "Masaüstü Kısayolu Oluşturuldu",
+                            name,
+                        );
+                    }
+                    Err(err) => {
+                        default_browser::send_os_notification("Kısayol Oluşturulamadı", &err);
+                    }
+                });
+            }
             _ => {}
         },
         IpcCommand::Device(DeviceCommand::Scan { kind }) => {
