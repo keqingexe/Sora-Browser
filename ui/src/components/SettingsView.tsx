@@ -3,12 +3,15 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
   ChevronDown,
+  Copy,
   Cpu,
   ExternalLink,
   FolderOpen,
   Github,
   Globe,
+  Instagram,
   Lock,
+  Mail,
   Palette,
   Search,
   Shield,
@@ -46,6 +49,7 @@ interface SettingsViewProps {
   onOpenUserDataFolder: () => void;
   onOpenAbout: () => void;
   onOpenDeveloperGithub: () => void;
+  onOpenDeveloperInstagram: () => void;
 }
 
 const THEMES: {
@@ -238,11 +242,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenUserDataFolder,
   onOpenAbout,
   onOpenDeveloperGithub,
+  onOpenDeveloperInstagram,
 }) => {
   const { preference, setLanguage, t } = useTranslation();
   const [certModalOpen, setCertModalOpen] = useState(false);
   const [certSearch, setCertSearch] = useState('');
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [emailCopied, setEmailCopied] = useState(false);
 
   const filteredCerts = useMemo(() => {
     const list = certificates?.rootCertificates ?? [];
@@ -759,6 +765,69 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <span>{t('visitGithubProfile')}</span>
               <ExternalLink className="h-3.5 w-3.5 opacity-85" />
             </button>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {/* Developer Email Card */}
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.06]">
+                  <Mail className="h-4 w-4 text-[var(--v-accent-to)]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-medium text-[var(--v-muted)]">
+                    {t('contactEmail')}
+                  </div>
+                  <div className="truncate font-mono text-xs text-[var(--v-text)]">
+                    yuhengkeqing.exe@gmail.com
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText('yuhengkeqing.exe@gmail.com').catch(() => {});
+                  setEmailCopied(true);
+                  window.setTimeout(() => setEmailCopied(false), 2000);
+                }}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-[11px] font-medium text-[var(--v-text)] transition-colors hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
+              >
+                {emailCopied ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-[#34D399]" />
+                    <span className="text-[#34D399]">{t('emailCopied')}</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />
+                    <span>{t('copyEmail')}</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Developer Instagram Card */}
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-gradient-to-br from-[#F58529]/25 via-[#DD2A7B]/25 to-[#8134AF]/25">
+                  <Instagram className="h-4 w-4 text-[#F472B6]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-medium text-[var(--v-muted)]">Instagram</div>
+                  <div className="truncate font-mono text-xs text-[var(--v-text)]">
+                    @kaiser.der_nacht
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenDeveloperInstagram}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-[11px] font-medium text-[var(--v-text)] transition-colors hover:border-[#F472B6]/60 hover:bg-[#DD2A7B]/15"
+              >
+                <span>{t('visitInstagramProfile')}</span>
+                <ExternalLink className="h-3 w-3 opacity-80" />
+              </button>
+            </div>
           </div>
         </section>
       </div>

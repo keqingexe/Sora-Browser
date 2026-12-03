@@ -7,6 +7,7 @@ import { DownloadPanel } from './components/DownloadPanel';
 import { FindInPageBar } from './components/FindInPageBar';
 import { MediaControlPopover } from './components/MediaControlPopover';
 import { PermissionBanner } from './components/PermissionBanner';
+import { TopAddressBar } from './components/TopAddressBar';
 import { WebViewport } from './components/WebViewport';
 import { INITIAL_BOOKMARKS, INITIAL_TABS } from './data/defaults';
 import { useSearchHistory } from './hooks/useSearchHistory';
@@ -1200,15 +1201,34 @@ export const App: React.FC = () => {
           }}
         />
 
-        {/* Floating WebViewport Container */}
-        <main
-          ref={viewportRef}
-          className={`relative flex-1 min-w-0 h-full overflow-hidden bg-[var(--v-surface)] ${
-            settings.floatingFramePadding
-              ? 'rounded-2xl border border-white/10 shadow-2xl'
-              : 'rounded-none border-l border-white/10'
-          }`}
-        >
+        {/* Right Main Column: Animated Top Address Bar + Floating WebViewport */}
+        <div className="flex flex-1 min-w-0 min-h-0 flex-col gap-1.5">
+          <TopAddressBar
+            activeTab={activeTab}
+            isBookmarked={bookmarks.some((b) => b.url === activeTab.url)}
+            onNavigate={handleNavigate}
+            onToggleBookmark={() => {
+              if (bookmarks.some((b) => b.url === activeTab.url)) {
+                handleRemoveBookmarkByUrl(activeTab.url);
+              } else {
+                handleSaveBookmark(
+                  activeTab.url,
+                  activeTab.title || activeTab.url,
+                  bookmarkFolders[0] || 'Genel'
+                );
+              }
+            }}
+            onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          />
+
+          <main
+            ref={viewportRef}
+            className={`relative flex-1 min-w-0 min-h-0 overflow-hidden bg-[var(--v-surface)] ${
+              settings.floatingFramePadding
+                ? 'rounded-2xl border border-white/10 shadow-2xl'
+                : 'rounded-none border-l border-t border-white/10'
+            }`}
+          >
           <FindInPageBar
             isOpen={findOpen}
             query={findQuery}
@@ -1263,6 +1283,9 @@ export const App: React.FC = () => {
               vesperIpc.send({ domain: 'settings', payload: { action: 'openUserDataFolder' } });
             }}
             onOpenDeveloperGithub={() => handleNewTab('https://github.com/keqingexe')}
+            onOpenDeveloperInstagram={() =>
+              handleNewTab('https://www.instagram.com/kaiser.der_nacht/')
+            }
             onRemoveHistoryEntry={removeHistoryEntry}
             onClearHistory={clearHistory}
             onLoadUnpackedExtension={() => {
@@ -1293,7 +1316,8 @@ export const App: React.FC = () => {
               });
             }}
           />
-        </main>
+          </main>
+        </div>
       </div>
 
       {/* Overlays & Popovers */}

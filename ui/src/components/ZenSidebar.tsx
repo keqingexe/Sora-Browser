@@ -20,12 +20,10 @@ import {
   Plus,
   Puzzle,
   RotateCw,
-  Search,
   Settings,
   Shield,
   ShieldOff,
   Sparkles,
-  Star,
   Volume2,
   VolumeX,
   X,
@@ -133,9 +131,9 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
   onCloseTab,
   onTogglePinTab,
   onNewTab,
-  onSaveBookmark,
+  onSaveBookmark: _onSaveBookmark,
   onRemoveBookmark,
-  onRemoveBookmarkByUrl,
+  onRemoveBookmarkByUrl: _onRemoveBookmarkByUrl,
   onCreateBookmarkFolder,
   onOpenBookmark,
   onToggleMuteTab,
@@ -143,7 +141,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
   onBack,
   onForward,
   onReload,
-  onOpenUrlBar,
+  onOpenUrlBar: _onOpenUrlBar,
   onToggleShield,
   onToggleShieldPanel,
   onCloseShieldPanel,
@@ -159,8 +157,6 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
   const [selectedFolder, setSelectedFolder] = useState<string>('Tümü');
   const [newFolderInput, setNewFolderInput] = useState('');
   const [showNewFolderInput, setShowNewFolderInput] = useState(false);
-  const [starPopoverOpen, setStarPopoverOpen] = useState(false);
-  const [starFolder, setStarFolder] = useState<string>(bookmarkFolders[0] || 'Genel');
   const [tabContextMenu, setTabContextMenu] = useState<{
     tabId: string;
     x: number;
@@ -188,11 +184,6 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
   const trackerCount = blockedLogs.filter((l) => l.category === 'İzleyici').length;
   const telemetryCount = blockedLogs.filter((l) => l.category === 'Telemetri').length;
 
-  const activeBookmark = bookmarks.find((b) => b.url === activeTab.url);
-  const isBookmarked = Boolean(activeBookmark);
-  const canBookmarkActive =
-    activeTab.url !== 'vesper://newtab' && activeTab.url !== 'vellum://newtab';
-
   const visibleBookmarks =
     selectedFolder === 'Tümü'
       ? bookmarks
@@ -206,13 +197,6 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
     if (norm === 'vesper://extensions') return t('extensions');
     return tab.title;
   };
-
-  const displayAddress =
-    activeTab.url === 'vesper://newtab'
-      ? t('sidebarSearchPlaceholder')
-      : activeTab.url.startsWith('vesper://')
-        ? activeTab.url.replace(/^vesper:\/\//, 'vellum://')
-        : activeTab.url.replace(/^https?:\/\/(www\.)?/, '');
 
   return (
     <motion.aside
@@ -271,96 +255,6 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             >
               <RotateCw className="h-4 w-4" />
             </button>
-          </div>
-        )}
-
-        {/* Compact Glass URL / Search Trigger Pill + Star Bookmark Button */}
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={onOpenUrlBar}
-            title="Komut Paleti & Adres Çubuğu (Ctrl+K)"
-            className={`flex h-9 min-w-0 flex-1 items-center rounded-xl border border-white/10 bg-white/[0.05] backdrop-blur-md text-[#F8FAFC] transition-all duration-200 hover:border-[#FF7B54]/60 hover:bg-white/[0.09] ${
-              collapsed ? 'justify-center px-0' : 'gap-2 px-2.5'
-            }`}
-          >
-            <Search className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" />
-            {!collapsed && (
-              <span className="min-w-0 flex-1 truncate text-left text-[12px] text-[#94A3B8]">
-                {displayAddress}
-              </span>
-            )}
-          </button>
-
-          {!collapsed && (
-            <button
-              type="button"
-              disabled={!canBookmarkActive}
-              onClick={() => {
-                setStarFolder(activeBookmark?.folder || bookmarkFolders[0] || 'Genel');
-                setStarPopoverOpen((v) => !v);
-              }}
-              title={isBookmarked ? 'Yer İmini Düzenle / Kaldır' : 'Yer İmlerine Ekle'}
-              className={`flex h-9 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.05] transition-colors disabled:opacity-30 ${
-                isBookmarked
-                  ? 'border-[#FF9966]/50 text-[#FF9966]'
-                  : 'text-[#94A3B8] hover:border-white/25 hover:text-[#F8FAFC]'
-              }`}
-            >
-              <Star className={`h-3.5 w-3.5 ${isBookmarked ? 'fill-current' : ''}`} />
-            </button>
-          )}
-        </div>
-
-        {/* Inline Star Folder Picker Popover */}
-        {!collapsed && starPopoverOpen && canBookmarkActive && (
-          <div className="rounded-xl border border-white/15 bg-[#131620] p-2.5 shadow-xl">
-            <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-[#F8FAFC]">
-              <span>{isBookmarked ? t('editBookmark') : t('addBookmark')}</span>
-              <button
-                type="button"
-                onClick={() => setStarPopoverOpen(false)}
-                className="text-[#94A3B8] hover:text-[#F8FAFC]"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </div>
-            <div className="truncate text-[10.5px] text-[#94A3B8]">{getTabDisplayTitle(activeTab)}</div>
-            <select
-              value={starFolder}
-              onChange={(e) => setStarFolder(e.target.value)}
-              className="mt-2 w-full rounded-lg border border-white/10 bg-[#161B28] px-2 py-1.5 text-[11px] text-[#F8FAFC] outline-none"
-            >
-              {bookmarkFolders.map((folder) => (
-                <option key={folder} value={folder} className="bg-[#131620]">
-                  {translateDefaultFolder(folder, t)}
-                </option>
-              ))}
-            </select>
-            <div className="mt-2 flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  onSaveBookmark(activeTab.url, getTabDisplayTitle(activeTab), starFolder);
-                  setStarPopoverOpen(false);
-                }}
-                className="vellum-accent-gradient flex-1 rounded-lg py-1 text-[11px] font-semibold"
-              >
-                {t('save')}
-              </button>
-              {isBookmarked && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onRemoveBookmarkByUrl(activeTab.url);
-                    setStarPopoverOpen(false);
-                  }}
-                  className="rounded-lg border border-[#FF5E5B]/40 bg-[#FF5E5B]/15 px-2 py-1 text-[11px] text-[#FF9966] hover:bg-[#FF5E5B] hover:text-white"
-                >
-                  {t('remove')}
-                </button>
-              )}
-            </div>
           </div>
         )}
 
