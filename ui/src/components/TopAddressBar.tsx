@@ -537,7 +537,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
                             type="button"
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() => onRemoveHistoryEntry(item.historyId!)}
-                            className="flex h-5 w-5 items-center justify-center rounded-md text-[var(--v-muted)]/60 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[#FF5E5B]/20 hover:text-[#FF9966]"
+                            className="flex h-5 w-5 items-center justify-center rounded-md text-[var(--v-muted)]/60 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--v-accent-soft)] hover:text-[var(--v-accent-to)]"
                           >
                             <X className="h-3 w-3" />
                           </button>

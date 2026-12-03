@@ -24,7 +24,7 @@ const SiteFavicon: React.FC<{ hostname: string; title: string }> = ({ hostname, 
 
   if (failed) {
     return (
-      <span className="font-serif text-2xl font-semibold text-[#F8FAFC] select-none">
+      <span className="font-serif text-2xl font-semibold text-[var(--v-text)] select-none">
         {initial}
       </span>
     );
@@ -133,7 +133,7 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
       >
         {/* Top Center: Geometric "S" Emblem + Wide-Tracked SORA Wordmark */}
         <SoraLogo size={50} />
-        <h1 className="mt-4 font-serif text-3xl font-semibold tracking-[0.34em] text-[#F8FAFC] pl-[0.34em]">
+        <h1 className="mt-4 font-serif text-3xl font-semibold tracking-[0.34em] text-[var(--v-text)] pl-[0.34em]">
           SORA
         </h1>
 
@@ -149,9 +149,9 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
         >
           <form
             onSubmit={handleSubmit}
-            className="flex h-[52px] w-full items-center gap-3.5 rounded-2xl border border-white/10 bg-[#161B28] px-5 transition-colors duration-200 focus-within:border-[#FF7B54] focus-within:shadow-[0_0_20px_rgba(255,94,91,0.2)]"
+            className="flex h-[52px] w-full items-center gap-3.5 rounded-2xl border border-white/10 bg-[var(--v-input-bg)] px-5 transition-colors duration-200 focus-within:border-[var(--v-accent-solid)] focus-within:shadow-[0_0_20px_rgba(255,94,91,0.2)]"
           >
-            <Search className="h-[18px] w-[18px] shrink-0 text-[#94A3B8]" />
+            <Search className="h-[18px] w-[18px] shrink-0 text-[var(--v-muted)]" />
             <div className="relative flex min-w-0 flex-1 items-center">
               {inlineGhost && (
                 <div
@@ -159,7 +159,7 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
                   className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre text-[14.5px]"
                 >
                   <span className="invisible">{query}</span>
-                  <span className="text-[#94A3B8]/55">{inlineGhost.suffix}</span>
+                  <span className="text-[var(--v-muted)]/55">{inlineGhost.suffix}</span>
                 </div>
               )}
               <input
@@ -194,23 +194,23 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
                   }
                 }}
                 placeholder={t('searchPlaceholder')}
-                className="relative z-10 w-full bg-transparent text-[14.5px] text-[#F8FAFC] placeholder-[#94A3B8]/80 outline-none"
+                className="relative z-10 w-full bg-transparent text-[14.5px] text-[var(--v-text)] placeholder-[var(--v-muted)]/80 outline-none"
               />
             </div>
           </form>
 
           {dropdownOpen && filteredHistory.length > 0 && (
-            <div className="absolute left-0 right-0 top-[60px] z-30 overflow-hidden rounded-2xl border border-white/10 bg-[#131620] shadow-2xl">
+            <div className="absolute left-0 right-0 top-[60px] z-30 overflow-hidden rounded-2xl border border-white/10 bg-[var(--v-surface)] shadow-2xl">
               <div className="flex items-center justify-between border-b border-white/10 px-4 py-2">
-                <span className="flex items-center gap-1.5 text-[10.5px] font-medium uppercase tracking-wider text-[#94A3B8]">
-                  <Clock className="h-3 w-3 text-[#FF9966]" />
+                <span className="flex items-center gap-1.5 text-[10.5px] font-medium uppercase tracking-wider text-[var(--v-muted)]">
+                  <Clock className="h-3 w-3 text-[var(--v-accent-to)]" />
                   {t('recentSearchesVisits')}
                 </span>
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={onClearHistory}
-                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] text-[#94A3B8] transition-colors hover:bg-white/[0.08] hover:text-[#FF9966]"
+                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-accent-to)]"
                 >
                   <Trash2 className="h-3 w-3" />
                   {t('clearAllHistory')}
@@ -237,15 +237,15 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
                       className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                     >
                       {item.type === 'search' ? (
-                        <Search className="h-3.5 w-3.5 shrink-0 text-[#FF9966]" />
+                        <Search className="h-3.5 w-3.5 shrink-0 text-[var(--v-accent-to)]" />
                       ) : (
-                        <Globe className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" />
+                        <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--v-muted)]" />
                       )}
-                      <span className="min-w-0 flex-1 truncate text-[13px] text-[#F8FAFC]">
+                      <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--v-text)]">
                         {item.type === 'search' ? item.queryOrUrl : item.title}
                       </span>
                       {item.type === 'url' && (
-                        <span className="hidden max-w-[200px] truncate font-mono text-[11px] text-[#94A3B8]/70 sm:inline">
+                        <span className="hidden max-w-[200px] truncate font-mono text-[11px] text-[var(--v-muted)]/70 sm:inline">
                           {item.queryOrUrl.replace(/^https?:\/\/(www\.)?/, '')}
                         </span>
                       )}
@@ -255,7 +255,7 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => onRemoveHistoryEntry(item.id)}
                       title={t('remove')}
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#94A3B8]/60 opacity-0 transition-all group-hover:opacity-100 hover:bg-[#FF5E5B]/20 hover:text-[#FF9966]"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--v-muted)]/60 opacity-0 transition-all group-hover:opacity-100 hover:bg-[var(--v-accent-soft)] hover:text-[var(--v-accent-to)]"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -286,7 +286,7 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
                     onTogglePinSite(site.id);
                   }}
                   title={site.pinned ? t('unpinTab') : t('pinTab')}
-                  className="flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-[#131620]/90 text-[#94A3B8] backdrop-blur-md transition-colors hover:border-[#FF8E53]/50 hover:text-[#F8FAFC]"
+                  className="flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-[var(--v-surface)]/90 text-[var(--v-muted)] backdrop-blur-md transition-colors hover:border-[var(--v-accent-border)] hover:text-[var(--v-text)]"
                 >
                   {site.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
                 </button>
@@ -297,7 +297,7 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
                     onRemoveSite(site.id);
                   }}
                   title={t('remove')}
-                  className="flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-[#131620]/90 text-[#94A3B8] backdrop-blur-md transition-colors hover:border-[#FF5E5B] hover:bg-[#FF5E5B] hover:text-white"
+                  className="flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-[var(--v-surface)]/90 text-[var(--v-muted)] backdrop-blur-md transition-colors hover:border-[#FF5E5B] hover:bg-[var(--v-accent-from)] hover:text-[var(--v-accent-contrast)]"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -308,13 +308,13 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
                 onClick={() => onNavigate(site.url)}
                 className="flex flex-col items-center"
               >
-                <div className="relative flex h-[74px] w-[74px] items-center justify-center rounded-2xl border border-white/10 bg-white/[0.05] backdrop-blur-md transition-all duration-200 hover:-translate-y-1 group-hover:-translate-y-1 group-hover:border-[#FF8E53]/50 group-hover:bg-white/[0.09] group-hover:shadow-[0_10px_24px_-8px_rgba(255,94,91,0.22)]">
+                <div className="relative flex h-[74px] w-[74px] items-center justify-center rounded-2xl border border-white/10 bg-white/[0.05] backdrop-blur-md transition-all duration-200 hover:-translate-y-1 group-hover:-translate-y-1 group-hover:border-[var(--v-accent-border)] group-hover:bg-white/[0.09] group-hover:shadow-[0_10px_24px_-8px_rgba(255,94,91,0.22)]">
                   <SiteFavicon hostname={site.hostname} title={site.title} />
                   {site.pinned && (
-                    <span className="absolute bottom-2 right-2 h-1.5 w-1.5 rounded-full bg-gradient-to-r from-[#FF5E5B] to-[#FF9966]" />
+                    <span className="absolute bottom-2 right-2 h-1.5 w-1.5 rounded-full vellum-accent-gradient" />
                   )}
                 </div>
-                <span className="mt-2.5 max-w-[96px] truncate text-[12px] font-medium text-[#94A3B8] transition-colors group-hover:text-[#F8FAFC]">
+                <span className="mt-2.5 max-w-[96px] truncate text-[12px] font-medium text-[var(--v-muted)] transition-colors group-hover:text-[var(--v-text)]">
                   {site.title}
                 </span>
               </button>

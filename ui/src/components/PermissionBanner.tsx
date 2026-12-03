@@ -30,20 +30,20 @@ export const PermissionBanner: React.FC<PermissionBannerProps> = ({ request, onR
           className="vesper-glass fixed left-1/2 top-[88px] z-40 w-[340px] -translate-x-1/2 rounded-2xl border border-white/10 p-4 shadow-2xl"
         >
           <div className="flex items-start gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FF5E5B]/15 text-[#FF9966]">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--v-accent-soft)] text-[var(--v-accent-to)]">
               {React.createElement(LABELS[request.kind].icon, { className: 'h-4 w-4' })}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-xs font-medium text-[#F8FAFC]">
+              <div className="truncate text-xs font-medium text-[var(--v-text)]">
                 {request.origin}
               </div>
-              <p className="mt-0.5 text-[11.5px] text-[#94A3B8]">
+              <p className="mt-0.5 text-[11.5px] text-[var(--v-muted)]">
                 Bu site {LABELS[request.kind].text}.
               </p>
             </div>
           </div>
 
-          <label className="mt-3 flex cursor-pointer items-center gap-2 text-[11px] text-[#94A3B8]">
+          <label className="mt-3 flex cursor-pointer items-center gap-2 text-[11px] text-[var(--v-muted)]">
             <input
               type="checkbox"
               checked={remember}
@@ -56,13 +56,13 @@ export const PermissionBanner: React.FC<PermissionBannerProps> = ({ request, onR
           <div className="mt-3.5 flex items-center justify-end gap-2">
             <button
               onClick={() => onRespond(request.requestId, false, remember)}
-              className="rounded-lg border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs text-[#94A3B8] transition-colors hover:bg-white/[0.09] hover:text-[#F8FAFC]"
+              className="rounded-lg border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs text-[var(--v-muted)] transition-colors hover:bg-white/[0.09] hover:text-[var(--v-text)]"
             >
               Engelle
             </button>
             <button
               onClick={() => onRespond(request.requestId, true, remember)}
-              className="rounded-lg bg-gradient-to-r from-[#FF5E5B] to-[#FF9966] px-3 py-1.5 text-xs font-semibold text-white shadow-md shadow-[#FF5E5B]/25 transition-opacity hover:opacity-90"
+              className="rounded-lg vellum-accent-gradient px-3 py-1.5 text-xs font-semibold text-white shadow-md shadow-[#FF5E5B]/25 transition-opacity hover:opacity-90"
             >
               İzin Ver
             </button>

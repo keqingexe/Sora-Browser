@@ -20,7 +20,7 @@ export const INITIAL_TABS: BrowserTab[] = [
 export const INITIAL_BOOKMARKS: BookmarkItem[] = [
   {
     id: 'bm-1',
-    title: 'Vellum Browser Mimari',
+    title: 'Sora Browser Mimari',
     url: 'vesper://architecture',
     folder: 'Koleksiyon',
     addedAt: 'Bugün',

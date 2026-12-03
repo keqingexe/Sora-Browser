@@ -108,7 +108,7 @@
 }
 
 .vesper-glass {
-  background: rgba(19, 22, 32, 0.94);
+  background: var(--v-surface);
 }
 
 .vesper-drag-region {
@@ -134,5 +134,5 @@
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 94, 91, 0.45);
+  background: var(--v-accent-solid);
 }

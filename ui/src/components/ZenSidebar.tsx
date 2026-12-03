@@ -222,7 +222,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                 disabled={!canGoBack}
                 onClick={onBack}
                 title={t('back')}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-white/[0.08] hover:text-[#F8FAFC] disabled:opacity-25 disabled:hover:bg-transparent"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)] disabled:opacity-25 disabled:hover:bg-transparent"
               >
                 <ArrowLeft className="h-4 w-4" />
               </button>
@@ -230,14 +230,14 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                 disabled={!canGoForward}
                 onClick={onForward}
                 title={t('forward')}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-white/[0.08] hover:text-[#F8FAFC] disabled:opacity-25 disabled:hover:bg-transparent"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)] disabled:opacity-25 disabled:hover:bg-transparent"
               >
                 <ArrowRight className="h-4 w-4" />
               </button>
               <button
                 onClick={onReload}
                 title={t('reload')}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-white/[0.08] hover:text-[#F8FAFC]"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)]"
               >
                 <RotateCw className="h-3.5 w-3.5" />
               </button>
@@ -248,8 +248,8 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
               title={t('mediaEngine')}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
                 mediaOpen || activeTab.isAudible
-                  ? 'bg-[#FF5E5B]/20 text-[#FF9966]'
-                  : 'text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]'
+                  ? 'bg-[var(--v-accent-soft)] text-[var(--v-accent-to)]'
+                  : 'text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]'
               }`}
             >
               <Headphones className="h-4 w-4" />
@@ -260,7 +260,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             <button
               onClick={onReload}
               title="Yenile"
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-[#94A3B8] transition-colors hover:bg-white/[0.08] hover:text-[#F8FAFC]"
+              className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)]"
             >
               <RotateCw className="h-4 w-4" />
             </button>
@@ -269,23 +269,23 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
 
         {/* Default Browser Startup Prompt */}
         {!collapsed && showDefaultBrowserPrompt && onSetDefaultBrowser && (
-          <div className="rounded-xl border border-[#FF7B54]/40 bg-[#131620] p-2.5 shadow-lg">
-            <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-[#F8FAFC]">
+          <div className="rounded-xl border border-[var(--v-accent-border)] bg-[var(--v-surface)] p-2.5 shadow-lg">
+            <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-[var(--v-text)]">
               <span className="flex items-center gap-1.5 truncate">
-                <Globe className="h-3.5 w-3.5 shrink-0 text-[#FF9966]" />
+                <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--v-accent-to)]" />
                 {t('defaultBrowserTitle')}
               </span>
               {onDismissDefaultBrowser && (
                 <button
                   type="button"
                   onClick={onDismissDefaultBrowser}
-                  className="text-[#94A3B8] hover:text-[#F8FAFC]"
+                  className="text-[var(--v-muted)] hover:text-[var(--v-text)]"
                 >
                   <X className="h-3 w-3" />
                 </button>
               )}
             </div>
-            <p className="mt-1 text-[10px] leading-snug text-[#94A3B8]">
+            <p className="mt-1 text-[10px] leading-snug text-[var(--v-muted)]">
               {t('defaultBrowserDesc')}
             </p>
             <div className="mt-2 flex items-center gap-1.5">
@@ -300,7 +300,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                 <button
                   type="button"
                   onClick={onDismissDefaultBrowser}
-                  className="rounded-lg border border-white/10 bg-white/[0.05] px-2 py-1 text-[10.5px] text-[#94A3B8] hover:text-[#F8FAFC]"
+                  className="rounded-lg border border-white/10 bg-white/[0.05] px-2 py-1 text-[10.5px] text-[var(--v-muted)] hover:text-[var(--v-text)]"
                 >
                   {t('notNow')}
                 </button>
@@ -325,8 +325,8 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             collapsed ? 'h-8 w-8 px-0' : 'gap-1.5 px-2'
           } ${
             activeWorkspace === 'genel'
-              ? 'border-[#FF6B6B]/60 bg-[#FF5E5B]/15 text-[#FF9966]'
-              : 'border-transparent bg-white/[0.04] text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]'
+              ? 'border-[var(--v-accent-border)] bg-[var(--v-accent-soft)] text-[var(--v-accent-to)]'
+              : 'border-transparent bg-white/[0.04] text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]'
           }`}
         >
           <Compass className="h-3.5 w-3.5 shrink-0" />
@@ -337,7 +337,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
           type="button"
           onClick={onOpenGithub}
           title="GitHub (https://github.com)"
-          className={`relative flex items-center justify-center rounded-lg border border-transparent bg-white/[0.04] py-1.5 text-[11.5px] font-medium text-[#94A3B8] transition-all duration-200 hover:border-[#FF8E53]/50 hover:bg-white/[0.09] hover:text-[#F8FAFC] ${
+          className={`relative flex items-center justify-center rounded-lg border border-transparent bg-white/[0.04] py-1.5 text-[11.5px] font-medium text-[var(--v-muted)] transition-all duration-200 hover:border-[var(--v-accent-border)] hover:bg-white/[0.09] hover:text-[var(--v-text)] ${
             collapsed ? 'h-8 w-8 px-0' : 'gap-1.5 px-2'
           }`}
         >
@@ -353,16 +353,16 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             <button
               type="button"
               onClick={() => setBookmarksExpanded((v) => !v)}
-              className="flex flex-1 items-center gap-1.5 text-[11.5px] font-medium text-[#94A3B8] hover:text-[#F8FAFC]"
+              className="flex flex-1 items-center gap-1.5 text-[11.5px] font-medium text-[var(--v-muted)] hover:text-[var(--v-text)]"
             >
               {bookmarksExpanded ? (
-                <ChevronDown className="h-3.5 w-3.5 text-[#FF9966]" />
+                <ChevronDown className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />
               ) : (
                 <ChevronRight className="h-3.5 w-3.5" />
               )}
-              <Bookmark className="h-3.5 w-3.5 text-[#FF9966]" />
+              <Bookmark className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />
               <span>{t('bookmarks')}</span>
-              <span className="ml-auto font-mono text-[10px] text-[#94A3B8]/70">
+              <span className="ml-auto font-mono text-[10px] text-[var(--v-muted)]/70">
                 {bookmarks.length}
               </span>
             </button>
@@ -371,7 +371,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                 type="button"
                 onClick={() => setShowNewFolderInput((v) => !v)}
                 title="Yeni Klasör Oluştur"
-                className="ml-1.5 flex h-5 w-5 items-center justify-center rounded-md text-[#94A3B8] hover:bg-white/10 hover:text-[#F8FAFC]"
+                className="ml-1.5 flex h-5 w-5 items-center justify-center rounded-md text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
               >
                 <FolderPlus className="h-3.5 w-3.5" />
               </button>
@@ -397,7 +397,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                     value={newFolderInput}
                     onChange={(e) => setNewFolderInput(e.target.value)}
                     placeholder={t('folderNamePlaceholder')}
-                    className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[#161B28] px-2 py-1 text-[11px] text-[#F8FAFC] outline-none focus:border-[#FF7B54]"
+                    className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[var(--v-input-bg)] px-2 py-1 text-[11px] text-[var(--v-text)] outline-none focus:border-[var(--v-accent-solid)]"
                   />
                   <button
                     type="submit"
@@ -419,8 +419,8 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                       onClick={() => setSelectedFolder(folder)}
                       className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] transition-colors ${
                         isSel
-                          ? 'bg-[#FF5E5B]/20 text-[#FF9966]'
-                          : 'bg-white/[0.05] text-[#94A3B8] hover:text-[#F8FAFC]'
+                          ? 'bg-[var(--v-accent-soft)] text-[var(--v-accent-to)]'
+                          : 'bg-white/[0.05] text-[var(--v-muted)] hover:text-[var(--v-text)]'
                       }`}
                     >
                       {folder !== 'Tümü' && <Folder className="h-2.5 w-2.5" />}
@@ -433,7 +433,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
               {/* Bookmark Entries */}
               <div className="max-h-32 space-y-0.5 overflow-y-auto pr-0.5">
                 {visibleBookmarks.length === 0 ? (
-                  <div className="py-2 text-center text-[10.5px] text-[#94A3B8]/70">
+                  <div className="py-2 text-center text-[10.5px] text-[var(--v-muted)]/70">
                     {t('noBookmarksInFolder')}
                   </div>
                 ) : (
@@ -459,7 +459,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                             onKeyDown={(e) => {
                               if (e.key === 'Escape') setEditingBookmarkId(null);
                             }}
-                            className="min-w-0 flex-1 rounded bg-[#161B28] px-1.5 py-0.5 text-[11px] text-[#F8FAFC] outline-none ring-1 ring-[var(--v-accent-solid)]"
+                            className="min-w-0 flex-1 rounded bg-[var(--v-input-bg)] px-1.5 py-0.5 text-[11px] text-[var(--v-text)] outline-none ring-1 ring-[var(--v-accent-solid)]"
                           />
                           <button
                             type="submit"
@@ -471,7 +471,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                           <button
                             type="button"
                             onClick={() => setEditingBookmarkId(null)}
-                            className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[#94A3B8] hover:bg-white/10 hover:text-[#F8FAFC]"
+                            className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
                           >
                             <X className="h-3 w-3" />
                           </button>
@@ -491,7 +491,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                           className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
                         >
                           <TabFavicon url={bm.url} size={13} />
-                          <span className="truncate text-[11.5px] text-[#F8FAFC]/90">{bm.title}</span>
+                          <span className="truncate text-[11.5px] text-[var(--v-text)]/90">{bm.title}</span>
                         </button>
                         <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
                           <button
@@ -501,7 +501,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                               setEditingBookmarkTitle(bm.title);
                             }}
                             title={t('renameBookmark')}
-                            className="flex h-5 w-5 items-center justify-center rounded text-[#94A3B8] hover:bg-white/10 hover:text-[var(--v-accent-to)]"
+                            className="flex h-5 w-5 items-center justify-center rounded text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-accent-to)]"
                           >
                             <Pencil className="h-2.5 w-2.5" />
                           </button>
@@ -509,7 +509,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                             type="button"
                             onClick={() => onRemoveBookmark(bm.id)}
                             title="Sil"
-                            className="flex h-5 w-5 items-center justify-center rounded text-[#94A3B8] hover:bg-[#FF5E5B]/25 hover:text-[#FF9966]"
+                            className="flex h-5 w-5 items-center justify-center rounded text-[var(--v-muted)] hover:bg-[var(--v-accent-soft)] hover:text-[var(--v-accent-to)]"
                           >
                             <X className="h-2.5 w-2.5" />
                           </button>
@@ -529,7 +529,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
         type="button"
         onClick={onNewTab}
         title={`${t('newTab')} (Ctrl+T)`}
-        className={`mb-2 flex h-9 w-full shrink-0 items-center rounded-xl border border-white/10 bg-white/[0.04] text-[13px] font-medium text-[#94A3B8] transition-all duration-200 hover:border-[#FF8E53]/50 hover:bg-white/[0.09] hover:text-[#F8FAFC] ${
+        className={`mb-2 flex h-9 w-full shrink-0 items-center rounded-xl border border-white/10 bg-white/[0.04] text-[13px] font-medium text-[var(--v-muted)] transition-all duration-200 hover:border-[var(--v-accent-border)] hover:bg-white/[0.09] hover:text-[var(--v-text)] ${
           collapsed ? 'justify-center px-0' : 'gap-2 px-3'
         }`}
       >
@@ -561,7 +561,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                 } ${
                   isActive
                     ? 'vellum-accent-gradient border-transparent font-semibold shadow-md'
-                    : 'border-white/10 bg-white/[0.05] text-[#94A3B8] hover:border-[#FF8E53]/50 hover:bg-white/[0.09] hover:text-[#F8FAFC]'
+                    : 'border-white/10 bg-white/[0.05] text-[var(--v-muted)] hover:border-[var(--v-accent-border)] hover:bg-white/[0.09] hover:text-[var(--v-text)]'
                 }`}
               >
                 <TabFavicon url={tab.url} size={16} />
@@ -654,7 +654,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:opacity-100 ${
                           isActive
                             ? 'text-white/80 hover:bg-black/20 hover:text-white'
-                            : 'text-[#94A3B8] hover:bg-white/10 hover:text-[#F8FAFC]'
+                            : 'text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]'
                         }`}
                       >
                         <Pin className="h-3 w-3" />
@@ -672,7 +672,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:opacity-100 ${
                           isActive
                             ? 'text-white/80 hover:bg-black/20 hover:text-white'
-                            : 'text-[#94A3B8] hover:bg-white/10 hover:text-[#F8FAFC]'
+                            : 'text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]'
                         }`}
                       >
                         <X className="h-3.5 w-3.5" />
@@ -694,7 +694,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
           <div
             style={{ left: Math.min(tabContextMenu.x, 120), top: tabContextMenu.y }}
             onClick={(e) => e.stopPropagation()}
-            className="fixed z-50 w-44 rounded-xl border border-white/15 bg-[#131620] p-1 shadow-2xl"
+            className="fixed z-50 w-44 rounded-xl border border-white/15 bg-[var(--v-surface)] p-1 shadow-2xl"
           >
             <button
               type="button"
@@ -702,16 +702,16 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                 onTogglePinTab(targetTab.id);
                 setTabContextMenu(null);
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-[#F8FAFC] hover:bg-white/[0.08]"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-[var(--v-text)] hover:bg-white/[0.08]"
             >
               {targetTab.pinned ? (
                 <>
-                  <PinOff className="h-3.5 w-3.5 text-[#FF9966]" />
+                  <PinOff className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />
                   <span>{t('unpinTab')}</span>
                 </>
               ) : (
                 <>
-                  <Pin className="h-3.5 w-3.5 text-[#FF9966]" />
+                  <Pin className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />
                   <span>{t('pinTab')}</span>
                 </>
               )}
@@ -723,7 +723,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                   onCloseTab(targetTab.id);
                   setTabContextMenu(null);
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-[#FF9966] hover:bg-[#FF5E5B]/20"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-[var(--v-accent-to)] hover:bg-[var(--v-accent-soft)]"
               >
                 <X className="h-3.5 w-3.5" />
                 <span>{t('closeTab')}</span>
@@ -743,20 +743,20 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.97 }}
               transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-              className="rounded-2xl border border-white/10 bg-[#131620] p-3 shadow-2xl"
+              className="rounded-2xl border border-white/10 bg-[var(--v-surface)] p-3 shadow-2xl"
             >
               {/* Header + Site-Specific Toggle */}
               <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#F8FAFC]">
+                  <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--v-text)]">
                     <Shield
                       className={`h-3.5 w-3.5 shrink-0 ${
-                        shieldEnabled ? 'text-[#10B981]' : 'text-[#94A3B8]'
+                        shieldEnabled ? 'text-[#10B981]' : 'text-[var(--v-muted)]'
                       }`}
                     />
                     <span className="truncate">{activeSiteHost || t('generalProtection')}</span>
                   </div>
-                  <div className="mt-0.5 text-[10px] text-[#94A3B8]">
+                  <div className="mt-0.5 text-[10px] text-[var(--v-muted)]">
                     {shieldEnabled ? t('shieldOnSite') : t('shieldOffSite')}
                   </div>
                 </div>
@@ -780,7 +780,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                     type="button"
                     onClick={onCloseShieldPanel}
                     title="Kapat"
-                    className="flex h-5 w-5 items-center justify-center rounded-md text-[#94A3B8] hover:bg-white/10 hover:text-[#F8FAFC]"
+                    className="flex h-5 w-5 items-center justify-center rounded-md text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -790,32 +790,32 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
               {/* Category Breakdown */}
               <div className="mt-2.5 grid grid-cols-3 gap-1">
                 <div className="rounded-lg border border-white/10 bg-white/[0.04] px-1.5 py-1.5 text-center">
-                  <div className="font-mono text-xs font-semibold text-[#FF9966]">{adCount}</div>
-                  <div className="text-[9.5px] text-[#94A3B8]">{t('categoryAd')}</div>
+                  <div className="font-mono text-xs font-semibold text-[var(--v-accent-to)]">{adCount}</div>
+                  <div className="text-[9.5px] text-[var(--v-muted)]">{t('categoryAd')}</div>
                 </div>
                 <div className="rounded-lg border border-white/10 bg-white/[0.04] px-1.5 py-1.5 text-center">
                   <div className="font-mono text-xs font-semibold text-[#34D399]">
                     {trackerCount}
                   </div>
-                  <div className="text-[9.5px] text-[#94A3B8]">{t('categoryTracker')}</div>
+                  <div className="text-[9.5px] text-[var(--v-muted)]">{t('categoryTracker')}</div>
                 </div>
                 <div className="rounded-lg border border-white/10 bg-white/[0.04] px-1.5 py-1.5 text-center">
                   <div className="font-mono text-xs font-semibold text-[#38BDF8]">
                     {telemetryCount}
                   </div>
-                  <div className="text-[9.5px] text-[#94A3B8]">{t('categoryTelemetry')}</div>
+                  <div className="text-[9.5px] text-[var(--v-muted)]">{t('categoryTelemetry')}</div>
                 </div>
               </div>
 
               {/* Live Blocked Domains Log */}
               <div className="mt-2.5">
-                <div className="mb-1 flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-[#94A3B8]/80">
+                <div className="mb-1 flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-[var(--v-muted)]/80">
                   <span>{t('blockedDomains')}</span>
                   <span className="font-mono text-[#34D399]">{blockedCount}</span>
                 </div>
                 <div className="max-h-36 space-y-1 overflow-y-auto pr-0.5">
                   {blockedLogs.length === 0 ? (
-                    <div className="rounded-lg bg-white/[0.03] px-2 py-3 text-center text-[10.5px] text-[#94A3B8]">
+                    <div className="rounded-lg bg-white/[0.03] px-2 py-3 text-center text-[10.5px] text-[var(--v-muted)]">
                       {t('noBlockedYet')}
                     </div>
                   ) : (
@@ -825,13 +825,13 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                         title={item.url}
                         className="flex items-center justify-between gap-1.5 rounded-lg bg-white/[0.04] px-2 py-1 text-[10.5px]"
                       >
-                        <span className="min-w-0 truncate font-mono text-[#F8FAFC]/90">
+                        <span className="min-w-0 truncate font-mono text-[var(--v-text)]/90">
                           {item.domain}
                         </span>
                         <span
                           className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-medium ${
                             item.category === 'Reklam'
-                              ? 'bg-[#FF5E5B]/20 text-[#FF9966]'
+                              ? 'bg-[var(--v-accent-soft)] text-[var(--v-accent-to)]'
                               : item.category === 'İzleyici'
                                 ? 'bg-[#10B981]/20 text-[#34D399]'
                                 : 'bg-[#38BDF8]/20 text-[#38BDF8]'
@@ -864,11 +864,11 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                 : 'border-white/10 hover:border-white/20 hover:bg-white/[0.08]'
           } ${collapsed ? 'justify-center px-0' : 'justify-between px-3'}`}
         >
-          <span className="flex items-center gap-2 font-medium text-[#F8FAFC]">
+          <span className="flex items-center gap-2 font-medium text-[var(--v-text)]">
             {shieldEnabled ? (
               <Shield className="h-4 w-4 shrink-0 text-[#10B981] drop-shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
             ) : (
-              <ShieldOff className="h-4 w-4 shrink-0 text-[#94A3B8]/60" />
+              <ShieldOff className="h-4 w-4 shrink-0 text-[var(--v-muted)]/60" />
             )}
             {!collapsed && <span>{t('shield')}</span>}
           </span>
@@ -877,7 +877,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
               className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
                 shieldEnabled
                   ? 'bg-[#10B981]/20 text-[#34D399]'
-                  : 'bg-white/[0.06] text-[#94A3B8]'
+                  : 'bg-white/[0.06] text-[var(--v-muted)]'
               }`}
             >
               {shieldEnabled ? blockedCount : t('off')}
@@ -915,8 +915,8 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             title={t('downloads')}
             className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
               downloadsOpen
-                ? 'bg-gradient-to-r from-[#FF5E5B] to-[#FF9966] text-white shadow-md shadow-[#FF5E5B]/25'
-                : 'text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]'
+                ? 'vellum-accent-gradient shadow-md'
+                : 'text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]'
             }`}
           >
             <Download className="h-4 w-4" />
@@ -928,8 +928,8 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             title={t('history')}
             className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
               activeTab.url === 'vesper://history' || activeTab.url === 'vellum://history' || activeTab.url === 'sora://history'
-                ? 'bg-[#FF5E5B]/20 text-[#FF9966]'
-                : 'text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]'
+                ? 'bg-[var(--v-accent-soft)] text-[var(--v-accent-to)]'
+                : 'text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]'
             }`}
           >
             <Clock className="h-4 w-4" />
@@ -941,8 +941,8 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             title={t('extensions')}
             className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
               activeTab.url === 'vesper://extensions' || activeTab.url === 'vellum://extensions' || activeTab.url === 'sora://extensions'
-                ? 'bg-[#FF5E5B]/20 text-[#FF9966]'
-                : 'text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]'
+                ? 'bg-[var(--v-accent-soft)] text-[var(--v-accent-to)]'
+                : 'text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]'
             }`}
           >
             <Puzzle className="h-4 w-4" />
@@ -954,8 +954,8 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             title={t('settings')}
             className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
               activeTab.url === 'vesper://settings' || activeTab.url === 'vellum://settings' || activeTab.url === 'sora://settings'
-                ? 'bg-[#FF5E5B]/20 text-[#FF9966]'
-                : 'text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]'
+                ? 'bg-[var(--v-accent-soft)] text-[var(--v-accent-to)]'
+                : 'text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]'
             }`}
           >
             <Settings className="h-4 w-4" />

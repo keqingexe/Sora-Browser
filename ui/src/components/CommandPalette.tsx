@@ -72,7 +72,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: 'Gezinme',
         label: looksLikeUrl ? `Git: ${query.trim()}` : `Ara: "${query.trim()}"`,
         sublabel: looksLikeUrl ? 'Adrese git' : 'Web araması',
-        icon: <Compass className="h-3.5 w-3.5 text-[#FF9966]" />,
+        icon: <Compass className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />,
         action: () => onNavigate(query.trim()),
       });
     }
@@ -82,7 +82,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'cmd-new-tab',
         group: 'Komutlar',
         label: 'Yeni Sekme Aç',
-        icon: <Plus className="h-3.5 w-3.5 text-[#FF9966]" />,
+        icon: <Plus className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />,
         shortcut: 'Ctrl+T',
         action: onNewTab,
       },
@@ -90,14 +90,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'cmd-sleep-tabs',
         group: 'Komutlar',
         label: 'Boştaki Sekmeleri Uyut',
-        icon: <Moon className="h-3.5 w-3.5 text-[#94A3B8]" />,
+        icon: <Moon className="h-3.5 w-3.5 text-[var(--v-muted)]" />,
         action: onSleepInactiveTabs,
       },
       {
         id: 'cmd-toggle-sidebar',
         group: 'Komutlar',
         label: 'Sekme Çubuğunu Aç / Kapat',
-        icon: <PanelLeft className="h-3.5 w-3.5 text-[#94A3B8]" />,
+        icon: <PanelLeft className="h-3.5 w-3.5 text-[var(--v-muted)]" />,
         shortcut: 'Ctrl+B',
         action: onToggleSidebar,
       },
@@ -105,7 +105,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'cmd-toggle-bookmarks',
         group: 'Komutlar',
         label: 'Yer İmleri Çekmecesi',
-        icon: <Bookmark className="h-3.5 w-3.5 text-[#94A3B8]" />,
+        icon: <Bookmark className="h-3.5 w-3.5 text-[var(--v-muted)]" />,
         action: onToggleBookmarks,
       },
       {
@@ -113,7 +113,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: 'Komutlar',
         label: 'Chrome Eklentileri',
         sublabel: 'vellum://extensions',
-        icon: <Puzzle className="h-3.5 w-3.5 text-[#94A3B8]" />,
+        icon: <Puzzle className="h-3.5 w-3.5 text-[var(--v-muted)]" />,
         action: () => onNavigate('vesper://extensions'),
       },
       {
@@ -121,7 +121,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: 'Komutlar',
         label: 'Ayarlar',
         sublabel: 'vellum://settings',
-        icon: <Settings className="h-3.5 w-3.5 text-[#94A3B8]" />,
+        icon: <Settings className="h-3.5 w-3.5 text-[var(--v-muted)]" />,
         action: () => onNavigate('vesper://settings'),
       },
       {
@@ -129,7 +129,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: 'Komutlar',
         label: 'Vellum Hakkında & Lisanslar',
         sublabel: 'vellum://about',
-        icon: <Compass className="h-3.5 w-3.5 text-[#FF9966]" />,
+        icon: <Compass className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />,
         action: () => onNavigate('vesper://about'),
       },
     ];
@@ -237,16 +237,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           >
             {/* Input Row */}
             <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3.5">
-              <Search className="h-4 w-4 text-[#94A3B8]" />
+              <Search className="h-4 w-4 text-[var(--v-muted)]" />
               <input
                 ref={inputRef}
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Adres yazın, sekme değiştirin veya komut arayın..."
-                className="w-full bg-transparent text-sm text-[#F8FAFC] placeholder-[#94A3B8]/70 outline-none"
+                className="w-full bg-transparent text-sm text-[var(--v-text)] placeholder-[var(--v-muted)]/70 outline-none"
               />
-              <kbd className="rounded-md border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10px] text-[#94A3B8]">
+              <kbd className="rounded-md border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10px] text-[var(--v-muted)]">
                 ESC
               </kbd>
             </div>
@@ -261,7 +261,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 return (
                   <React.Fragment key={opt.id}>
                     {showGroupHeader && (
-                      <div className="px-3 pt-2.5 pb-1 text-[10px] font-medium uppercase tracking-[0.12em] text-[#94A3B8]/70">
+                      <div className="px-3 pt-2.5 pb-1 text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--v-muted)]/70">
                         {opt.group}
                       </div>
                     )}
@@ -273,8 +273,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       }}
                       className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2 text-left transition-colors ${
                         isSelected
-                          ? 'bg-gradient-to-r from-[#FF5E5B]/25 to-[#FF9966]/20 text-[#F8FAFC] border border-[#FF6B6B]/40'
-                          : 'text-[#94A3B8] border border-transparent hover:bg-white/[0.05] hover:text-[#F8FAFC]'
+                          ? 'bg-gradient-to-r from-[#FF5E5B]/25 to-[#FF9966]/20 text-[var(--v-text)] border border-[var(--v-accent-border)]'
+                          : 'text-[var(--v-muted)] border border-transparent hover:bg-white/[0.05] hover:text-[var(--v-text)]'
                       }`}
                     >
                       <div className="flex min-w-0 items-center gap-3">
@@ -284,7 +284,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                         <div className="min-w-0">
                           <div className="truncate text-xs font-medium">{opt.label}</div>
                           {opt.sublabel && (
-                            <div className="truncate font-mono text-[10px] text-[#94A3B8]/70">
+                            <div className="truncate font-mono text-[10px] text-[var(--v-muted)]/70">
                               {opt.sublabel}
                             </div>
                           )}
@@ -293,12 +293,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
                       <div className="flex items-center gap-2 pl-2">
                         {opt.shortcut && (
-                          <kbd className="rounded border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10px] text-[#94A3B8]">
+                          <kbd className="rounded border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10px] text-[var(--v-muted)]">
                             {opt.shortcut}
                           </kbd>
                         )}
                         {isSelected && (
-                          <CornerDownLeft className="h-3.5 w-3.5 text-[#FF9966]" />
+                          <CornerDownLeft className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />
                         )}
                       </div>
                     </button>

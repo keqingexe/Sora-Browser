@@ -175,12 +175,12 @@ export const WebViewport: React.FC<WebViewportProps> = ({
 
   if (internalRoute === 'vesper://history') {
     return (
-      <div className="h-full w-full overflow-y-auto bg-[radial-gradient(ellipse_at_top,_#1C2336_0%,_#131620_45%,_#0B0C10_100%)] p-8 sm:p-12 text-[#F8FAFC]">
+      <div className="h-full w-full overflow-y-auto vellum-radial-bg p-8 sm:p-12 text-[var(--v-text)]">
         <div className="mx-auto max-w-3xl space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-5">
             <div>
-              <span className="font-mono text-xs text-[#FF9966]">sora://history</span>
-              <h1 className="mt-1.5 font-serif text-3xl font-medium text-[#F8FAFC]">
+              <span className="font-mono text-xs text-[var(--v-accent-to)]">sora://history</span>
+              <h1 className="mt-1.5 font-serif text-3xl font-medium text-[var(--v-text)]">
                 {t('searchHistoryTitle')}
               </h1>
             </div>
@@ -188,7 +188,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
               <button
                 type="button"
                 onClick={onClearHistory}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#FF5E5B]/40 bg-[#FF5E5B]/15 px-3.5 py-2 text-xs font-medium text-[#FF9966] transition-colors hover:bg-[#FF5E5B] hover:text-white"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--v-accent-border)] bg-[var(--v-accent-soft)] px-3.5 py-2 text-xs font-medium text-[var(--v-accent-to)] transition-colors hover:bg-[var(--v-accent-from)] hover:text-[var(--v-accent-contrast)]"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 {t('clearAllHistory')}
@@ -196,20 +196,20 @@ export const WebViewport: React.FC<WebViewportProps> = ({
             )}
           </div>
 
-          <div className="flex h-11 items-center gap-3 rounded-xl border border-white/10 bg-[#161B28] px-4 focus-within:border-[#FF7B54]">
-            <Search className="h-4 w-4 shrink-0 text-[#94A3B8]" />
+          <div className="flex h-11 items-center gap-3 rounded-xl border border-white/10 bg-[var(--v-input-bg)] px-4 focus-within:border-[var(--v-accent-solid)]">
+            <Search className="h-4 w-4 shrink-0 text-[var(--v-muted)]" />
             <input
               type="text"
               value={historyFilter}
               onChange={(e) => setHistoryFilter(e.target.value)}
               placeholder={t('searchInHistory')}
-              className="w-full bg-transparent text-xs text-[#F8FAFC] placeholder-[#94A3B8]/70 outline-none"
+              className="w-full bg-transparent text-xs text-[var(--v-text)] placeholder-[var(--v-muted)]/70 outline-none"
             />
             {historyFilter && (
               <button
                 type="button"
                 onClick={() => setHistoryFilter('')}
-                className="text-[#94A3B8] hover:text-[#F8FAFC]"
+                className="text-[var(--v-muted)] hover:text-[var(--v-text)]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -218,8 +218,8 @@ export const WebViewport: React.FC<WebViewportProps> = ({
 
           {filteredHistory.length === 0 ? (
             <div className="rounded-2xl border border-white/10 bg-white/[0.04] py-14 text-center">
-              <Clock className="mx-auto h-7 w-7 text-[#94A3B8]/50" />
-              <p className="mt-3 text-sm text-[#94A3B8]">
+              <Clock className="mx-auto h-7 w-7 text-[var(--v-muted)]/50" />
+              <p className="mt-3 text-sm text-[var(--v-muted)]">
                 {history.length === 0 ? t('noHistoryYet') : t('noMatchingHistory')}
               </p>
             </div>
@@ -228,7 +228,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
               {filteredHistory.map((item) => (
                 <div
                   key={item.id}
-                  className="group flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.05] px-4 py-3 transition-all hover:border-[#FF8E53]/50 hover:bg-white/[0.09]"
+                  className="group flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.05] px-4 py-3 transition-all hover:border-[var(--v-accent-border)] hover:bg-white/[0.09]"
                 >
                   <button
                     type="button"
@@ -237,30 +237,30 @@ export const WebViewport: React.FC<WebViewportProps> = ({
                   >
                     <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.06]">
                       {item.type === 'search' ? (
-                        <Search className="h-4 w-4 text-[#FF9966]" />
+                        <Search className="h-4 w-4 text-[var(--v-accent-to)]" />
                       ) : (
-                        <Globe className="h-4 w-4 text-[#94A3B8]" />
+                        <Globe className="h-4 w-4 text-[var(--v-muted)]" />
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-[13.5px] font-medium text-[#F8FAFC]">
+                      <div className="truncate text-[13.5px] font-medium text-[var(--v-text)]">
                         {item.type === 'search' ? item.queryOrUrl : item.title}
                       </div>
-                      <div className="truncate font-mono text-[11px] text-[#94A3B8]">
+                      <div className="truncate font-mono text-[11px] text-[var(--v-muted)]">
                         {item.type === 'search' ? t('webSearch') : item.queryOrUrl}
                       </div>
                     </div>
                   </button>
 
                   <div className="flex shrink-0 items-center gap-2.5">
-                    <span className="font-mono text-[11px] text-[#94A3B8]/80">
+                    <span className="font-mono text-[11px] text-[var(--v-muted)]/80">
                       {formatHistoryTime(item.timestamp, lang)}
                     </span>
                     <button
                       type="button"
                       onClick={() => onRemoveHistoryEntry(item.id)}
                       title={t('remove')}
-                      className="flex h-7 w-7 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-[#FF5E5B]/20 hover:text-[#FF9966]"
+                      className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-[var(--v-accent-soft)] hover:text-[var(--v-accent-to)]"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -280,17 +280,17 @@ export const WebViewport: React.FC<WebViewportProps> = ({
         key="arch-page"
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
-        className="h-full overflow-y-auto bg-[radial-gradient(ellipse_at_top,_#1C2336_0%,_#131620_45%,_#0B0C10_100%)] p-8 sm:p-14 text-[#F8FAFC]"
+        className="h-full overflow-y-auto vellum-radial-bg p-8 sm:p-14 text-[var(--v-text)]"
       >
         <div className="mx-auto max-w-3xl space-y-8">
           <div className="border-b border-white/10 pb-6">
-            <span className="font-mono text-[11px] tracking-[0.16em] text-[#FF9966]">
+            <span className="font-mono text-[11px] tracking-[0.16em] text-[var(--v-accent-to)]">
               sora://architecture
             </span>
-            <h1 className="mt-2 font-serif text-3xl font-medium text-[#F8FAFC]">
+            <h1 className="mt-2 font-serif text-3xl font-medium text-[var(--v-text)]">
               Sistem Mimarisi
             </h1>
-            <p className="mt-2 max-w-xl text-sm text-[#94A3B8] leading-relaxed">
+            <p className="mt-2 max-w-xl text-sm text-[var(--v-muted)] leading-relaxed">
               Sora çekirdek performansı, Chromium eklenti uyumluluğu ve akıcı React arayüz katmanı.
             </p>
           </div>
@@ -298,17 +298,17 @@ export const WebViewport: React.FC<WebViewportProps> = ({
           <div className="grid gap-3.5 sm:grid-cols-2">
             {[
               {
-                icon: <Cpu className="h-4 w-4 text-[#FF9966]" />,
+                icon: <Cpu className="h-4 w-4 text-[var(--v-accent-to)]" />,
                 title: 'Çekirdek Motor',
                 desc: 'Çerçevesiz pencere yönetimi, çoklu işlem sekme izolasyonu ve tipli IPC yönlendirmesi.',
               },
               {
-                icon: <Layers className="h-4 w-4 text-[#FF9966]" />,
+                icon: <Layers className="h-4 w-4 text-[var(--v-accent-to)]" />,
                 title: 'Chromium Runtime',
                 desc: 'Tam Chromium motoru, Chrome Web Mağazası MV3 eklenti desteği ve yerleşik DevTools.',
               },
               {
-                icon: <Database className="h-4 w-4 text-[#FF9966]" />,
+                icon: <Database className="h-4 w-4 text-[var(--v-accent-to)]" />,
                 title: 'Yerel SQLite Deposu',
                 desc: 'Yerel yer imleri, geçmiş ve çalışma alanı oturum kalıcılığı.',
               },
@@ -325,8 +325,8 @@ export const WebViewport: React.FC<WebViewportProps> = ({
                 <div className="mb-3 flex h-8 w-8 items-center justify-center rounded-xl bg-white/[0.06]">
                   {card.icon}
                 </div>
-                <h3 className="font-serif text-lg font-medium text-[#F8FAFC]">{card.title}</h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">{card.desc}</p>
+                <h3 className="font-serif text-lg font-medium text-[var(--v-text)]">{card.title}</h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-[var(--v-muted)]">{card.desc}</p>
               </div>
             ))}
           </div>
@@ -428,7 +428,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
               className={`rounded-xl border px-4 py-3 text-xs ${
                 crxStatus.type === 'success'
                   ? 'border-[#10B981]/45 bg-[#10B981]/15 text-[#34D399]'
-                  : 'border-[#FF5E5B]/45 bg-[#FF5E5B]/15 text-[#FF9966]'
+                  : 'border-[#FF5E5B]/45 bg-[var(--v-accent-soft)] text-[var(--v-accent-to)]'
               }`}
             >
               {crxStatus.message}
@@ -436,7 +436,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
           )}
 
           {extensionError && (
-            <div className="rounded-xl border border-[#FF5E5B]/45 bg-[#FF5E5B]/15 px-4 py-3 text-xs text-[#FF9966]">
+            <div className="rounded-xl border border-[#FF5E5B]/45 bg-[var(--v-accent-soft)] px-4 py-3 text-xs text-[var(--v-accent-to)]">
               {extensionError}
             </div>
           )}
@@ -508,7 +508,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
                     <button
                       type="button"
                       onClick={() => onRemoveExtension(ext.id)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#FF5E5B]/35 bg-[#FF5E5B]/15 px-3 py-1.5 text-xs font-medium text-[#FF9966] transition-colors hover:bg-[#FF5E5B] hover:text-white"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--v-accent-border)] bg-[var(--v-accent-soft)] px-3 py-1.5 text-xs font-medium text-[var(--v-accent-to)] transition-colors hover:bg-[var(--v-accent-from)] hover:text-[var(--v-accent-contrast)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       {t('remove')}
@@ -562,17 +562,17 @@ export const WebViewport: React.FC<WebViewportProps> = ({
         key="about-page"
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
-        className="h-full overflow-y-auto bg-[radial-gradient(ellipse_at_top,_#1C2336_0%,_#131620_45%,_#0B0C10_100%)] p-8 sm:p-14 text-[#F8FAFC]"
+        className="h-full overflow-y-auto vellum-radial-bg p-8 sm:p-14 text-[var(--v-text)]"
       >
         <div className="mx-auto max-w-3xl space-y-6">
           <div className="border-b border-white/10 pb-6">
-            <span className="font-mono text-[11px] tracking-[0.16em] text-[#FF9966]">
+            <span className="font-mono text-[11px] tracking-[0.16em] text-[var(--v-accent-to)]">
               sora://about
             </span>
-            <h1 className="mt-2 font-serif text-3xl font-medium text-[#F8FAFC]">
+            <h1 className="mt-2 font-serif text-3xl font-medium text-[var(--v-text)]">
               Sora v0.4.0
             </h1>
-            <p className="mt-2 text-xs text-[#94A3B8]">
+            <p className="mt-2 text-xs text-[var(--v-muted)]">
               {t('aboutSubtitle')}
             </p>
           </div>
@@ -609,12 +609,12 @@ export const WebViewport: React.FC<WebViewportProps> = ({
                 className="rounded-2xl border border-white/10 bg-white/[0.05] backdrop-blur-md p-5"
               >
                 <div className="flex items-center justify-between">
-                  <h3 className="font-serif text-lg font-medium text-[#F8FAFC]">{item.name}</h3>
-                  <span className="rounded-full border border-[#FF6B6B]/40 bg-[#FF5E5B]/15 px-2.5 py-0.5 font-mono text-[10.5px] text-[#FF9966]">
+                  <h3 className="font-serif text-lg font-medium text-[var(--v-text)]">{item.name}</h3>
+                  <span className="rounded-full border border-[var(--v-accent-border)] bg-[var(--v-accent-soft)] px-2.5 py-0.5 font-mono text-[10.5px] text-[var(--v-accent-to)]">
                     {item.license}
                   </span>
                 </div>
-                <p className="mt-2 text-xs leading-relaxed text-[#94A3B8]">{item.notice}</p>
+                <p className="mt-2 text-xs leading-relaxed text-[var(--v-muted)]">{item.notice}</p>
               </div>
             ))}
           </div>
@@ -628,7 +628,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
     return (
       <div
         key={activeTab.id + activeTab.url}
-        className="flex h-full w-full items-center justify-center bg-[#0B0C10] text-xs text-[#94A3B8]/60"
+        className="flex h-full w-full items-center justify-center bg-[#0B0C10] text-xs text-[var(--v-muted)]/60"
       >
         <span className="font-mono">{activeTab.url}</span>
       </div>
@@ -643,19 +643,19 @@ export const WebViewport: React.FC<WebViewportProps> = ({
       transition={{ duration: 0.25 }}
       className="relative flex h-full w-full flex-col bg-[#0B0C10]"
     >
-      <div className="flex items-center justify-between border-b border-white/10 bg-[#131620] px-4 py-1.5 text-[11px] text-[#94A3B8]">
+      <div className="flex items-center justify-between border-b border-white/10 bg-[var(--v-surface)] px-4 py-1.5 text-[11px] text-[var(--v-muted)]">
         <span className="truncate font-mono">{activeTab.url}</span>
         <a
           href={activeTab.url}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex shrink-0 items-center gap-1 text-[#94A3B8] hover:text-[#F8FAFC]"
+          className="inline-flex shrink-0 items-center gap-1 text-[var(--v-muted)] hover:text-[var(--v-text)]"
         >
           {t('openInNewTab')} <ExternalLink className="h-3 w-3" />
         </a>
       </div>
 
-      <div className="relative flex-1 bg-[#131620]">
+      <div className="relative flex-1 bg-[var(--v-surface)]">
         <iframe
           title={activeTab.title}
           src={activeTab.url}

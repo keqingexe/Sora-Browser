@@ -41,9 +41,9 @@ export const FindInPageBar: React.FC<FindInPageBarProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -10, scale: 0.97 }}
           transition={{ type: 'spring', stiffness: 400, damping: 32 }}
-          className="vesper-glass absolute top-3 right-4 z-30 flex items-center gap-2 rounded-xl border border-white/10 px-3 py-1.5 shadow-2xl focus-within:border-[#FF7B54]"
+          className="vesper-glass absolute top-3 right-4 z-30 flex items-center gap-2 rounded-xl border border-white/10 px-3 py-1.5 shadow-2xl focus-within:border-[var(--v-accent-solid)]"
         >
-          <Search className="h-3.5 w-3.5 text-[#94A3B8]" />
+          <Search className="h-3.5 w-3.5 text-[var(--v-muted)]" />
           <input
             ref={inputRef}
             type="text"
@@ -59,10 +59,10 @@ export const FindInPageBar: React.FC<FindInPageBarProps> = ({
               }
             }}
             placeholder="Sayfada bul..."
-            className="w-44 bg-transparent text-xs text-[#F8FAFC] placeholder-[#94A3B8]/70 outline-none"
+            className="w-44 bg-transparent text-xs text-[var(--v-text)] placeholder-[var(--v-muted)]/70 outline-none"
           />
           {query && (
-            <span className="font-mono text-[10.5px] text-[#94A3B8]">
+            <span className="font-mono text-[10.5px] text-[var(--v-muted)]">
               {totalMatches > 0 ? `${activeMatch}/${totalMatches}` : '0/0'}
             </span>
           )}
@@ -70,21 +70,21 @@ export const FindInPageBar: React.FC<FindInPageBarProps> = ({
             <button
               onClick={() => onFindNext(false)}
               title="Önceki (Shift+Enter)"
-              className="flex h-6 w-6 items-center justify-center rounded-md text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]"
             >
               <ChevronUp className="h-3.5 w-3.5" />
             </button>
             <button
               onClick={() => onFindNext(true)}
               title="Sonraki (Enter)"
-              className="flex h-6 w-6 items-center justify-center rounded-md text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]"
             >
               <ChevronDown className="h-3.5 w-3.5" />
             </button>
             <button
               onClick={onClose}
               title="Kapat (Esc)"
-              className="flex h-6 w-6 items-center justify-center rounded-md text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]"
             >
               <X className="h-3.5 w-3.5" />
             </button>

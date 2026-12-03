@@ -55,20 +55,20 @@ export const BookmarkDrawer: React.FC<BookmarkDrawerProps> = ({
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: 320, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 330, damping: 34 }}
-            className="fixed right-2 top-[44px] bottom-2 z-40 flex w-80 flex-col rounded-2xl border border-white/10 bg-[#131620]/95 backdrop-blur-md text-[#F8FAFC] shadow-2xl"
+            className="fixed right-2 top-[44px] bottom-2 z-40 flex w-80 flex-col rounded-2xl border border-white/10 bg-[var(--v-surface)]/95 backdrop-blur-md text-[var(--v-text)] shadow-2xl"
           >
             {/* Header */}
             <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
               <div className="flex items-center gap-2">
-                <Bookmark className="h-3.5 w-3.5 text-[#FF9966]" />
-                <h2 className="font-serif text-base font-medium tracking-wide text-[#F8FAFC]">
+                <Bookmark className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />
+                <h2 className="font-serif text-base font-medium tracking-wide text-[var(--v-text)]">
                   Yer İmleri
                 </h2>
               </div>
               <motion.button
                 whileTap={{ scale: 0.9 }}
                 onClick={onClose}
-                className="flex h-6 w-6 items-center justify-center rounded-md text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]"
+                className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]"
               >
                 <X className="h-3.5 w-3.5" />
               </motion.button>
@@ -76,14 +76,14 @@ export const BookmarkDrawer: React.FC<BookmarkDrawerProps> = ({
 
             {/* Search & Folders */}
             <div className="space-y-2.5 border-b border-white/10 p-3.5">
-              <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.05] px-2.5 py-1.5 focus-within:border-[#FF7B54]">
-                <Search className="h-3.5 w-3.5 text-[#94A3B8]" />
+              <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.05] px-2.5 py-1.5 focus-within:border-[var(--v-accent-solid)]">
+                <Search className="h-3.5 w-3.5 text-[var(--v-muted)]" />
                 <input
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Koleksiyonda ara..."
-                  className="w-full bg-transparent text-xs text-[#F8FAFC] placeholder-[#94A3B8]/70 outline-none"
+                  className="w-full bg-transparent text-xs text-[var(--v-text)] placeholder-[var(--v-muted)]/70 outline-none"
                 />
               </div>
 
@@ -96,8 +96,8 @@ export const BookmarkDrawer: React.FC<BookmarkDrawerProps> = ({
                       onClick={() => setSelectedFolder(folder)}
                       className={`rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${
                         active
-                          ? 'border-[#FF6B6B]/60 bg-[#FF5E5B]/15 text-[#FF9966]'
-                          : 'border-transparent bg-white/[0.04] text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]'
+                          ? 'border-[var(--v-accent-border)] bg-[var(--v-accent-soft)] text-[var(--v-accent-to)]'
+                          : 'border-transparent bg-white/[0.04] text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]'
                       }`}
                     >
                       {folder}
@@ -110,7 +110,7 @@ export const BookmarkDrawer: React.FC<BookmarkDrawerProps> = ({
             {/* Bookmark List */}
             <div className="flex-1 space-y-1 overflow-y-auto p-2.5">
               {filtered.length === 0 ? (
-                <div className="py-12 text-center text-xs text-[#94A3B8]">
+                <div className="py-12 text-center text-xs text-[var(--v-muted)]">
                   Eşleşen yer imi bulunamadı.
                 </div>
               ) : (
@@ -125,10 +125,10 @@ export const BookmarkDrawer: React.FC<BookmarkDrawerProps> = ({
                     className="group flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-transparent p-2.5 transition-colors hover:border-white/10 hover:bg-white/[0.05]"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-xs font-medium text-[#F8FAFC]">
+                      <div className="truncate text-xs font-medium text-[var(--v-text)]">
                         {bm.title}
                       </div>
-                      <div className="mt-0.5 truncate font-mono text-[10px] text-[#94A3B8]">
+                      <div className="mt-0.5 truncate font-mono text-[10px] text-[var(--v-muted)]">
                         {bm.url}
                       </div>
                     </div>
@@ -140,7 +140,7 @@ export const BookmarkDrawer: React.FC<BookmarkDrawerProps> = ({
                           onOpenBookmark(bm.url, true);
                         }}
                         title="Yeni Sekmede Aç"
-                        className="flex h-6 w-6 items-center justify-center rounded-md text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]"
+                        className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]"
                       >
                         <ExternalLink className="h-3 w-3" />
                       </button>
@@ -150,7 +150,7 @@ export const BookmarkDrawer: React.FC<BookmarkDrawerProps> = ({
                           onRemoveBookmark(bm.id);
                         }}
                         title="Kaldır"
-                        className="flex h-6 w-6 items-center justify-center rounded-md text-[#94A3B8] hover:bg-[#FF5E5B] hover:text-white"
+                        className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--v-muted)] hover:bg-[var(--v-accent-from)] hover:text-[var(--v-accent-contrast)]"
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>

@@ -41,12 +41,12 @@ export const DownloadPanel: React.FC<DownloadPanelProps> = ({
         >
           <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
             <div className="flex items-center gap-2">
-              <Download className="h-3.5 w-3.5 text-[#FF9966]" />
-              <span className="font-serif text-sm font-medium text-[#F8FAFC]">{t('downloads')}</span>
+              <Download className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />
+              <span className="font-serif text-sm font-medium text-[var(--v-text)]">{t('downloads')}</span>
             </div>
             <button
               onClick={onClose}
-              className="flex h-6 w-6 items-center justify-center rounded-md text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -54,7 +54,7 @@ export const DownloadPanel: React.FC<DownloadPanelProps> = ({
 
           <div className="max-h-80 space-y-2 overflow-y-auto p-3">
             {downloads.length === 0 ? (
-              <div className="py-10 text-center text-xs text-[#94A3B8]">
+              <div className="py-10 text-center text-xs text-[var(--v-muted)]">
                 {t('noDownloadsYet')}
               </div>
             ) : (
@@ -72,10 +72,10 @@ export const DownloadPanel: React.FC<DownloadPanelProps> = ({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-xs font-medium text-[#F8FAFC]">
+                        <div className="truncate text-xs font-medium text-[var(--v-text)]">
                           {dl.filename}
                         </div>
-                        <div className="mt-0.5 text-[10.5px] text-[#94A3B8]">
+                        <div className="mt-0.5 text-[10.5px] text-[var(--v-muted)]">
                           {dl.status === 'completed'
                             ? `${formatBytes(dl.totalBytes || dl.receivedBytes)} · ${t('completed')}`
                             : dl.status === 'cancelled'
@@ -89,7 +89,7 @@ export const DownloadPanel: React.FC<DownloadPanelProps> = ({
                           <button
                             onClick={() => onRevealInFolder(dl.id)}
                             title={t('showInFolder')}
-                            className="flex h-6 w-6 items-center justify-center rounded-md text-[#FF9966] hover:bg-white/[0.08]"
+                            className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--v-accent-to)] hover:bg-white/[0.08]"
                           >
                             <FolderOpen className="h-3.5 w-3.5" />
                           </button>
@@ -98,7 +98,7 @@ export const DownloadPanel: React.FC<DownloadPanelProps> = ({
                             <button
                               onClick={() => onTogglePause(dl.id)}
                               title={dl.status === 'paused' ? t('resume') : t('pause')}
-                              className="flex h-6 w-6 items-center justify-center rounded-md text-[#94A3B8] hover:bg-white/[0.08] hover:text-[#F8FAFC]"
+                              className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]"
                             >
                               {dl.status === 'paused' ? (
                                 <Play className="h-3 w-3" />
@@ -109,7 +109,7 @@ export const DownloadPanel: React.FC<DownloadPanelProps> = ({
                             <button
                               onClick={() => onCancel(dl.id)}
                               title={t('cancel')}
-                              className="flex h-6 w-6 items-center justify-center rounded-md text-[#94A3B8] hover:bg-[#FF5E5B] hover:text-white"
+                              className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--v-muted)] hover:bg-[var(--v-accent-from)] hover:text-[var(--v-accent-contrast)]"
                             >
                               <X className="h-3 w-3" />
                             </button>
@@ -122,7 +122,7 @@ export const DownloadPanel: React.FC<DownloadPanelProps> = ({
                       <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-white/10">
                         <div
                           style={{ width: `${pct}%` }}
-                          className="h-full rounded-full bg-gradient-to-r from-[#FF5E5B] to-[#FF9966] transition-all duration-300"
+                          className="h-full rounded-full vellum-accent-gradient transition-all duration-300"
                         />
                       </div>
                     )}
