@@ -62,8 +62,13 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
 
   const filteredHistory = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const searchOnly = history.filter((item) => item.type === 'search');
-    const source = searchOnly.length > 0 ? searchOnly : history;
+    // On New Tab under the Sora logo, ONLY show searched keywords/phrases (never URLs)
+    const source = history.filter(
+      (item) =>
+        item.type === 'search' &&
+        item.queryOrUrl.trim().length > 0 &&
+        !/^https?:\/\//i.test(item.queryOrUrl.trim())
+    );
     const list = q
       ? source.filter(
           (item) =>

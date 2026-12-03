@@ -317,7 +317,7 @@ fn ensure_tab_browser_view(tab_id: &str, url: &str) {
             return;
         }
 
-        let mut client = SoraTabClient::new();
+        let mut client = SoraTabClient::new(tab_id.to_string());
         let u = CefString::from(url);
         let settings = BrowserSettings::default();
         let mut bv_delegate = SoraBrowserViewDelegate::new();
@@ -969,14 +969,66 @@ wrap_task! {
     }
 }
 
+fn extract_origin_host(url: &str) -> String {
+    let trimmed = url.trim();
+    let without_scheme = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .unwrap_or(trimmed);
+    without_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_lowercase()
+}
+
+fn lookup_notification_permission(url: &str) -> &'static str {
+    let host = extract_origin_host(url);
+    if host.is_empty() {
+        return "default";
+    }
+    let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+    if let Some(rt) = rt {
+        if let Ok(val) = rt.dispatch(IpcCommand::Settings(
+            SettingsCommand::GetNotificationPermissions,
+        )) {
+            if let Some(arr) = val.get("sites").and_then(|s| s.as_array()) {
+                for item in arr {
+                    let o = item.get("origin").and_then(|x| x.as_str()).unwrap_or("");
+                    let p = item.get("permission").and_then(|x| x.as_str()).unwrap_or("");
+                    if o.eq_ignore_ascii_case(&host) {
+                        return if p == "denied" { "denied" } else { "granted" };
+                    }
+                }
+            }
+        }
+    }
+    "default"
+}
+
 fn cef_web_notification_bridge_script(initial_permission: &str) -> String {
     let perm_json =
         serde_json::to_string(initial_permission).unwrap_or_else(|_| "\"default\"".to_string());
     format!(
         r#"(function() {{
-  if (window.__SORA_NOTIFY_BRIDGE__) return;
+  if (window.__SORA_NOTIFY_BRIDGE__) {{
+    window.__SORA_NOTIFY_PERM_VALUE__ = {perm_json};
+    return;
+  }}
   window.__SORA_NOTIFY_BRIDGE__ = true;
-  let currentPerm = {perm_json};
+  window.__SORA_NOTIFY_PERM_VALUE__ = {perm_json};
+
+  function emitSoraNotify(title, options) {{
+    if (window.__SORA_NOTIFY_PERM_VALUE__ === 'denied') return;
+    try {{
+      console.info('__SORA_NOTIFY__:' + JSON.stringify({{
+        origin: location.hostname || location.origin,
+        title: String(title || 'Sora Browser'),
+        body: String((options && options.body) || '')
+      }}));
+    }} catch (_) {{}}
+  }}
+
   function SoraNotification(title, options) {{
     this.title = String(title || 'Sora Browser');
     this.body = String((options && options.body) || '');
@@ -985,14 +1037,8 @@ fn cef_web_notification_bridge_script(initial_permission: &str) -> String {
     this.onclose = null;
     this.onerror = null;
     this.onshow = null;
-    if (currentPerm !== 'denied') {{
-      try {{
-        console.info('__SORA_NOTIFY__:' + JSON.stringify({{
-          origin: location.hostname || location.origin,
-          title: this.title,
-          body: this.body
-        }}));
-      }} catch (_) {{}}
+    if (window.__SORA_NOTIFY_PERM_VALUE__ !== 'denied') {{
+      emitSoraNotify(this.title, options);
       setTimeout(() => {{
         if (typeof this.onshow === 'function') {{ try {{ this.onshow(); }} catch (_) {{}} }}
       }}, 10);
@@ -1002,32 +1048,138 @@ fn cef_web_notification_bridge_script(initial_permission: &str) -> String {
     if (typeof this.onclose === 'function') {{ try {{ this.onclose(); }} catch (_) {{}} }}
   }};
   Object.defineProperty(SoraNotification, 'permission', {{
-    get: function() {{ return currentPerm; }},
+    get: function() {{ return window.__SORA_NOTIFY_PERM_VALUE__ || 'default'; }},
     configurable: true
   }});
   SoraNotification.requestPermission = function(cb) {{
-    if (currentPerm !== 'denied') {{
-      currentPerm = 'granted';
+    if (window.__SORA_NOTIFY_PERM_VALUE__ !== 'denied') {{
+      window.__SORA_NOTIFY_PERM_VALUE__ = 'granted';
       try {{
         console.info('__SORA_NOTIFY_PERM__:' + (location.hostname || location.origin));
       }} catch (_) {{}}
     }}
+    const res = window.__SORA_NOTIFY_PERM_VALUE__;
     if (typeof cb === 'function') {{
-      try {{ cb(currentPerm); }} catch (_) {{}}
+      try {{ cb(res); }} catch (_) {{}}
     }}
-    return Promise.resolve(currentPerm);
+    return Promise.resolve(res);
   }};
   try {{
     window.Notification = SoraNotification;
+  }} catch (_) {{}}
+
+  // Hook ServiceWorkerRegistration.prototype.showNotification (used by Instagram Web & WhatsApp Web!)
+  try {{
+    if (typeof ServiceWorkerRegistration !== 'undefined' && ServiceWorkerRegistration.prototype) {{
+      const origShow = ServiceWorkerRegistration.prototype.showNotification;
+      ServiceWorkerRegistration.prototype.showNotification = function(title, options) {{
+        emitSoraNotify(title, options);
+        if (typeof origShow === 'function') {{
+          try {{ return origShow.apply(this, arguments); }} catch (_) {{}}
+        }}
+        return Promise.resolve();
+      }};
+    }}
+  }} catch (_) {{}}
+
+  // Hook navigator.permissions.query({{ name: 'notifications' }}) so SPAs detect Sora's live permission
+  try {{
+    if (navigator.permissions && typeof navigator.permissions.query === 'function') {{
+      const origQuery = navigator.permissions.query.bind(navigator.permissions);
+      navigator.permissions.query = function(desc) {{
+        if (desc && desc.name === 'notifications') {{
+          const cur = window.__SORA_NOTIFY_PERM_VALUE__ || 'default';
+          const state = cur === 'default' ? 'prompt' : cur;
+          return Promise.resolve({{
+            name: 'notifications',
+            state: state,
+            onchange: null,
+            addEventListener: function() {{}},
+            removeEventListener: function() {{}}
+          }});
+        }}
+        return origQuery(desc);
+      }};
+    }}
   }} catch (_) {{}}
 }})();"#
     )
 }
 
 wrap_display_handler! {
-    struct SoraTabDisplayHandler;
+    struct SoraTabDisplayHandler {
+        tab_id: String,
+    }
 
     impl DisplayHandler {
+        fn on_address_change(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            url: Option<&CefString>,
+        ) {
+            let Some(frame) = frame else {
+                return;
+            };
+            if frame.is_main() == 0 {
+                return;
+            }
+            let Some(url_cef) = url else {
+                return;
+            };
+            let url_str = url_cef.to_string();
+            if !is_external_web_url(&url_str) {
+                return;
+            }
+            CEF_STATE.with(|cell| {
+                cell.borrow_mut()
+                    .tab_urls
+                    .insert(self.tab_id.clone(), url_str.clone());
+            });
+            let fallback_title = extract_origin_host(&url_str);
+            emit_cef_ui_event(
+                "history",
+                json!({
+                    "tabId": self.tab_id,
+                    "url": url_str,
+                    "title": fallback_title
+                }),
+            );
+        }
+
+        fn on_title_change(
+            &self,
+            browser: Option<&mut Browser>,
+            title: Option<&CefString>,
+        ) {
+            let Some(title_cef) = title else {
+                return;
+            };
+            let title_str = title_cef.to_string().trim().to_string();
+            if title_str.is_empty() {
+                return;
+            }
+            let url_str = browser
+                .and_then(|b| b.main_frame())
+                .map(|f| CefString::from(&f.url()).to_string())
+                .filter(|u| is_external_web_url(u))
+                .or_else(|| {
+                    CEF_STATE.with(|cell| cell.borrow().tab_urls.get(&self.tab_id).cloned())
+                })
+                .unwrap_or_default();
+            if !is_external_web_url(&url_str) {
+                return;
+            }
+            emit_cef_ui_event(
+                "history",
+                json!({
+                    "tabId": self.tab_id,
+                    "url": url_str,
+                    "title": title_str
+                }),
+            );
+        }
+
         fn on_console_message(
             &self,
             _browser: Option<&mut Browser>,
@@ -1162,6 +1314,29 @@ wrap_load_handler! {
     struct SoraTabLoadHandler;
 
     impl LoadHandler {
+        fn on_load_start(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _transition_type: TransitionType,
+        ) {
+            let Some(frame) = frame else {
+                return;
+            };
+            if frame.is_main() == 0 {
+                return;
+            }
+            let url = CefString::from(&frame.url()).to_string();
+            if !is_external_web_url(&url) {
+                return;
+            }
+            let perm = lookup_notification_permission(&url);
+            let notify_js = cef_web_notification_bridge_script(perm);
+            let notify_code = CefString::from(notify_js.as_str());
+            let u = CefString::from("");
+            frame.execute_java_script(Some(&notify_code), Some(&u), 0);
+        }
+
         fn on_load_end(
             &self,
             _browser: Option<&mut Browser>,
@@ -1189,8 +1364,9 @@ wrap_load_handler! {
                 let u = CefString::from("");
                 frame.execute_java_script(Some(&media_js), Some(&u), 0);
 
-                // Inject real OS Notification + Sound bridge (WhatsApp Web, Discord, Gmail, etc.)
-                let notify_js = cef_web_notification_bridge_script("granted");
+                // Re-sync real OS Notification + Sound bridge with live SQLite permission
+                let perm = lookup_notification_permission(&url);
+                let notify_js = cef_web_notification_bridge_script(perm);
                 let notify_code = CefString::from(notify_js.as_str());
                 frame.execute_java_script(Some(&notify_code), Some(&u), 0);
 
@@ -1200,6 +1376,82 @@ wrap_load_handler! {
                     frame.execute_java_script(Some(&ext_code), Some(&u), 0);
                 }
             }
+        }
+    }
+}
+
+wrap_permission_handler! {
+    struct SoraTabPermissionHandler;
+
+    impl PermissionHandler {
+        fn on_request_media_access_permission(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _requesting_origin: Option<&CefString>,
+            requested_permissions: u32,
+            callback: Option<&mut MediaAccessCallback>,
+        ) -> i32 {
+            if let Some(cb) = callback {
+                cb.cont(requested_permissions);
+                return 1;
+            }
+            0
+        }
+
+        fn on_show_permission_prompt(
+            &self,
+            _browser: Option<&mut Browser>,
+            _prompt_id: u64,
+            requesting_origin: Option<&CefString>,
+            requested_permissions: u32,
+            callback: Option<&mut PermissionPromptCallback>,
+        ) -> i32 {
+            let Some(cb) = callback else {
+                return 0;
+            };
+            let notif_flag =
+                cef::sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_NOTIFICATIONS as u32;
+            if (requested_permissions & notif_flag) != 0 {
+                let origin_raw = requesting_origin
+                    .map(|s| s.to_string())
+                    .unwrap_or_default();
+                let host = extract_origin_host(&origin_raw);
+                let existing = lookup_notification_permission(&origin_raw);
+                if existing == "denied" {
+                    cb.cont(PermissionRequestResult::DENY);
+                    return 1;
+                }
+                cb.cont(PermissionRequestResult::ACCEPT);
+                if !host.is_empty() {
+                    let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                    if let Some(rt) = rt {
+                        std::thread::spawn(move || {
+                            let _ = rt.dispatch(IpcCommand::Settings(
+                                SettingsCommand::SetNotificationPermission {
+                                    origin: host,
+                                    permission: "granted".to_string(),
+                                },
+                            ));
+                            if let Ok(val) = rt.dispatch(IpcCommand::Settings(
+                                SettingsCommand::GetNotificationPermissions,
+                            )) {
+                                let sites = val.get("sites").cloned().unwrap_or(json!([]));
+                                emit_cef_ui_event(
+                                    "ui",
+                                    json!({
+                                        "type": "notification-permissions-data",
+                                        "sites": sites
+                                    }),
+                                );
+                            }
+                        });
+                    }
+                }
+                return 1;
+            }
+            cb.cont(PermissionRequestResult::ACCEPT);
+            1
         }
     }
 }
@@ -1394,7 +1646,9 @@ wrap_download_handler! {
 }
 
 wrap_client! {
-    struct SoraTabClient;
+    struct SoraTabClient {
+        tab_id: String,
+    }
 
     impl Client {
         fn load_handler(&self) -> Option<LoadHandler> {
@@ -1402,11 +1656,15 @@ wrap_client! {
         }
 
         fn display_handler(&self) -> Option<DisplayHandler> {
-            Some(SoraTabDisplayHandler::new())
+            Some(SoraTabDisplayHandler::new(self.tab_id.clone()))
         }
 
         fn download_handler(&self) -> Option<DownloadHandler> {
             Some(SoraTabDownloadHandler::new())
+        }
+
+        fn permission_handler(&self) -> Option<PermissionHandler> {
+            Some(SoraTabPermissionHandler::new())
         }
     }
 }
