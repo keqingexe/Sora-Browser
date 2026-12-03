@@ -42,6 +42,7 @@ struct CefAppState {
     tab_views: HashMap<String, BrowserView>,
     tab_urls: HashMap<String, String>,
     tab_unread_counts: HashMap<String, u32>,
+    notif_perm_cache: HashMap<String, String>,
     active_tab_id: String,
     overlay_focused: bool,
     viewport: ViewportRect,
@@ -61,6 +62,7 @@ impl Default for CefAppState {
             tab_views: HashMap::new(),
             tab_urls: HashMap::new(),
             tab_unread_counts: HashMap::new(),
+            notif_perm_cache: HashMap::new(),
             active_tab_id: "tab-welcome".to_string(),
             overlay_focused: false,
             viewport: ViewportRect {
@@ -628,9 +630,57 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     emit_cef_ui_event("ui", json!({ "type": "site-ssl-info", "cert": cert }));
                 });
             }
-            SettingsCommand::GetNotificationPermissions
-            | SettingsCommand::SetNotificationPermission { .. }
-            | SettingsCommand::RemoveNotificationPermission { .. } => {
+            SettingsCommand::GetNotificationPermissions => {
+                let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                if let Some(rt) = rt {
+                    std::thread::spawn(move || {
+                        if let Ok(val) = rt.dispatch(IpcCommand::Settings(
+                            SettingsCommand::GetNotificationPermissions,
+                        )) {
+                            let sites = val.get("sites").cloned().unwrap_or(json!([]));
+                            emit_cef_ui_event(
+                                "ui",
+                                json!({
+                                    "type": "notification-permissions-data",
+                                    "sites": sites
+                                }),
+                            );
+                        }
+                    });
+                }
+            }
+            SettingsCommand::SetNotificationPermission { origin, permission } => {
+                let host = extract_origin_host(&origin);
+                if !host.is_empty() {
+                    CEF_STATE.with(|c| {
+                        c.borrow_mut().notif_perm_cache.insert(host, permission);
+                    });
+                }
+                let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                if let Some(rt) = rt {
+                    std::thread::spawn(move || {
+                        if let Ok(val) = rt.dispatch(IpcCommand::Settings(
+                            SettingsCommand::GetNotificationPermissions,
+                        )) {
+                            let sites = val.get("sites").cloned().unwrap_or(json!([]));
+                            emit_cef_ui_event(
+                                "ui",
+                                json!({
+                                    "type": "notification-permissions-data",
+                                    "sites": sites
+                                }),
+                            );
+                        }
+                    });
+                }
+            }
+            SettingsCommand::RemoveNotificationPermission { origin } => {
+                let host = extract_origin_host(&origin);
+                if !host.is_empty() {
+                    CEF_STATE.with(|c| {
+                        c.borrow_mut().notif_perm_cache.remove(&host);
+                    });
+                }
                 let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
                 if let Some(rt) = rt {
                     std::thread::spawn(move || {
@@ -1012,28 +1062,26 @@ fn extract_origin_host(url: &str) -> String {
         .to_lowercase()
 }
 
+fn is_sensitive_auth_url(url: &str) -> bool {
+    let host = extract_origin_host(url);
+    host == "accounts.google.com"
+        || host == "accounts.youtube.com"
+        || host == "myaccount.google.com"
+        || host.ends_with(".accounts.google.com")
+}
+
 fn lookup_notification_permission(url: &str) -> &'static str {
     let host = extract_origin_host(url);
     if host.is_empty() {
         return "default";
     }
-    let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
-    if let Some(rt) = rt {
-        if let Ok(val) = rt.dispatch(IpcCommand::Settings(
-            SettingsCommand::GetNotificationPermissions,
-        )) {
-            if let Some(arr) = val.get("sites").and_then(|s| s.as_array()) {
-                for item in arr {
-                    let o = item.get("origin").and_then(|x| x.as_str()).unwrap_or("");
-                    let p = item.get("permission").and_then(|x| x.as_str()).unwrap_or("");
-                    if o.eq_ignore_ascii_case(&host) {
-                        return if p == "denied" { "denied" } else { "granted" };
-                    }
-                }
-            }
+    CEF_STATE.with(|c| {
+        match c.borrow().notif_perm_cache.get(&host).map(|s| s.as_str()) {
+            Some("denied") => "denied",
+            Some("granted") => "granted",
+            _ => "default",
         }
-    }
-    "default"
+    })
 }
 
 fn cef_web_notification_bridge_script(initial_permission: &str) -> String {
@@ -1421,7 +1469,7 @@ wrap_load_handler! {
                 return;
             }
             let url = CefString::from(&frame.url()).to_string();
-            if !is_external_web_url(&url) {
+            if !is_external_web_url(&url) || is_sensitive_auth_url(&url) {
                 return;
             }
             let perm = lookup_notification_permission(&url);
@@ -1444,7 +1492,7 @@ wrap_load_handler! {
                 return;
             }
             let url = CefString::from(&frame.url()).to_string();
-            if !is_external_web_url(&url) {
+            if !is_external_web_url(&url) || is_sensitive_auth_url(&url) {
                 return;
             }
 
@@ -1925,8 +1973,35 @@ pub fn run_cef_main() -> Result<(), String> {
     let _ = std::fs::create_dir_all(&cache_dir);
     let cache_str = cache_dir.to_string_lossy().to_string();
 
+    // Preload notification permissions into RAM cache so CEF UI thread never blocks on SQLite
+    if let Ok(val) = runtime_handle.dispatch(IpcCommand::Settings(
+        SettingsCommand::GetNotificationPermissions,
+    )) {
+        if let Some(arr) = val.get("sites").and_then(|s| s.as_array()) {
+            CEF_STATE.with(|c| {
+                let mut st = c.borrow_mut();
+                for item in arr {
+                    let o = item
+                        .get("origin")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .to_lowercase();
+                    let p = item
+                        .get("permission")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("granted")
+                        .to_string();
+                    if !o.is_empty() {
+                        st.notif_perm_cache.insert(o, p);
+                    }
+                }
+            });
+        }
+    }
+
     let settings = Settings {
         no_sandbox: 1,
+        persist_session_cookies: 1,
         root_cache_path: CefString::from(cache_str.as_str()),
         cache_path: CefString::from(cache_str.as_str()),
         ..Default::default()
