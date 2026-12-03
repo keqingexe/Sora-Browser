@@ -96,7 +96,6 @@ Sora; *Wooting Wootility*, *VIA/QMK*, *Vial*, *Keychron Launcher*, *Lamzu*, *Pul
 ## Geliştirici
 
 - **Yazar & Geliştirici:** Yuheng Keqing (`@keqingexe`)
-- **GitHub:** [https://github.com/keqingexe](https://github.com/keqingexe)
 - **Instagram:** [@kaiser.der_nacht](https://www.instagram.com/kaiser.der_nacht/)
 - **İletişim:** `yuhengkeqing.exe@gmail.com`
 
