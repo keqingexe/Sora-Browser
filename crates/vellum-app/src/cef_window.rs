@@ -780,17 +780,22 @@ wrap_app! {
             let Some(cmd) = command_line else {
                 return;
             };
-            let switches = [
-                ("enable-gpu-rasterization", None),
-                ("enable-zero-copy", None),
-                ("ignore-gpu-blocklist", None),
+            let mut switches: Vec<(&str, Option<&str>)> = vec![
                 ("enable-smooth-scrolling", None),
                 ("autoplay-policy", Some("no-user-gesture-required")),
                 ("disable-blink-features", Some("AutomationControlled")),
-                ("disable-features", Some("Vulkan,GlicActor,ActorUi")),
+                (
+                    "disable-features",
+                    Some("Vulkan,GlicActor,ActorUi,VaapiVideoDecodeLinuxGL"),
+                ),
                 ("disable-background-mode", None),
-                ("ozone-platform", Some("x11")),
             ];
+            #[cfg(target_os = "linux")]
+            {
+                switches.push(("ozone-platform", Some("x11")));
+                switches.push(("disable-accelerated-video-decode", None));
+                switches.push(("disable-gpu-memory-buffer-video-frames", None));
+            }
             for (name, val) in switches {
                 let k = CefString::from(name);
                 if let Some(v) = val {
