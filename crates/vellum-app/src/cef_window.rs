@@ -41,6 +41,7 @@ struct CefAppState {
     ui_view: Option<BrowserView>,
     tab_views: HashMap<String, BrowserView>,
     tab_urls: HashMap<String, String>,
+    tab_unread_counts: HashMap<String, u32>,
     active_tab_id: String,
     overlay_focused: bool,
     viewport: ViewportRect,
@@ -59,6 +60,7 @@ impl Default for CefAppState {
             ui_view: None,
             tab_views: HashMap::new(),
             tab_urls: HashMap::new(),
+            tab_unread_counts: HashMap::new(),
             active_tab_id: "tab-welcome".to_string(),
             overlay_focused: false,
             viewport: ViewportRect {
@@ -969,6 +971,29 @@ wrap_task! {
     }
 }
 
+fn parse_title_unread_count(title: &str) -> (u32, String) {
+    let trimmed = title.trim();
+    if let Some(rest) = trimmed.strip_prefix('(') {
+        if let Some((num_part, after)) = rest.split_once(')') {
+            let digits: String = num_part.chars().filter(|c| c.is_ascii_digit()).collect();
+            if let Ok(n) = digits.parse::<u32>() {
+                if n > 0 {
+                    let clean = after.trim().to_string();
+                    return (
+                        n,
+                        if clean.is_empty() {
+                            "Sora Browser".to_string()
+                        } else {
+                            clean
+                        },
+                    );
+                }
+            }
+        }
+    }
+    (0, trimmed.to_string())
+}
+
 fn extract_origin_host(url: &str) -> String {
     let trimmed = url.trim();
     let without_scheme = trimmed
@@ -1178,6 +1203,70 @@ wrap_display_handler! {
                     "title": title_str
                 }),
             );
+
+            // Detect real-time unread message badges in page title (e.g. "(1) Instagram", "(2) WhatsApp")
+            let (unread, clean_title) = parse_title_unread_count(&title_str);
+            let prev_unread = CEF_STATE.with(|cell| {
+                cell.borrow_mut()
+                    .tab_unread_counts
+                    .insert(self.tab_id.clone(), unread)
+                    .unwrap_or(0)
+            });
+            if unread > prev_unread {
+                let host = extract_origin_host(&url_str);
+                let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
+                std::thread::spawn(move || {
+                    let mut blocked = false;
+                    if let Some(ref rt) = rt {
+                        if let Ok(val) = rt.dispatch(IpcCommand::Settings(
+                            SettingsCommand::GetNotificationPermissions,
+                        )) {
+                            if let Some(arr) = val.get("sites").and_then(|s| s.as_array()) {
+                                let mut found = false;
+                                for item in arr {
+                                    let o = item.get("origin").and_then(|x| x.as_str()).unwrap_or("");
+                                    let p = item.get("permission").and_then(|x| x.as_str()).unwrap_or("");
+                                    if !host.is_empty() && o.eq_ignore_ascii_case(&host) {
+                                        found = true;
+                                        if p == "denied" {
+                                            blocked = true;
+                                        }
+                                        break;
+                                    }
+                                }
+                                if !found && !host.is_empty() {
+                                    let _ = rt.dispatch(IpcCommand::Settings(
+                                        SettingsCommand::SetNotificationPermission {
+                                            origin: host.clone(),
+                                            permission: "granted".to_string(),
+                                        },
+                                    ));
+                                    if let Ok(updated) = rt.dispatch(IpcCommand::Settings(
+                                        SettingsCommand::GetNotificationPermissions,
+                                    )) {
+                                        let sites = updated.get("sites").cloned().unwrap_or(json!([]));
+                                        emit_cef_ui_event(
+                                            "ui",
+                                            json!({
+                                                "type": "notification-permissions-data",
+                                                "sites": sites
+                                            }),
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !blocked {
+                        let body = if host.is_empty() {
+                            format!("{unread} yeni bildirim")
+                        } else {
+                            format!("{unread} yeni bildirim · {host}")
+                        };
+                        default_browser::send_os_notification(&clean_title, &body);
+                    }
+                });
+            }
         }
 
         fn on_console_message(

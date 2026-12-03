@@ -288,14 +288,75 @@ pub fn set_as_default_browser() -> (bool, bool) {
     }
 }
 
+pub fn play_os_notification_sound() {
+    #[cfg(target_os = "linux")]
+    {
+        let sound_paths = [
+            "/usr/share/sounds/freedesktop/stereo/message-new-instant.oga",
+            "/usr/share/sounds/freedesktop/stereo/message.oga",
+            "/usr/share/sounds/freedesktop/stereo/bell.oga",
+        ];
+        if let Some(sound) = sound_paths.iter().find(|p| Path::new(p).exists()) {
+            if Command::new("pw-play").arg(sound).spawn().is_ok() {
+                return;
+            }
+            if Command::new("paplay").arg(sound).spawn().is_ok() {
+                return;
+            }
+        }
+        let _ = Command::new("canberra-gtk-play")
+            .args(["-i", "message-new-instant"])
+            .spawn();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                "[System.Media.SystemSounds]::Asterisk.Play()",
+            ])
+            .spawn();
+    }
+}
+
 pub fn send_os_notification(title: &str, body: &str) {
+    play_os_notification_sound();
     #[cfg(target_os = "linux")]
     {
         let _ = Command::new("notify-send")
-            .args(["-a", "Sora Browser", "-i", "sora-browser", title, body])
+            .args([
+                "-a",
+                "Sora Browser",
+                "-i",
+                "sora-browser",
+                "-u",
+                "normal",
+                title,
+                body,
+            ])
             .spawn();
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        let safe_title = title.replace('\'', " ");
+        let safe_body = body.replace('\'', " ");
+        let ps = format!(
+            "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; \
+             $template = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02); \
+             $texts = $template.GetElementsByTagName('text'); \
+             $texts.Item(0).AppendChild($template.CreateTextNode('{safe_title}')) > $null; \
+             $texts.Item(1).AppendChild($template.CreateTextNode('{safe_body}')) > $null; \
+             $toast = [Windows.UI.Notifications.ToastNotification]::new($template); \
+             [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Sora Browser').Show($toast)"
+        );
+        let _ = Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps])
+            .spawn();
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         let _ = (title, body);
     }
