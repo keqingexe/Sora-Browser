@@ -15,12 +15,26 @@ use cef::{args::Args, rc::*, *};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 use vellum_ipc::{
-    DeviceCommand, ExtensionCommand, IpcCommand, MediaCommand, SettingsCommand, TabCommand,
-    ViewportRect, WindowCommand,
+    DeviceCommand, DownloadCommand, ExtensionCommand, IpcCommand, MediaCommand, SettingsCommand,
+    TabCommand, ViewportRect, WindowCommand,
 };
 use vellum_storage::resolve_user_data_dir;
+
+#[derive(Clone)]
+struct CefDownloadRecord {
+    id: String,
+    filename: String,
+    url: String,
+    save_path: String,
+    received_bytes: i64,
+    total_bytes: i64,
+    speed_bytes_per_sec: i64,
+    state: String,
+}
 
 struct CefAppState {
     window: Option<Window>,
@@ -32,6 +46,10 @@ struct CefAppState {
     viewport: ViewportRect,
     runtime: Option<RuntimeHandle>,
     server_port: u16,
+    downloads: HashMap<String, CefDownloadRecord>,
+    download_order: Vec<String>,
+    download_callbacks: HashMap<String, DownloadItemCallback>,
+    last_download_emit: Option<Instant>,
 }
 
 impl Default for CefAppState {
@@ -51,7 +69,162 @@ impl Default for CefAppState {
             },
             runtime: None,
             server_port: 47921,
+            downloads: HashMap::new(),
+            download_order: Vec::new(),
+            download_callbacks: HashMap::new(),
+            last_download_emit: None,
         }
+    }
+}
+
+fn resolve_downloads_dir() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            let p = PathBuf::from(profile).join("Downloads");
+            let _ = std::fs::create_dir_all(&p);
+            return p;
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(xdg) = std::env::var("XDG_DOWNLOAD_DIR") {
+            let trimmed = xdg.trim();
+            if !trimmed.is_empty() {
+                let p = PathBuf::from(trimmed);
+                let _ = std::fs::create_dir_all(&p);
+                return p;
+            }
+        }
+        if let Ok(out) = std::process::Command::new("xdg-user-dir")
+            .arg("DOWNLOAD")
+            .output()
+        {
+            if out.status.success() {
+                let dir = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !dir.is_empty() && dir != "/" {
+                    let p = PathBuf::from(dir);
+                    let _ = std::fs::create_dir_all(&p);
+                    return p;
+                }
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            let p = PathBuf::from(home).join("Downloads");
+            let _ = std::fs::create_dir_all(&p);
+            return p;
+        }
+    }
+
+    let fallback = std::env::temp_dir().join("sora-downloads");
+    let _ = std::fs::create_dir_all(&fallback);
+    fallback
+}
+
+fn sanitize_filename(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | '\0' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            _ => c,
+        })
+        .collect();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        "download".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn unique_download_path(dir: &Path, filename: &str) -> PathBuf {
+    let safe = sanitize_filename(filename);
+    let candidate = dir.join(&safe);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let stem = Path::new(&safe)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("download");
+    let ext = Path::new(&safe)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("");
+    for idx in 1..10_000 {
+        let next_name = if ext.is_empty() {
+            format!("{stem} ({idx})")
+        } else {
+            format!("{stem} ({idx}).{ext}")
+        };
+        let next_path = dir.join(next_name);
+        if !next_path.exists() {
+            return next_path;
+        }
+    }
+    candidate
+}
+
+fn reveal_in_file_manager(path: &str) {
+    let target = PathBuf::from(path);
+    #[cfg(target_os = "windows")]
+    {
+        if target.exists() {
+            let _ = std::process::Command::new("explorer")
+                .arg(format!("/select,{}", target.display()))
+                .spawn();
+        } else if let Some(parent) = target.parent() {
+            let _ = std::process::Command::new("explorer").arg(parent).spawn();
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let dir = if target.is_dir() {
+            target
+        } else {
+            target
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(resolve_downloads_dir)
+        };
+        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+    }
+}
+
+fn emit_downloads_snapshot(force: bool) {
+    let maybe_payload = CEF_STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if !force {
+            if let Some(last) = st.last_download_emit {
+                if last.elapsed().as_millis() < 150 {
+                    return None;
+                }
+            }
+        }
+        st.last_download_emit = Some(Instant::now());
+        let list: Vec<Value> = st
+            .download_order
+            .iter()
+            .rev()
+            .filter_map(|id| st.downloads.get(id))
+            .map(|d| {
+                json!({
+                    "id": d.id,
+                    "filename": d.filename,
+                    "url": d.url,
+                    "savePath": d.save_path,
+                    "receivedBytes": d.received_bytes.max(0),
+                    "totalBytes": d.total_bytes.max(0),
+                    "speedBytesPerSec": d.speed_bytes_per_sec.max(0),
+                    "state": d.state,
+                })
+            })
+            .collect();
+        Some(Value::Array(list))
+    });
+    if let Some(payload) = maybe_payload {
+        emit_cef_ui_event("downloads", payload);
     }
 }
 
@@ -494,6 +667,73 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 );
             });
         }
+        IpcCommand::Download(dl_cmd) => match dl_cmd {
+            DownloadCommand::Pause { download_id } => {
+                CEF_STATE.with(|cell| {
+                    let mut st = cell.borrow_mut();
+                    let is_paused = st
+                        .downloads
+                        .get(&download_id)
+                        .map(|d| d.state == "paused")
+                        .unwrap_or(false);
+                    if let Some(cb) = st.download_callbacks.get(&download_id) {
+                        if is_paused {
+                            cb.resume();
+                        } else {
+                            cb.pause();
+                        }
+                    }
+                    if let Some(rec) = st.downloads.get_mut(&download_id) {
+                        rec.state = if is_paused {
+                            "inprogress".to_string()
+                        } else {
+                            "paused".to_string()
+                        };
+                    }
+                });
+                emit_downloads_snapshot(true);
+            }
+            DownloadCommand::Resume { download_id } => {
+                CEF_STATE.with(|cell| {
+                    let mut st = cell.borrow_mut();
+                    if let Some(cb) = st.download_callbacks.get(&download_id) {
+                        cb.resume();
+                    }
+                    if let Some(rec) = st.downloads.get_mut(&download_id) {
+                        rec.state = "inprogress".to_string();
+                    }
+                });
+                emit_downloads_snapshot(true);
+            }
+            DownloadCommand::Cancel { download_id } => {
+                CEF_STATE.with(|cell| {
+                    let mut st = cell.borrow_mut();
+                    if let Some(cb) = st.download_callbacks.remove(&download_id) {
+                        cb.cancel();
+                    }
+                    if let Some(rec) = st.downloads.get_mut(&download_id) {
+                        rec.state = "cancelled".to_string();
+                    }
+                });
+                emit_downloads_snapshot(true);
+            }
+            DownloadCommand::RevealInFolder { download_id } => {
+                let path = CEF_STATE.with(|cell| {
+                    let st = cell.borrow();
+                    st.downloads
+                        .get(&download_id)
+                        .map(|d| d.save_path.clone())
+                        .unwrap_or_else(|| download_id.clone())
+                });
+                std::thread::spawn(move || {
+                    reveal_in_file_manager(&path);
+                });
+            }
+            DownloadCommand::List => {
+                emit_downloads_snapshot(true);
+            }
+            _ => {}
+        },
         _ => {}
     }
 }
@@ -964,6 +1204,189 @@ wrap_load_handler! {
     }
 }
 
+wrap_download_handler! {
+    struct SoraTabDownloadHandler;
+
+    impl DownloadHandler {
+        fn can_download(
+            &self,
+            _browser: Option<&mut Browser>,
+            _url: Option<&CefString>,
+            _request_method: Option<&CefString>,
+        ) -> i32 {
+            1
+        }
+
+        fn on_before_download(
+            &self,
+            _browser: Option<&mut Browser>,
+            download_item: Option<&mut DownloadItem>,
+            suggested_name: Option<&CefString>,
+            callback: Option<&mut BeforeDownloadCallback>,
+        ) -> i32 {
+            let Some(item) = download_item else {
+                return 0;
+            };
+            let Some(cb) = callback else {
+                return 0;
+            };
+
+            let id = format!("dl-{}", item.id());
+            let url = CefString::from(&item.url()).to_string();
+            let raw_name = suggested_name
+                .map(|s| s.to_string())
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| {
+                    let s = CefString::from(&item.suggested_file_name()).to_string();
+                    if s.trim().is_empty() { None } else { Some(s) }
+                })
+                .unwrap_or_else(|| {
+                    url.split('?')
+                        .next()
+                        .and_then(|base| base.rsplit('/').next())
+                        .filter(|seg| !seg.is_empty())
+                        .unwrap_or("download")
+                        .to_string()
+                });
+
+            let downloads_dir = resolve_downloads_dir();
+            let target_path = unique_download_path(&downloads_dir, &raw_name);
+            let final_filename = target_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("download")
+                .to_string();
+            let target_str = target_path.to_string_lossy().to_string();
+
+            CEF_STATE.with(|cell| {
+                let mut st = cell.borrow_mut();
+                if !st.download_order.contains(&id) {
+                    st.download_order.push(id.clone());
+                }
+                st.downloads.insert(
+                    id.clone(),
+                    CefDownloadRecord {
+                        id,
+                        filename: final_filename,
+                        url,
+                        save_path: target_str.clone(),
+                        received_bytes: item.received_bytes(),
+                        total_bytes: item.total_bytes(),
+                        speed_bytes_per_sec: item.current_speed(),
+                        state: "inprogress".to_string(),
+                    },
+                );
+            });
+
+            let cef_target = CefString::from(target_str.as_str());
+            cb.cont(Some(&cef_target), 0);
+            emit_downloads_snapshot(true);
+            1
+        }
+
+        fn on_download_updated(
+            &self,
+            _browser: Option<&mut Browser>,
+            download_item: Option<&mut DownloadItem>,
+            callback: Option<&mut DownloadItemCallback>,
+        ) {
+            let Some(item) = download_item else {
+                return;
+            };
+            let id = format!("dl-{}", item.id());
+            let new_state = if item.is_complete() != 0 {
+                "completed"
+            } else if item.is_canceled() != 0 || item.is_interrupted() != 0 {
+                "cancelled"
+            } else if item.is_paused() != 0 {
+                "paused"
+            } else {
+                "inprogress"
+            };
+
+            let mut just_completed_name: Option<String> = None;
+            let mut state_changed = false;
+
+            CEF_STATE.with(|cell| {
+                let mut st = cell.borrow_mut();
+                if let Some(cb) = callback {
+                    if new_state == "inprogress" || new_state == "paused" {
+                        st.download_callbacks.insert(id.clone(), cb.clone());
+                    } else {
+                        st.download_callbacks.remove(&id);
+                    }
+                } else if new_state != "inprogress" && new_state != "paused" {
+                    st.download_callbacks.remove(&id);
+                }
+
+                let full_path = CefString::from(&item.full_path()).to_string();
+                let url = CefString::from(&item.url()).to_string();
+
+                if !st.download_order.contains(&id) {
+                    st.download_order.push(id.clone());
+                }
+
+                let prev_state = st
+                    .downloads
+                    .get(&id)
+                    .map(|d| d.state.clone())
+                    .unwrap_or_default();
+                if prev_state != new_state {
+                    state_changed = true;
+                }
+
+                let fallback_name = Path::new(&full_path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| "download".to_string());
+
+                let entry = st.downloads.entry(id.clone()).or_insert_with(|| CefDownloadRecord {
+                    id: id.clone(),
+                    filename: fallback_name.clone(),
+                    url: url.clone(),
+                    save_path: full_path.clone(),
+                    received_bytes: 0,
+                    total_bytes: 0,
+                    speed_bytes_per_sec: 0,
+                    state: new_state.to_string(),
+                });
+
+                if !full_path.is_empty() {
+                    entry.save_path = full_path;
+                    if let Some(n) = Path::new(&entry.save_path).file_name().and_then(|s| s.to_str()) {
+                        entry.filename = n.to_string();
+                    }
+                }
+                if !url.is_empty() {
+                    entry.url = url;
+                }
+                entry.received_bytes = item.received_bytes();
+                entry.total_bytes = item.total_bytes();
+                entry.speed_bytes_per_sec = if new_state == "inprogress" {
+                    item.current_speed()
+                } else {
+                    0
+                };
+                entry.state = new_state.to_string();
+
+                if state_changed && new_state == "completed" {
+                    just_completed_name = Some(entry.filename.clone());
+                }
+            });
+
+            emit_downloads_snapshot(state_changed);
+
+            if let Some(filename) = just_completed_name {
+                emit_cef_ui_event("ui", json!({ "type": "play-notification-sound" }));
+                std::thread::spawn(move || {
+                    default_browser::send_os_notification("İndirme Tamamlandı", &filename);
+                });
+            }
+        }
+    }
+}
+
 wrap_client! {
     struct SoraTabClient;
 
@@ -974,6 +1397,10 @@ wrap_client! {
 
         fn display_handler(&self) -> Option<DisplayHandler> {
             Some(SoraTabDisplayHandler::new())
+        }
+
+        fn download_handler(&self) -> Option<DownloadHandler> {
+            Some(SoraTabDownloadHandler::new())
         }
     }
 }
