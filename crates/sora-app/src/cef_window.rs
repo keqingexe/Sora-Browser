@@ -574,6 +574,15 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     }
                 });
             }
+            TabCommand::Stop { tab_id } => {
+                CEF_STATE.with(|c| {
+                    if let Some(bv) = c.borrow().tab_views.get(&tab_id) {
+                        if let Some(b) = bv.browser() {
+                            b.stop_load();
+                        }
+                    }
+                });
+            }
             TabCommand::GoBack { tab_id } => {
                 CEF_STATE.with(|c| {
                     if let Some(bv) = c.borrow().tab_views.get(&tab_id) {
@@ -854,6 +863,30 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     json!({ "type": "hardware-devices-data", "devices": devices }),
                 );
             });
+        }
+        IpcCommand::Device(DeviceCommand::Select {
+            request_id,
+            device_id,
+        }) => {
+            std::thread::spawn(move || {
+                let found = crate::hid_bridge::list_hid_devices()
+                    .into_iter()
+                    .find(|d| d.id == device_id || d.dev_name == device_id);
+                let req_json = serde_json::to_string(&request_id).unwrap_or_else(|_| "\"\"".to_string());
+                let dev_json = match found {
+                    Some(dev) => serde_json::to_string(&dev).unwrap_or_else(|_| "null".to_string()),
+                    None => "null".to_string(),
+                };
+                let js = format!("window.__SORA_HID_RESOLVE__?.({req_json}, {dev_json});");
+                let mut task = CefActiveTabEvalTask::new(js);
+                let _ = cef::post_task(ThreadId::UI, Some(&mut task));
+            });
+        }
+        IpcCommand::Device(DeviceCommand::Cancel { request_id }) => {
+            let req_json = serde_json::to_string(&request_id).unwrap_or_else(|_| "\"\"".to_string());
+            let js = format!("window.__SORA_HID_RESOLVE__?.({req_json}, null);");
+            let mut task = CefActiveTabEvalTask::new(js);
+            let _ = cef::post_task(ThreadId::UI, Some(&mut task));
         }
         IpcCommand::Download(dl_cmd) => match dl_cmd {
             DownloadCommand::Pause { download_id } => {
@@ -1317,6 +1350,188 @@ fn lookup_notification_permission(url: &str) -> &'static str {
     })
 }
 
+fn cef_webhid_bridge_script(server_port: u16) -> String {
+    format!(
+        r#"(function() {{
+  if (window.__SORA_WEBHID_BRIDGE__) return;
+  window.__SORA_WEBHID_BRIDGE__ = true;
+  const API = 'http://127.0.0.1:{server_port}/api/hid';
+  const pending = new Map();
+  const grantedDevices = new Map();
+
+  async function hidPost(endpoint, payload) {{
+    const res = await fetch(API + endpoint, {{
+      method: 'POST',
+      headers: {{ 'Content-Type': 'application/json' }},
+      body: JSON.stringify(payload || {{}})
+    }});
+    return await res.json();
+  }}
+
+  class SoraHIDDevice extends EventTarget {{
+    constructor(info) {{
+      super();
+      this._id = info.id;
+      this._info = info;
+      this.opened = false;
+      this.vendorId = Number(info.vendorId || 0);
+      this.productId = Number(info.productId || 0);
+      this.productName = String(info.productName || 'HID Device');
+      this.collections = Array.isArray(info.collections)
+        ? info.collections.map((c) => ({{
+            usagePage: Number(c.usagePage || 0),
+            usage: Number(c.usage || 0),
+            type: 1,
+            children: [],
+            inputReports: (c.reportIds || [0]).map((rid) => ({{ reportId: rid, items: [] }})),
+            outputReports: (c.reportIds || [0]).map((rid) => ({{ reportId: rid, items: [] }})),
+            featureReports: (c.reportIds || [0]).map((rid) => ({{ reportId: rid, items: [] }}))
+          }}))
+        : [];
+      this.oninputreport = null;
+      this._pollTimer = null;
+    }}
+
+    async open() {{
+      if (this.opened) return;
+      const res = await hidPost('/open', {{ deviceId: this._id }});
+      if (!res.ok) {{
+        throw new DOMException(res.error || 'Failed to open HID device', 'NotAllowedError');
+      }}
+      this.opened = true;
+      this._startPolling();
+    }}
+
+    async close() {{
+      this._stopPolling();
+      if (!this.opened) return;
+      this.opened = false;
+      try {{ await hidPost('/close', {{ deviceId: this._id }}); }} catch (_) {{}}
+    }}
+
+    async forget() {{
+      await this.close();
+      grantedDevices.delete(this._id);
+    }}
+
+    _startPolling() {{
+      if (this._pollTimer) return;
+      this._pollTimer = setInterval(async () => {{
+        if (!this.opened) return;
+        try {{
+          const res = await hidPost('/poll', {{ deviceId: this._id }});
+          if (res.ok && Array.isArray(res.reports)) {{
+            for (const pkt of res.reports) {{
+              const bytes = new Uint8Array(pkt.data || []);
+              const ev = new Event('inputreport');
+              ev.device = this;
+              ev.reportId = Number(pkt.reportId || 0);
+              ev.data = new DataView(bytes.buffer);
+              if (typeof this.oninputreport === 'function') {{
+                try {{ this.oninputreport(ev); }} catch (_) {{}}
+              }}
+              this.dispatchEvent(ev);
+            }}
+          }}
+        }} catch (_) {{}}
+      }}, 20);
+    }}
+
+    _stopPolling() {{
+      if (this._pollTimer) {{
+        clearInterval(this._pollTimer);
+        this._pollTimer = null;
+      }}
+    }}
+
+    async sendReport(reportId, data) {{
+      const view = ArrayBuffer.isView(data)
+        ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+        : new Uint8Array(data);
+      const res = await hidPost('/send-report', {{
+        deviceId: this._id,
+        reportId: Number(reportId || 0),
+        data: Array.from(view)
+      }});
+      if (!res.ok) throw new DOMException(res.error || 'sendReport failed', 'NotAllowedError');
+    }}
+
+    async sendFeatureReport(reportId, data) {{
+      const view = ArrayBuffer.isView(data)
+        ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+        : new Uint8Array(data);
+      const res = await hidPost('/send-feature', {{
+        deviceId: this._id,
+        reportId: Number(reportId || 0),
+        data: Array.from(view)
+      }});
+      if (!res.ok) throw new DOMException(res.error || 'sendFeatureReport failed', 'NotAllowedError');
+    }}
+
+    async receiveFeatureReport(reportId) {{
+      const res = await hidPost('/recv-feature', {{
+        deviceId: this._id,
+        reportId: Number(reportId || 0)
+      }});
+      if (!res.ok) throw new DOMException(res.error || 'receiveFeatureReport failed', 'NotAllowedError');
+      const bytes = new Uint8Array(res.data || []);
+      return new DataView(bytes.buffer);
+    }}
+  }}
+
+  window.__SORA_HID_RESOLVE__ = function(requestId, deviceInfo) {{
+    const cb = pending.get(requestId);
+    if (!cb) return;
+    pending.delete(requestId);
+    if (!deviceInfo) {{
+      cb.resolve([]);
+      return;
+    }}
+    let dev = grantedDevices.get(deviceInfo.id);
+    if (!dev) {{
+      dev = new SoraHIDDevice(deviceInfo);
+      grantedDevices.set(deviceInfo.id, dev);
+    }}
+    cb.resolve([dev]);
+  }};
+
+  const soraHid = Object.assign(new EventTarget(), {{
+    onconnect: null,
+    ondisconnect: null,
+    async getDevices() {{
+      return Array.from(grantedDevices.values());
+    }},
+    requestDevice(options) {{
+      const requestId = 'hid-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      const filters = (options && Array.isArray(options.filters)) ? options.filters : [];
+      return new Promise((resolve, reject) => {{
+        pending.set(requestId, {{ resolve, reject }});
+        try {{
+          console.info('__SORA_HID_REQUEST__:' + JSON.stringify({{
+            requestId,
+            origin: location.hostname || location.origin,
+            filters
+          }}));
+        }} catch (e) {{
+          pending.delete(requestId);
+          resolve([]);
+        }}
+      }});
+    }}
+  }});
+
+  try {{
+    Object.defineProperty(navigator, 'hid', {{
+      get: function() {{ return soraHid; }},
+      configurable: true
+    }});
+  }} catch (_) {{
+    try {{ navigator.hid = soraHid; }} catch (_) {{}}
+  }}
+}})();"#
+    )
+}
+
 fn cef_web_notification_bridge_script(initial_permission: &str) -> String {
     let perm_json =
         serde_json::to_string(initial_permission).unwrap_or_else(|_| "\"default\"".to_string());
@@ -1567,6 +1782,35 @@ wrap_display_handler! {
                 return 0;
             };
             let msg = msg_cef.to_string();
+            if let Some(payload_raw) = msg.strip_prefix("__SORA_HID_REQUEST__:") {
+                if let Ok(v) = serde_json::from_str::<Value>(payload_raw) {
+                    let request_id = v
+                        .get("requestId")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let origin = v
+                        .get("origin")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let filters = v.get("filters").cloned().unwrap_or(json!([]));
+                    std::thread::spawn(move || {
+                        let devices = crate::hid_bridge::list_hid_devices();
+                        emit_cef_ui_event(
+                            "ui",
+                            json!({
+                                "type": "hid-chooser-open",
+                                "requestId": request_id,
+                                "origin": origin,
+                                "filters": filters,
+                                "devices": devices
+                            }),
+                        );
+                    });
+                }
+                return 1;
+            }
             if let Some(origin) = msg.strip_prefix("__SORA_NOTIFY_PERM__:") {
                 let origin = origin.trim().to_string();
                 let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
@@ -1686,9 +1930,30 @@ wrap_display_handler! {
 }
 
 wrap_load_handler! {
-    struct SoraTabLoadHandler;
+    struct SoraTabLoadHandler {
+        tab_id: String,
+    }
 
     impl LoadHandler {
+        fn on_loading_state_change(
+            &self,
+            _browser: Option<&mut Browser>,
+            is_loading: i32,
+            can_go_back: i32,
+            can_go_forward: i32,
+        ) {
+            emit_cef_ui_event(
+                "ui",
+                json!({
+                    "type": "tab-loading-state",
+                    "tabId": self.tab_id,
+                    "isLoading": is_loading != 0,
+                    "canGoBack": can_go_back != 0,
+                    "canGoForward": can_go_forward != 0
+                }),
+            );
+        }
+
         fn on_load_start(
             &self,
             _browser: Option<&mut Browser>,
@@ -1705,11 +1970,19 @@ wrap_load_handler! {
             if !is_external_web_url(&url) || is_sensitive_auth_url(&url) {
                 return;
             }
+            let u = CefString::from("");
             let perm = lookup_notification_permission(&url);
             let notify_js = cef_web_notification_bridge_script(perm);
             let notify_code = CefString::from(notify_js.as_str());
-            let u = CefString::from("");
             frame.execute_java_script(Some(&notify_code), Some(&u), 0);
+
+            #[cfg(target_os = "linux")]
+            {
+                let port = CEF_STATE.with(|c| c.borrow().server_port);
+                let hid_js = cef_webhid_bridge_script(port);
+                let hid_code = CefString::from(hid_js.as_str());
+                frame.execute_java_script(Some(&hid_code), Some(&u), 0);
+            }
         }
 
         fn on_load_end(
@@ -1744,6 +2017,14 @@ wrap_load_handler! {
                 let notify_js = cef_web_notification_bridge_script(perm);
                 let notify_code = CefString::from(notify_js.as_str());
                 frame.execute_java_script(Some(&notify_code), Some(&u), 0);
+
+                #[cfg(target_os = "linux")]
+                {
+                    let port = CEF_STATE.with(|c| c.borrow().server_port);
+                    let hid_js = cef_webhid_bridge_script(port);
+                    let hid_code = CefString::from(hid_js.as_str());
+                    frame.execute_java_script(Some(&hid_code), Some(&u), 0);
+                }
 
                 // Inject cosmetic + YouTube ad-blocker script when Shield is enabled for this site
                 let host = extract_origin_host(&url);
@@ -2150,7 +2431,7 @@ wrap_client! {
 
     impl Client {
         fn load_handler(&self) -> Option<LoadHandler> {
-            Some(SoraTabLoadHandler::new())
+            Some(SoraTabLoadHandler::new(self.tab_id.clone()))
         }
 
         fn display_handler(&self) -> Option<DisplayHandler> {

@@ -6,6 +6,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { DevicePickerModal } from './components/DevicePickerModal';
 import { DownloadPanel } from './components/DownloadPanel';
 import { FindInPageBar } from './components/FindInPageBar';
+import { HidChooserPopover } from './components/HidChooserPopover';
 import { MediaControlPopover } from './components/MediaControlPopover';
 import { PermissionBanner } from './components/PermissionBanner';
 import { TopAddressBar } from './components/TopAddressBar';
@@ -18,6 +19,7 @@ import { useTranslation } from './i18n/LanguageContext';
 import { soraIpc } from './ipc/soraBridge';
 import type {
   HardwareDeviceInfo,
+  HidChooserOpenHostEvent,
   NotificationPermissionEntry,
   SiteSslCertInfo,
   UpdateStatusInfo,
@@ -247,6 +249,7 @@ export const App: React.FC = () => {
   >([]);
   const [updateStatus, setUpdateStatus] = useState<UpdateStatusInfo | null>(null);
   const [devicePickerOpen, setDevicePickerOpen] = useState(false);
+  const [hidChooserRequest, setHidChooserRequest] = useState<HidChooserOpenHostEvent | null>(null);
   const [hardwareDevices, setHardwareDevices] = useState<HardwareDeviceInfo[]>([]);
   const [siteSslModalCert, setSiteSslModalCert] = useState<SiteSslCertInfo | null>(null);
   const [extensionPopup, setExtensionPopup] = useState<{
@@ -364,6 +367,20 @@ export const App: React.FC = () => {
         setNotificationPermissions(ev.sites);
       } else if (ev.type === 'play-notification-sound') {
         playModernNotificationChime();
+      } else if (ev.type === 'hid-chooser-open') {
+        setHidChooserRequest(ev);
+      } else if (ev.type === 'tab-loading-state') {
+        setTabs((prev) =>
+          prev.map((tab) =>
+            tab.id === ev.tabId
+              ? {
+                  ...tab,
+                  isLoading: ev.isLoading,
+                  loadProgress: ev.isLoading ? 65 : 100,
+                }
+              : tab
+          )
+        );
       } else if (ev.type === 'update-status' && ev.status) {
         setUpdateStatus(ev.status);
       } else if (ev.type === 'hardware-devices-data' && Array.isArray(ev.devices)) {
@@ -530,6 +547,7 @@ export const App: React.FC = () => {
       bookmarksOpen ||
       findOpen ||
       devicePickerOpen ||
+      Boolean(hidChooserRequest) ||
       Boolean(siteSslModalCert) ||
       Boolean(extensionPopup) ||
       Boolean(permissionRequest) ||
@@ -544,6 +562,7 @@ export const App: React.FC = () => {
     bookmarksOpen,
     findOpen,
     devicePickerOpen,
+    hidChooserRequest,
     siteSslModalCert,
     extensionPopup,
     permissionRequest,
@@ -1267,6 +1286,14 @@ export const App: React.FC = () => {
           onBack={handleBack}
           onForward={handleForward}
           onReload={handleReload}
+          onStopLoad={() => {
+            soraIpc.send({ domain: 'tab', payload: { action: 'stop', tab_id: activeTab.id } });
+            setTabs((prev) =>
+              prev.map((tab) =>
+                tab.id === activeTab.id ? { ...tab, isLoading: false, loadProgress: 100 } : tab
+              )
+            );
+          }}
           onOpenUrlBar={() => setCommandPaletteOpen(true)}
           onToggleShield={handleToggleShield}
           onToggleShieldPanel={handleToggleShieldPanel}
@@ -1319,6 +1346,14 @@ export const App: React.FC = () => {
               }
             }}
             onNavigate={handleNavigate}
+            onStopLoad={() => {
+              soraIpc.send({ domain: 'tab', payload: { action: 'stop', tab_id: activeTab.id } });
+              setTabs((prev) =>
+                prev.map((tab) =>
+                  tab.id === activeTab.id ? { ...tab, isLoading: false, loadProgress: 100 } : tab
+                )
+              );
+            }}
             onToggleBookmark={() => {
               if (bookmarks.some((b) => b.url === activeTab.url)) {
                 handleRemoveBookmarkByUrl(activeTab.url);
@@ -1567,6 +1602,24 @@ export const App: React.FC = () => {
           soraIpc.send({
             domain: 'media',
             payload: { action: 'transport', tab_id: activeTab.id, control },
+          });
+        }}
+      />
+
+      <HidChooserPopover
+        request={hidChooserRequest}
+        onSelect={(requestId, deviceId) => {
+          setHidChooserRequest(null);
+          soraIpc.send({
+            domain: 'device',
+            payload: { action: 'select', request_id: requestId, device_id: deviceId },
+          });
+        }}
+        onCancel={(requestId) => {
+          setHidChooserRequest(null);
+          soraIpc.send({
+            domain: 'device',
+            payload: { action: 'cancel', request_id: requestId },
           });
         }}
       />

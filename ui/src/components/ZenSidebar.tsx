@@ -73,6 +73,7 @@ interface ZenSidebarProps {
   onBack: () => void;
   onForward: () => void;
   onReload: () => void;
+  onStopLoad?: () => void;
   onOpenUrlBar: () => void;
   onToggleShield: () => void;
   onToggleShieldPanel: () => void;
@@ -150,6 +151,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
   onBack,
   onForward,
   onReload,
+  onStopLoad,
   onOpenUrlBar: _onOpenUrlBar,
   onToggleShield,
   onToggleShieldPanel,
@@ -236,13 +238,23 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
               >
                 <ArrowRight className="h-4 w-4" />
               </button>
-              <button
-                onClick={onReload}
-                title={t('reload')}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)]"
-              >
-                <RotateCw className="h-3.5 w-3.5" />
-              </button>
+              {activeTab.isLoading && onStopLoad ? (
+                <button
+                  onClick={onStopLoad}
+                  title="Yüklemeyi Durdur"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--v-accent-soft)] text-[var(--v-accent-to)] transition-colors hover:bg-[var(--v-accent-solid)] hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : (
+                <button
+                  onClick={onReload}
+                  title={t('reload')}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)]"
+                >
+                  <RotateCw className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
 
             <button
@@ -259,13 +271,23 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
           </div>
         ) : (
           <div className="flex justify-center">
-            <button
-              onClick={onReload}
-              title="Yenile"
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)]"
-            >
-              <RotateCw className="h-4 w-4" />
-            </button>
+            {activeTab.isLoading && onStopLoad ? (
+              <button
+                onClick={onStopLoad}
+                title="Yüklemeyi Durdur"
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--v-accent-soft)] text-[var(--v-accent-to)] transition-colors hover:bg-[var(--v-accent-solid)] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            ) : (
+              <button
+                onClick={onReload}
+                title={t('reload')}
+                className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)]"
+              >
+                <RotateCw className="h-4 w-4" />
+              </button>
+            )}
           </div>
         )}
 

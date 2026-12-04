@@ -13,6 +13,7 @@ interface TopAddressBarProps {
   updateStatus?: UpdateStatusInfo | null;
   onInstallUpdate?: () => void;
   onNavigate: (input: string) => void;
+  onStopLoad?: () => void;
   onToggleBookmark: () => void;
   onCreateDesktopShortcut?: () => void;
   onRemoveHistoryEntry: (id: string) => void;
@@ -48,6 +49,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
   updateStatus = null,
   onInstallUpdate,
   onNavigate,
+  onStopLoad,
   onToggleBookmark,
   onCreateDesktopShortcut,
   onRemoveHistoryEntry,
@@ -444,6 +446,23 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
             >
               Ctrl+K
             </button>
+          )}
+
+          {/* Live Loading Spinner + Stop Loading Button */}
+          {activeTab.isLoading && (
+            <div className="flex shrink-0 items-center gap-1">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--v-accent-to)]" />
+              {onStopLoad && (
+                <button
+                  type="button"
+                  onClick={onStopLoad}
+                  title="Yüklemeyi Durdur"
+                  className="flex h-6 w-6 items-center justify-center rounded-lg bg-[var(--v-accent-soft)] text-[var(--v-accent-to)] transition-colors hover:bg-[var(--v-accent-solid)] hover:text-white"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
           )}
 
           {/* Create Desktop Shortcut Button (visible on real http/https websites) */}

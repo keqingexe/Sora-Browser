@@ -11,6 +11,7 @@ mod assets;
 #[cfg(feature = "cef-native")]
 mod cef_window;
 mod default_browser;
+mod hid_bridge;
 mod media;
 mod runtime;
 mod server;

@@ -135,6 +135,77 @@ fn handle_connection(
         return;
     }
 
+    // Native WebHID Bridge endpoints (`/api/hid/*`) for ATK Hub, VGN, Wooting, VIA, QMK, etc.
+    if path.starts_with("/api/hid/") {
+        let body = request.split("\r\n\r\n").nth(1).unwrap_or("").trim();
+        let req_val: serde_json::Value = serde_json::from_str(body).unwrap_or(serde_json::json!({}));
+        let device_id = req_val
+            .get("deviceId")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let report_id = req_val
+            .get("reportId")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as u8;
+        let data_bytes: Vec<u8> = req_val
+            .get("data")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| x.as_u64().map(|n| n as u8))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let response_json = match path {
+            "/api/hid/devices" => serde_json::json!({
+                "ok": true,
+                "devices": crate::hid_bridge::list_hid_devices()
+            })
+            .to_string(),
+            "/api/hid/open" => match crate::hid_bridge::open_device(device_id) {
+                Ok(()) => serde_json::json!({ "ok": true }).to_string(),
+                Err(err) => serde_json::json!({ "ok": false, "error": err }).to_string(),
+            },
+            "/api/hid/close" => match crate::hid_bridge::close_device(device_id) {
+                Ok(()) => serde_json::json!({ "ok": true }).to_string(),
+                Err(err) => serde_json::json!({ "ok": false, "error": err }).to_string(),
+            },
+            "/api/hid/send-report" => {
+                match crate::hid_bridge::send_report(device_id, report_id, &data_bytes) {
+                    Ok(()) => serde_json::json!({ "ok": true }).to_string(),
+                    Err(err) => serde_json::json!({ "ok": false, "error": err }).to_string(),
+                }
+            }
+            "/api/hid/send-feature" => {
+                match crate::hid_bridge::send_feature_report(device_id, report_id, &data_bytes) {
+                    Ok(()) => serde_json::json!({ "ok": true }).to_string(),
+                    Err(err) => serde_json::json!({ "ok": false, "error": err }).to_string(),
+                }
+            }
+            "/api/hid/recv-feature" => {
+                match crate::hid_bridge::receive_feature_report(device_id, report_id) {
+                    Ok(bytes) => serde_json::json!({ "ok": true, "data": bytes }).to_string(),
+                    Err(err) => serde_json::json!({ "ok": false, "error": err }).to_string(),
+                }
+            }
+            "/api/hid/poll" => serde_json::json!({
+                "ok": true,
+                "reports": crate::hid_bridge::poll_input_reports(device_id)
+            })
+            .to_string(),
+            _ => serde_json::json!({ "ok": false, "error": "Unknown HID endpoint" }).to_string(),
+        };
+
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: {}\r\n\r\n",
+            response_json.len()
+        );
+        let _ = stream.write_all(header.as_bytes());
+        let _ = stream.write_all(response_json.as_bytes());
+        return;
+    }
+
     if method == "POST" && path == "/api/ipc" {
         let body = request.split("\r\n\r\n").nth(1).unwrap_or("").trim();
         let response_json = match serde_json::from_str::<IpcCommand>(body) {

@@ -71,6 +71,7 @@ export type IpcCommand =
   | { domain: 'tab'; payload: { action: 'goBack'; tab_id: string } }
   | { domain: 'tab'; payload: { action: 'goForward'; tab_id: string } }
   | { domain: 'tab'; payload: { action: 'reload'; tab_id: string; ignore_cache: boolean } }
+  | { domain: 'tab'; payload: { action: 'stop'; tab_id: string } }
   | {
       domain: 'tab';
       payload: { action: 'sleep'; tab_id: string; thumbnail_data_url?: string | null };
@@ -317,6 +318,42 @@ export interface SiteSslCertInfo {
   fingerprint256: string;
 }
 
+export interface NativeHidDeviceRecord {
+  id: string;
+  devName: string;
+  path: string;
+  productName: string;
+  vendorId: number;
+  productId: number;
+  accessible: boolean;
+  collections: Array<{
+    usagePage: number;
+    usage: number;
+    reportIds: number[];
+  }>;
+}
+
+export interface HidChooserOpenHostEvent {
+  type: 'hid-chooser-open';
+  requestId: string;
+  origin: string;
+  filters: Array<{
+    vendorId?: number;
+    productId?: number;
+    usagePage?: number;
+    usage?: number;
+  }>;
+  devices: NativeHidDeviceRecord[];
+}
+
+export interface TabLoadingStateHostEvent {
+  type: 'tab-loading-state';
+  tabId: string;
+  isLoading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+}
+
 export type UiHostEvent =
   | ShieldBlockedHostEvent
   | OpenUrlNewTabHostEvent
@@ -328,6 +365,8 @@ export type UiHostEvent =
   | CookiesImportedHostEvent
   | NotificationPermissionsDataHostEvent
   | PlayNotificationSoundHostEvent
+  | HidChooserOpenHostEvent
+  | TabLoadingStateHostEvent
   | { type: 'update-status'; status: UpdateStatusInfo }
   | { type: 'update-install-result'; ok: boolean; path?: string; error?: string }
   | { type: 'hardware-devices-data'; devices: HardwareDeviceInfo[] }
