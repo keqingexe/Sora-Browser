@@ -67,6 +67,7 @@ jobs:
                    "$DEB_ROOT/opt/sora-browser" \
                    "$DEB_ROOT/usr/bin" \
                    "$DEB_ROOT/usr/share/applications" \
+                   "$DEB_ROOT/usr/share/pixmaps" \
                    "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps" \
                    "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps"
           cp -rf "$RUNNER_TEMP/cef/"* "$DEB_ROOT/opt/sora-browser/"
@@ -81,6 +82,14 @@ jobs:
           chmod 755 "$DEB_ROOT/usr/bin/sora-browser"
           cp ui/src/assets/logo.svg "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps/sora-browser.svg"
           rsvg-convert -w 256 -h 256 ui/src/assets/logo.svg -o "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/sora-browser.png"
+          cp "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/sora-browser.png" "$DEB_ROOT/usr/share/pixmaps/sora-browser.png"
+          cat > "$DEB_ROOT/DEBIAN/postinst" << 'EOF'
+          #!/usr/bin/env sh
+          set -e
+          gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
+          update-desktop-database /usr/share/applications 2>/dev/null || true
+          EOF
+          chmod 755 "$DEB_ROOT/DEBIAN/postinst"
           cat > "$DEB_ROOT/usr/share/applications/sora-browser.desktop" << 'EOF'
           [Desktop Entry]
           Version=1.0

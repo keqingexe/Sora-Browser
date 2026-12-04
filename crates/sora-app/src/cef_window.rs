@@ -995,6 +995,7 @@ wrap_app! {
             ];
             #[cfg(target_os = "linux")]
             {
+                switches.push(("class", Some("sora-browser")));
                 switches.push(("no-sandbox", None));
                 switches.push(("disable-gpu-sandbox", None));
                 switches.push(("disable-gpu-vsync", None));
@@ -2099,10 +2100,19 @@ wrap_client! {
     }
 }
 
+const SORA_WINDOW_ICON_PNG: &[u8] = include_bytes!("../assets/sora-icon-256.png");
+
 wrap_browser_view_delegate! {
     struct SoraBrowserViewDelegate {}
 
-    impl ViewDelegate {}
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            Size {
+                width: 1360,
+                height: 860,
+            }
+        }
+    }
 
     impl BrowserViewDelegate {
         fn browser_runtime_style(&self) -> RuntimeStyle {
@@ -2142,6 +2152,12 @@ wrap_window_delegate! {
             };
             let title = CefString::from("Sora Browser");
             window.set_title(Some(&title));
+            if let Some(mut icon) = cef::image_create() {
+                if icon.add_png(1.0, Some(SORA_WINDOW_ICON_PNG)) != 0 {
+                    window.set_window_icon(Some(&mut icon));
+                    window.set_window_app_icon(Some(&mut icon));
+                }
+            }
             window.set_background_color(0xFF0A0C12);
             let initial_size = Size {
                 width: 1360,
