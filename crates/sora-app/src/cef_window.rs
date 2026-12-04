@@ -529,7 +529,13 @@ fn ensure_tab_browser_view(tab_id: &str, url: &str) {
         ) {
             if let Some(ref window) = st.window {
                 let mut view: View = (&bv).into();
-                window.add_child_view(Some(&mut view));
+                // Insert tab_views BELOW popover_view (index 1, right above ui_view at index 0)
+                // so popover_view ALWAYS stays on top without ever needing remove/add re-ordering!
+                if st.popover_view.is_some() {
+                    window.add_child_view_at(Some(&mut view), 1);
+                } else {
+                    window.add_child_view(Some(&mut view));
+                }
             }
             bv.set_visible(0);
             st.tab_views.insert(tab_id.to_string(), bv);
@@ -572,34 +578,29 @@ fn show_floating_popover(kind: &str, dx: i32, dy: i32, w: i32, h: i32) {
         (st.server_port, st.popover_view.clone(), st.window.clone())
     });
 
-    let url_str = format!("http://127.0.0.1:{port}/?popover={kind}&t={}", SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
-
     if let Some(pv) = existing_view {
-        // Re-order popover_view to the very top of main_window's child views (above active tab_view!)
-        if let Some(ref win) = main_win {
-            let mut view: View = (&pv).into();
-            win.remove_child_view(Some(&mut view));
-            win.add_child_view(Some(&mut view));
-        }
+        // NEVER remove/add child view here — doing so triggers CEF FillLayout which briefly
+        // shifts the active web page! popover_view is already permanently on top of tab_views.
         pv.set_bounds(Some(&target));
         pv.set_visible(1);
         if let Some(browser) = pv.browser() {
             if let Some(frame) = browser.main_frame() {
-                let u = CefString::from(url_str.as_str());
-                frame.load_url(Some(&u));
+                let js = format!("window.__SORA_POPOVER_SWITCH__?.({:?});", kind);
+                let code = CefString::from(js.as_str());
+                let u = CefString::from("");
+                frame.execute_java_script(Some(&code), Some(&u), 0);
             }
         }
-        sync_cef_layout_and_tabs();
-        let mut t1 = CefLayoutSyncTask::new();
-        let _ = cef::post_delayed_task(ThreadId::UI, Some(&mut t1), 20);
-        let mut t2 = CefLayoutSyncTask::new();
-        let _ = cef::post_delayed_task(ThreadId::UI, Some(&mut t2), 90);
         return;
     }
 
+    let url_str = format!("http://127.0.0.1:{port}/?popover={kind}");
     let mut client = SoraUiClient::new();
     let u = CefString::from(url_str.as_str());
-    let browser_settings = BrowserSettings::default();
+    let browser_settings = BrowserSettings {
+        background_color: 0,
+        ..Default::default()
+    };
     let mut bv_delegate = SoraPopoverViewDelegate::new();
     if let Some(bv) = cef::browser_view_create(
         Some(&mut client),
@@ -609,6 +610,7 @@ fn show_floating_popover(kind: &str, dx: i32, dy: i32, w: i32, h: i32) {
         None,
         Some(&mut bv_delegate),
     ) {
+        bv.set_background_color(0);
         if let Some(ref win) = main_win {
             let mut view: View = (&bv).into();
             win.add_child_view(Some(&mut view));
@@ -619,10 +621,6 @@ fn show_floating_popover(kind: &str, dx: i32, dy: i32, w: i32, h: i32) {
             cell.borrow_mut().popover_view = Some(bv);
         });
         sync_cef_layout_and_tabs();
-        let mut t1 = CefLayoutSyncTask::new();
-        let _ = cef::post_delayed_task(ThreadId::UI, Some(&mut t1), 20);
-        let mut t2 = CefLayoutSyncTask::new();
-        let _ = cef::post_delayed_task(ThreadId::UI, Some(&mut t2), 90);
     }
 }
 
@@ -2771,11 +2769,38 @@ wrap_window_delegate! {
             if let Some(bv) = self.browser_view.borrow().as_ref() {
                 let mut view: View = bv.into();
                 window.add_child_view(Some(&mut view));
-                CEF_STATE.with(|c| {
+                let port = CEF_STATE.with(|c| {
                     let mut st = c.borrow_mut();
                     st.window = Some(window.clone());
                     st.ui_view = Some(bv.clone());
+                    st.server_port
                 });
+                // Pre-create popover_view hidden at the very top Z-order so opening/closing
+                // popovers NEVER triggers add_child_view / FillLayout or shifts the web page!
+                let pop_url = format!("http://127.0.0.1:{port}/?popover=media");
+                let mut pop_client = SoraUiClient::new();
+                let u = CefString::from(pop_url.as_str());
+                let pop_settings = BrowserSettings {
+                    background_color: 0,
+                    ..Default::default()
+                };
+                let mut pop_delegate = SoraPopoverViewDelegate::new();
+                if let Some(pv) = cef::browser_view_create(
+                    Some(&mut pop_client),
+                    Some(&u),
+                    Some(&pop_settings),
+                    None,
+                    None,
+                    Some(&mut pop_delegate),
+                ) {
+                    pv.set_background_color(0);
+                    let mut pview: View = (&pv).into();
+                    window.add_child_view(Some(&mut pview));
+                    pv.set_visible(0);
+                    CEF_STATE.with(|c| {
+                        c.borrow_mut().popover_view = Some(pv);
+                    });
+                }
             }
             window.show();
             window.layout();
