@@ -1,13 +1,22 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  Archive,
+  Check,
   Download,
+  File as FileIcon,
+  FileAudio,
+  FileImage,
+  FileText,
+  FileVideo,
   FolderOpen,
   Headphones,
+  Package,
   Pause,
   PictureInPicture2,
   Play,
   Radio,
+  RotateCcw,
   SkipBack,
   SkipForward,
   Volume2,
@@ -44,8 +53,61 @@ function formatBytes(bytes: number): string {
   return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
 }
 
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+function fileVisual(name: string): { Icon: React.ElementType; tint: string } {
+  const ext = name.split('.').pop()?.toLowerCase() ?? '';
+  if (['mp4', 'mkv', 'webm', 'mov', 'avi'].includes(ext)) return { Icon: FileVideo, tint: '#f472b6' };
+  if (['mp3', 'wav', 'flac', 'ogg', 'm4a', 'opus'].includes(ext)) return { Icon: FileAudio, tint: '#a78bfa' };
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'].includes(ext)) return { Icon: FileImage, tint: '#34d399' };
+  if (['zip', 'rar', '7z', 'tar', 'gz', 'xz', 'zst'].includes(ext)) return { Icon: Archive, tint: '#fbbf24' };
+  if (['deb', 'rpm', 'appimage', 'exe', 'msi', 'dmg', 'flatpak'].includes(ext)) return { Icon: Package, tint: '#60a5fa' };
+  if (['pdf', 'txt', 'md', 'doc', 'docx', 'odt'].includes(ext)) return { Icon: FileText, tint: '#f87171' };
+  return { Icon: FileIcon, tint: '#94a3b8' };
+}
+
+const spring = { type: 'spring' as const, stiffness: 460, damping: 32, mass: 0.6 };
+
+/** Shared header used by every popover kind. */
+const PopHeader: React.FC<{
+  icon: React.ReactNode;
+  title: string;
+  subtitle?: React.ReactNode;
+  onClose: () => void;
+  closeLabel: string;
+}> = ({ icon, title, subtitle, onClose, closeLabel }) => (
+  <div className="flex items-center justify-between gap-3 px-4 pb-3 pt-3.5">
+    <div className="flex min-w-0 items-center gap-3">
+      <div className="sora-accent-gradient flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] shadow-[0_6px_16px_-4px_var(--v-accent-glow)]">
+        {icon}
+      </div>
+      <div className="min-w-0 leading-tight">
+        <div className="truncate text-[13px] font-semibold tracking-[-0.01em] text-[var(--v-text)]">
+          {title}
+        </div>
+        {subtitle && (
+          <div className="mt-0.5 truncate text-[11px] text-[var(--v-muted)]">{subtitle}</div>
+        )}
+      </div>
+    </div>
+    <button
+      type="button"
+      title={closeLabel}
+      onClick={onClose}
+      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-[var(--v-muted)] transition-all hover:rotate-90 hover:bg-white/[0.12] hover:text-[var(--v-text)] active:scale-90"
+    >
+      <X className="h-3.5 w-3.5" />
+    </button>
+  </div>
+);
+
 export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: initialKind }) => {
-  // Ensures theme CSS variables (--v-surface, --v-accent-*, etc.) stay synced on documentElement
   useSettings();
   const { t } = useTranslation();
 
@@ -54,12 +116,12 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
   const [hidRequest, setHidRequest] = useState<HidChooserOpenHostEvent | null>(null);
   const [downloads, setDownloads] = useState<DownloadEntry[]>([]);
   const [mediaTabId, setMediaTabId] = useState<string>('tab-welcome');
+  const [mediaUrl, setMediaUrl] = useState<string>('');
   const [volumeBoost, setVolumeBoost] = useState<number>(100);
   const [bassBoost, setBassBoost] = useState<boolean>(false);
   const [muted, setMuted] = useState<boolean>(false);
   const [audioOnly, setAudioOnly] = useState<boolean>(false);
 
-  // Make document transparent so rounded corners & glassmorphism show cleanly without black corner triangles
   useEffect(() => {
     document.documentElement.style.background = 'transparent';
     document.body.style.background = 'transparent';
@@ -71,9 +133,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
       const res = await fetch('/api/popover-state', { cache: 'no-store' });
       const json = await res.json();
       if (!json) return;
-      if (json.hidRequest) {
-        setHidRequest(json.hidRequest);
-      }
+      if (json.hidRequest) setHidRequest(json.hidRequest);
       if (Array.isArray(json.downloads)) {
         setDownloads(
           json.downloads.map((item: Record<string, unknown>) => ({
@@ -89,20 +149,18 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
         );
       }
       if (json.media && typeof json.media === 'object') {
-        if (typeof json.media.tabId === 'string' && json.media.tabId) {
-          setMediaTabId(json.media.tabId);
-        }
+        if (typeof json.media.tabId === 'string' && json.media.tabId) setMediaTabId(json.media.tabId);
+        if (typeof json.media.url === 'string') setMediaUrl(json.media.url);
         if (typeof json.media.volumeBoost === 'number') setVolumeBoost(json.media.volumeBoost);
         if (typeof json.media.bassBoost === 'boolean') setBassBoost(json.media.bassBoost);
         if (typeof json.media.muted === 'boolean') setMuted(json.media.muted);
         if (typeof json.media.audioOnly === 'boolean') setAudioOnly(json.media.audioOnly);
       }
     } catch {
-      // Ignore transient poll errors
+      // ignore transient poll errors
     }
   }, []);
 
-  // Instant 0ms switch hook invoked from Rust CEF host without reloading the page
   useEffect(() => {
     window.__SORA_POPOVER_SWITCH__ = (nextKind: PopoverKind) => {
       setKind(nextKind);
@@ -117,200 +175,218 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
   useEffect(() => {
     void loadState();
     const timer = window.setInterval(() => void loadState(), kind === 'downloads' ? 500 : 1200);
-    return () => {
-      window.clearInterval(timer);
-    };
+    return () => window.clearInterval(timer);
   }, [kind, loadState]);
+
+  const closeCurrent = useCallback(() => {
+    if (kind === 'hid' && hidRequest) {
+      soraIpc.send({ domain: 'device', payload: { action: 'cancel', request_id: hidRequest.requestId } });
+    } else if (kind === 'media') {
+      soraIpc.send({ domain: 'window', payload: { action: 'closeMediaPopover' } });
+    } else {
+      soraIpc.send({ domain: 'window', payload: { action: 'closeDownloadsPopover' } });
+    }
+  }, [kind, hidRequest]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (kind === 'hid' && hidRequest) {
-          soraIpc.send({
-            domain: 'device',
-            payload: { action: 'cancel', request_id: hidRequest.requestId },
-          });
-        } else if (kind === 'media') {
-          soraIpc.send({ domain: 'window', payload: { action: 'closeMediaPopover' } });
-        } else {
-          soraIpc.send({ domain: 'window', payload: { action: 'closeDownloadsPopover' } });
-        }
-      }
+      if (e.key === 'Escape') closeCurrent();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [kind, hidRequest]);
+  }, [closeCurrent]);
 
-  const cardShellStyle: React.CSSProperties = {
-    background:
-      'radial-gradient(120% 90% at 10% 0%, var(--v-accent-soft) 0%, transparent 58%), linear-gradient(160deg, color-mix(in srgb, var(--v-surface) 92%, white 8%) 0%, color-mix(in srgb, var(--v-bg) 94%, transparent 6%) 100%)',
-    boxShadow:
-      'inset 0 1px 0 rgba(255,255,255,0.14), inset 0 0 28px rgba(0,0,0,0.35), 0 18px 42px rgba(0,0,0,0.55)',
-  };
+  const shellClass =
+    'sora-pop flex h-screen w-screen flex-col overflow-hidden rounded-[14px] text-[var(--v-text)]';
 
+  /* ---------------------------------- HID ---------------------------------- */
   if (kind === 'hid') {
     return (
       <motion.div
         key={`hid-${animKey}`}
-        initial={{ opacity: 0, scale: 0.94, y: -8 }}
+        initial={{ opacity: 0, scale: 0.96, y: -6 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: 'spring', stiffness: 420, damping: 30, mass: 0.7 }}
-        style={cardShellStyle}
-        className="relative h-screen w-screen overflow-hidden border-[1.5px] border-[var(--v-accent-border)] backdrop-blur-2xl"
+        transition={spring}
+        className={shellClass}
       >
-        <div className="sora-accent-gradient h-[2px] w-full opacity-90" />
-        <div className="h-[calc(100%-2px)] w-full">
-          <HidChooserPopover
-            standalone
-            request={hidRequest}
-            onSelect={(requestId, deviceId) => {
-              soraIpc.send({
-                domain: 'device',
-                payload: { action: 'select', request_id: requestId, device_id: deviceId },
-              });
-            }}
-            onCancel={(requestId) => {
-              soraIpc.send({
-                domain: 'device',
-                payload: { action: 'cancel', request_id: requestId },
-              });
-            }}
-          />
-        </div>
+        <HidChooserPopover
+          standalone
+          request={hidRequest}
+          onSelect={(requestId, deviceId) =>
+            soraIpc.send({ domain: 'device', payload: { action: 'select', request_id: requestId, device_id: deviceId } })
+          }
+          onCancel={(requestId) =>
+            soraIpc.send({ domain: 'device', payload: { action: 'cancel', request_id: requestId } })
+          }
+        />
       </motion.div>
     );
   }
 
+  /* ------------------------------- Downloads ------------------------------- */
   if (kind === 'downloads') {
+    const activeCount = downloads.filter((d) => d.status === 'inprogress').length;
     return (
       <motion.div
         key={`downloads-${animKey}`}
-        initial={{ opacity: 0, scale: 0.94, y: 8 }}
+        initial={{ opacity: 0, scale: 0.96, y: 6 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: 'spring', stiffness: 420, damping: 30, mass: 0.7 }}
-        style={cardShellStyle}
-        className="relative flex h-screen w-screen flex-col overflow-hidden border-[1.5px] border-[var(--v-accent-border)] text-[var(--v-text)] backdrop-blur-2xl"
+        transition={spring}
+        className={shellClass}
       >
-        {/* Top luminous accent bar */}
-        <div className="sora-accent-gradient h-[2px] w-full shrink-0 opacity-90" />
+        <PopHeader
+          icon={<Download className="h-4 w-4" />}
+          title={t('downloads')}
+          subtitle={
+            downloads.length > 0 ? (
+              <span className="flex items-center gap-1.5">
+                <span>{downloads.length}</span>
+                {activeCount > 0 && (
+                  <>
+                    <span className="opacity-40">•</span>
+                    <span className="inline-flex items-center gap-1 text-[var(--v-accent-to)]">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--v-accent-to)]" />
+                      {activeCount}
+                    </span>
+                  </>
+                )}
+              </span>
+            ) : undefined
+          }
+          onClose={closeCurrent}
+          closeLabel={t('close')}
+        />
+        <div className="mx-4 h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
 
-        <div className="flex items-center justify-between border-b border-white/10 bg-white/[0.02] px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--v-accent-border)] bg-[var(--v-accent-soft)] text-[var(--v-accent-to)] shadow-sm">
-              <Download className="h-3.5 w-3.5" />
-            </span>
-            <span className="font-serif text-sm font-semibold tracking-wide text-[var(--v-text)]">
-              {t('downloads')}
-            </span>
-          </div>
-          <button
-            type="button"
-            title={t('close')}
-            onClick={() =>
-              soraIpc.send({ domain: 'window', payload: { action: 'closeDownloadsPopover' } })
-            }
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-transparent text-[var(--v-muted)] transition-all hover:border-white/10 hover:bg-white/10 hover:text-[var(--v-text)] active:scale-95"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        <div className="flex-1 space-y-2 overflow-y-auto p-3.5">
+        <div className="flex-1 space-y-1.5 overflow-y-auto px-2.5 py-2.5">
           {downloads.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2.5 text-center">
-              <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--v-accent-border)] bg-[var(--v-accent-soft)] text-[var(--v-accent-to)] opacity-85">
-                <Download className="h-5 w-5" />
-              </span>
-              <span className="text-xs font-medium text-[var(--v-muted)]">
-                {t('noDownloadsYet')}
-              </span>
+            <div className="flex h-full flex-col items-center justify-center gap-3 pb-4 text-center">
+              <div className="relative">
+                <div className="absolute inset-0 rounded-full bg-[var(--v-accent-glow)] blur-xl" />
+                <div className="relative flex h-14 w-14 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04]">
+                  <Download className="h-6 w-6 text-[var(--v-accent-to)]" />
+                </div>
+              </div>
+              <span className="text-[12px] font-medium text-[var(--v-muted)]">{t('noDownloadsYet')}</span>
             </div>
           ) : (
-            downloads.map((dl) => {
+            downloads.map((dl, idx) => {
               const pct =
                 dl.totalBytes > 0
                   ? Math.min(100, Math.round((dl.receivedBytes / dl.totalBytes) * 100))
                   : dl.status === 'completed'
                     ? 100
                     : 0;
+              const { Icon, tint } = fileVisual(dl.filename);
+              const running = dl.status === 'inprogress';
+              const paused = dl.status === 'paused';
+              const done = dl.status === 'completed';
+              const cancelled = dl.status === 'cancelled';
               return (
-                <div
+                <motion.div
                   key={dl.id}
-                  className="rounded-xl border border-white/10 bg-white/[0.045] p-2.5 backdrop-blur-md transition-colors hover:border-[var(--v-accent-border)] hover:bg-white/[0.07]"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ ...spring, delay: Math.min(idx, 6) * 0.03 }}
+                  className="group flex items-center gap-3 rounded-xl px-2 py-2 transition-colors hover:bg-white/[0.045]"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-medium text-[var(--v-text)]">
+                  <div
+                    className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px]"
+                    style={{ background: `${tint}1f`, boxShadow: `inset 0 0 0 1px ${tint}33` }}
+                  >
+                    <Icon className="h-[18px] w-[18px]" style={{ color: tint }} />
+                    {done && (
+                      <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#10b981] ring-2 ring-[var(--v-surface)]">
+                        <Check className="h-2.5 w-2.5 text-white" strokeWidth={3} />
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div
+                      className={`truncate text-[12.5px] font-medium ${cancelled ? 'text-[var(--v-muted)] line-through' : 'text-[var(--v-text)]'}`}
+                      title={dl.filename}
+                    >
                       {dl.filename}
-                    </span>
-                    <div className="flex shrink-0 items-center gap-1">
-                      {(dl.status === 'inprogress' || dl.status === 'paused') && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              soraIpc.send({
-                                domain: 'download',
-                                payload: { action: 'pause', download_id: dl.id },
-                              })
-                            }
-                            className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--v-muted)] transition-all hover:bg-white/10 hover:text-[var(--v-text)] active:scale-95"
-                          >
-                            {dl.status === 'paused' ? (
-                              <Play className="h-3 w-3" />
-                            ) : (
-                              <Pause className="h-3 w-3" />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              soraIpc.send({
-                                domain: 'download',
-                                payload: { action: 'cancel', download_id: dl.id },
-                              })
-                            }
-                            className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--v-muted)] transition-all hover:bg-white/10 hover:text-rose-400 active:scale-95"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </>
-                      )}
-                      {dl.status === 'completed' && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            soraIpc.send({
-                              domain: 'download',
-                              payload: { action: 'revealInFolder', download_id: dl.id },
-                            })
-                          }
-                          className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--v-accent-to)] transition-all hover:bg-white/10 active:scale-95"
+                    </div>
+                    {(running || paused) && (
+                      <div className="relative mt-1.5 h-[5px] w-full overflow-hidden rounded-full bg-white/[0.08]">
+                        <motion.div
+                          className="sora-accent-gradient relative h-full overflow-hidden rounded-full"
+                          animate={{ width: `${Math.max(pct, 3)}%` }}
+                          transition={{ duration: 0.35, ease: 'easeOut' }}
                         >
-                          <FolderOpen className="h-3.5 w-3.5" />
-                        </button>
+                          {running && (
+                            <span className="sora-shimmer absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/45 to-transparent" />
+                          )}
+                        </motion.div>
+                      </div>
+                    )}
+                    <div className="mt-1 flex items-center gap-1.5 text-[10.5px] text-[var(--v-muted)]">
+                      {done ? (
+                        <span>{formatBytes(dl.totalBytes || dl.receivedBytes)} · {t('completed')}</span>
+                      ) : cancelled ? (
+                        <span>{t('cancelled')}</span>
+                      ) : (
+                        <>
+                          <span className="font-mono">
+                            {formatBytes(dl.receivedBytes)}
+                            {dl.totalBytes > 0 ? ` / ${formatBytes(dl.totalBytes)}` : ''}
+                          </span>
+                          <span className="opacity-40">•</span>
+                          {paused ? (
+                            <span className="text-amber-300">{t('paused')}</span>
+                          ) : (
+                            <span className="font-mono text-[var(--v-accent-to)]">
+                              {dl.speedBytesPerSec > 0 ? `${formatBytes(dl.speedBytesPerSec)}/s` : `${pct}%`}
+                            </span>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>
-                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                    <div
-                      style={{ width: `${pct}%` }}
-                      className="sora-accent-gradient h-full rounded-full transition-all duration-300"
-                    />
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    {(running || paused) && (
+                      <>
+                        <button
+                          type="button"
+                          title={paused ? t('resume') : t('pause')}
+                          onClick={() =>
+                            paused
+                              ? soraIpc.send({ domain: 'download', payload: { action: 'resume', download_id: dl.id } })
+                              : soraIpc.send({ domain: 'download', payload: { action: 'pause', download_id: dl.id } })
+                          }
+                          className="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.06] text-[var(--v-text)] transition-all hover:bg-white/[0.14] active:scale-90"
+                        >
+                          {paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                        </button>
+                        <button
+                          type="button"
+                          title={t('cancel')}
+                          onClick={() =>
+                            soraIpc.send({ domain: 'download', payload: { action: 'cancel', download_id: dl.id } })
+                          }
+                          className="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.06] text-[var(--v-muted)] transition-all hover:bg-rose-500/20 hover:text-rose-300 active:scale-90"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </>
+                    )}
+                    {done && (
+                      <button
+                        type="button"
+                        title={t('showInFolder')}
+                        onClick={() =>
+                          soraIpc.send({ domain: 'download', payload: { action: 'revealInFolder', download_id: dl.id } })
+                        }
+                        className="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.06] text-[var(--v-accent-to)] opacity-70 transition-all hover:bg-white/[0.14] hover:opacity-100 group-hover:opacity-100 active:scale-90"
+                      >
+                        <FolderOpen className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
-                  <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-[var(--v-muted)]">
-                    <span>
-                      {formatBytes(dl.receivedBytes)}
-                      {dl.totalBytes > 0 ? ` / ${formatBytes(dl.totalBytes)}` : ''}
-                    </span>
-                    <span className="font-semibold text-[var(--v-accent-to)]">
-                      {dl.status === 'completed'
-                        ? '100%'
-                        : dl.status === 'cancelled'
-                          ? t('cancel')
-                          : `${pct}%`}
-                    </span>
-                  </div>
-                </div>
+                </motion.div>
               );
             })
           )}
@@ -319,195 +395,187 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
     );
   }
 
-  // kind === 'media'
+  /* --------------------------------- Media --------------------------------- */
+  const host = hostOf(mediaUrl);
+  const fillPct = (volumeBoost / 400) * 100;
+  const sendBoost = (gain: number, bass: boolean) =>
+    soraIpc.send({
+      domain: 'media',
+      payload: { action: 'setVolumeBoost', tab_id: mediaTabId, gain_percent: gain, bass_boost: bass },
+    });
+
+  const toggles: Array<{
+    key: string;
+    label: string;
+    Icon: React.ElementType;
+    active: boolean;
+    onClick: () => void;
+  }> = [
+    {
+      key: 'bass',
+      label: t('bassBoost'),
+      Icon: Volume2,
+      active: bassBoost,
+      onClick: () => {
+        const next = !bassBoost;
+        setBassBoost(next);
+        sendBoost(volumeBoost, next);
+      },
+    },
+    {
+      key: 'mute',
+      label: muted ? t('off') : t('reset'),
+      Icon: VolumeX,
+      active: muted,
+      onClick: () => {
+        const next = !muted;
+        setMuted(next);
+        soraIpc.send({ domain: 'media', payload: { action: 'setMuted', tab_id: mediaTabId, muted: next } });
+      },
+    },
+    {
+      key: 'audio',
+      label: t('audioOnly'),
+      Icon: Radio,
+      active: audioOnly,
+      onClick: () => {
+        const next = !audioOnly;
+        setAudioOnly(next);
+        soraIpc.send({ domain: 'media', payload: { action: 'setAudioOnly', tab_id: mediaTabId, enabled: next } });
+      },
+    },
+    {
+      key: 'pip',
+      label: 'PiP',
+      Icon: PictureInPicture2,
+      active: false,
+      onClick: () => soraIpc.send({ domain: 'media', payload: { action: 'togglePip', tab_id: mediaTabId } }),
+    },
+  ];
+
   return (
     <motion.div
       key={`media-${animKey}`}
-      initial={{ opacity: 0, scale: 0.94, y: -8 }}
+      initial={{ opacity: 0, scale: 0.96, y: -6 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
-      transition={{ type: 'spring', stiffness: 420, damping: 30, mass: 0.7 }}
-      style={cardShellStyle}
-      className="relative flex h-screen w-screen flex-col justify-between overflow-hidden border-[1.5px] border-[var(--v-accent-border)] text-[var(--v-text)] backdrop-blur-2xl"
+      transition={spring}
+      className={shellClass}
     >
-      <div>
-        {/* Top luminous accent bar */}
-        <div className="sora-accent-gradient h-[2px] w-full opacity-90" />
-
-        <div className="flex items-center justify-between border-b border-white/10 bg-white/[0.02] px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--v-accent-border)] bg-[var(--v-accent-soft)] text-[var(--v-accent-to)] shadow-sm">
-              <Headphones className="h-3.5 w-3.5" />
+      <PopHeader
+        icon={<Headphones className="h-4 w-4" />}
+        title={t('mediaEngine')}
+        subtitle={
+          host ? (
+            <span className="flex items-center gap-1.5">
+              <span className="flex h-3.5 w-3.5 items-center justify-center rounded-[4px] bg-white/10 text-[8px] font-bold uppercase text-[var(--v-text)]">
+                {host[0]}
+              </span>
+              {host}
             </span>
-            <span className="font-serif text-sm font-semibold tracking-wide text-[var(--v-text)]">
-              {t('mediaEngine')}
-            </span>
-          </div>
-          <button
-            type="button"
-            title={t('close')}
-            onClick={() =>
-              soraIpc.send({ domain: 'window', payload: { action: 'closeMediaPopover' } })
-            }
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-transparent text-[var(--v-muted)] transition-all hover:border-white/10 hover:bg-white/10 hover:text-[var(--v-text)] active:scale-95"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
+          ) : undefined
+        }
+        onClose={closeCurrent}
+        closeLabel={t('close')}
+      />
 
-        {/* Volume Boost Slider */}
-        <div className="px-4 pt-4">
-          <div className="rounded-xl border border-white/10 bg-white/[0.035] p-3 backdrop-blur-md">
-            <div className="mb-2 flex items-center justify-between text-xs">
-              <span className="font-medium text-[var(--v-muted)]">{t('volumeBooster')}</span>
-              <span className="rounded-md border border-[var(--v-accent-border)] bg-[var(--v-accent-soft)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--v-accent-to)]">
+      <div className="flex flex-1 flex-col gap-2.5 px-3.5 pb-3">
+        {/* Volume booster */}
+        <div className="sora-pop-tile rounded-xl px-3 pb-3 pt-2.5">
+          <div className="mb-2.5 flex items-center justify-between">
+            <span className="text-[11.5px] font-medium text-[var(--v-muted)]">{t('volumeBooster')}</span>
+            <div className="flex items-center gap-1.5">
+              {volumeBoost !== 100 && (
+                <button
+                  type="button"
+                  title={t('reset')}
+                  onClick={() => {
+                    setVolumeBoost(100);
+                    sendBoost(100, bassBoost);
+                  }}
+                  className="flex h-5 w-5 items-center justify-center rounded-full text-[var(--v-muted)] transition-colors hover:bg-white/10 hover:text-[var(--v-text)]"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                </button>
+              )}
+              <span className="sora-accent-gradient rounded-full px-2 py-[1px] font-mono text-[11px] font-bold tabular-nums">
                 {volumeBoost}%
               </span>
             </div>
-            <input
-              type="range"
-              min={0}
-              max={400}
-              step={5}
-              value={volumeBoost}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                setVolumeBoost(v);
-                soraIpc.send({
-                  domain: 'media',
-                  payload: {
-                    action: 'setVolumeBoost',
-                    tab_id: mediaTabId,
-                    gain_percent: v,
-                    bass_boost: bassBoost,
-                  },
-                });
-              }}
-              className="w-full cursor-pointer accent-[var(--v-accent-solid)]"
-            />
           </div>
-
-          {/* Quick Toggles */}
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const next = !bassBoost;
-                setBassBoost(next);
-                soraIpc.send({
-                  domain: 'media',
-                  payload: {
-                    action: 'setVolumeBoost',
-                    tab_id: mediaTabId,
-                    gain_percent: volumeBoost,
-                    bass_boost: next,
-                  },
-                });
-              }}
-              className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-all active:scale-95 ${
-                bassBoost
-                  ? 'border-[var(--v-accent-border)] bg-[var(--v-accent-soft)] text-[var(--v-accent-to)] shadow-sm'
-                  : 'border-white/10 bg-white/[0.04] text-[var(--v-muted)] hover:border-white/20 hover:bg-white/[0.08] hover:text-[var(--v-text)]'
-              }`}
-            >
-              <Volume2 className="h-3.5 w-3.5" />
-              <span>{t('bassBoost')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const next = !muted;
-                setMuted(next);
-                soraIpc.send({
-                  domain: 'media',
-                  payload: { action: 'setMuted', tab_id: mediaTabId, muted: next },
-                });
-              }}
-              className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-all active:scale-95 ${
-                muted
-                  ? 'border-[var(--v-accent-border)] bg-[var(--v-accent-soft)] text-[var(--v-accent-to)] shadow-sm'
-                  : 'border-white/10 bg-white/[0.04] text-[var(--v-muted)] hover:border-white/20 hover:bg-white/[0.08] hover:text-[var(--v-text)]'
-              }`}
-            >
-              <VolumeX className="h-3.5 w-3.5" />
-              <span>{muted ? t('off') : t('reset')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const next = !audioOnly;
-                setAudioOnly(next);
-                soraIpc.send({
-                  domain: 'media',
-                  payload: { action: 'setAudioOnly', tab_id: mediaTabId, enabled: next },
-                });
-              }}
-              className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-all active:scale-95 ${
-                audioOnly
-                  ? 'border-[var(--v-accent-border)] bg-[var(--v-accent-soft)] text-[var(--v-accent-to)] shadow-sm'
-                  : 'border-white/10 bg-white/[0.04] text-[var(--v-muted)] hover:border-white/20 hover:bg-white/[0.08] hover:text-[var(--v-text)]'
-              }`}
-            >
-              <Radio className="h-3.5 w-3.5" />
-              <span>{t('audioOnly')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                soraIpc.send({
-                  domain: 'media',
-                  payload: { action: 'togglePip', tab_id: mediaTabId },
-                });
-              }}
-              className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-[var(--v-muted)] transition-all hover:border-white/20 hover:bg-white/[0.08] hover:text-[var(--v-text)] active:scale-95"
-            >
-              <PictureInPicture2 className="h-3.5 w-3.5" />
-              <span>PiP</span>
-            </button>
+          <input
+            type="range"
+            min={0}
+            max={400}
+            step={5}
+            value={volumeBoost}
+            style={{ ['--fill' as string]: `${fillPct}%` } as React.CSSProperties}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              setVolumeBoost(v);
+              sendBoost(v, bassBoost);
+            }}
+            className="sora-range"
+          />
+          <div className="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--v-muted)]/60">
+            <span>0</span>
+            <span>100</span>
+            <span>200</span>
+            <span>300</span>
+            <span>400</span>
           </div>
         </div>
-      </div>
 
-      {/* Transport Controls */}
-      <div className="flex items-center justify-center gap-3 border-t border-white/10 bg-white/[0.02] px-4 py-3">
-        <button
-          type="button"
-          onClick={() =>
-            soraIpc.send({
-              domain: 'media',
-              payload: { action: 'transport', tab_id: mediaTabId, control: 'previous' },
-            })
-          }
-          className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/[0.05] text-[var(--v-text)] transition-all hover:border-[var(--v-accent-border)] hover:bg-white/[0.12] active:scale-95"
-        >
-          <SkipBack className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            soraIpc.send({
-              domain: 'media',
-              payload: { action: 'transport', tab_id: mediaTabId, control: 'playPause' },
-            })
-          }
-          className="sora-accent-gradient flex h-10 w-10 items-center justify-center rounded-xl shadow-lg transition-transform hover:scale-105 active:scale-95"
-        >
-          <Play className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            soraIpc.send({
-              domain: 'media',
-              payload: { action: 'transport', tab_id: mediaTabId, control: 'next' },
-            })
-          }
-          className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/[0.05] text-[var(--v-text)] transition-all hover:border-[var(--v-accent-border)] hover:bg-white/[0.12] active:scale-95"
-        >
-          <SkipForward className="h-4 w-4" />
-        </button>
+        {/* Toggle tiles */}
+        <div className="grid grid-cols-4 gap-2">
+          {toggles.map(({ key, label, Icon, active, onClick }) => (
+            <button
+              key={key}
+              type="button"
+              data-active={active}
+              onClick={onClick}
+              title={label}
+              className="sora-pop-tile flex flex-col items-center justify-center gap-1.5 rounded-xl px-1 py-2.5"
+            >
+              <Icon className={`h-4 w-4 ${active ? 'text-[var(--v-accent-to)]' : 'text-[var(--v-text)]/80'}`} />
+              <span
+                className={`w-full truncate text-center text-[10px] font-medium ${active ? 'text-[var(--v-accent-to)]' : 'text-[var(--v-muted)]'}`}
+              >
+                {label}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {/* Transport */}
+        <div className="mt-auto flex items-center justify-center gap-4 pt-1">
+          <button
+            type="button"
+            onClick={() =>
+              soraIpc.send({ domain: 'media', payload: { action: 'transport', tab_id: mediaTabId, control: 'previous' } })
+            }
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--v-text)]/85 transition-all hover:bg-white/[0.08] hover:text-[var(--v-text)] active:scale-90"
+          >
+            <SkipBack className="h-4 w-4" fill="currentColor" />
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              soraIpc.send({ domain: 'media', payload: { action: 'transport', tab_id: mediaTabId, control: 'playPause' } })
+            }
+            className="sora-accent-gradient flex h-11 w-11 items-center justify-center rounded-full shadow-[0_8px_22px_-6px_var(--v-accent-glow)] ring-4 ring-[var(--v-accent-soft)] transition-transform hover:scale-105 active:scale-95"
+          >
+            <Play className="ml-0.5 h-4 w-4" fill="currentColor" />
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              soraIpc.send({ domain: 'media', payload: { action: 'transport', tab_id: mediaTabId, control: 'next' } })
+            }
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--v-text)]/85 transition-all hover:bg-white/[0.08] hover:text-[var(--v-text)] active:scale-90"
+          >
+            <SkipForward className="h-4 w-4" fill="currentColor" />
+          </button>
+        </div>
       </div>
     </motion.div>
   );

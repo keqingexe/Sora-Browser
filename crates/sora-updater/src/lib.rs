@@ -81,6 +81,73 @@ fn save_installed_marker(version: &str, asset_id: u64, updated_at: &str) {
     }
 }
 
+fn utc_timestamp() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+        + 3 * 3600; // Türkiye saati (UTC+3)
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let (h, m, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    // civil-from-days (Howard Hinnant)
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mo = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if mo <= 2 { 1 } else { 0 };
+    format!("{y:04}-{mo:02}-{d:02} {h:02}:{m:02}:{s:02}")
+}
+
+/// Path of the human-readable updater log (`~/.local/share/sorabrowser/UserData/updater.log`).
+pub fn updater_log_path() -> PathBuf {
+    installed_marker_path().with_file_name("updater.log")
+}
+
+/// Appends a line to `updater.log` and mirrors it to stderr (`[SORA-UPDATER] ...`).
+pub fn updater_log(msg: &str) {
+    let line = format!("[{}] {msg}\n", utc_timestamp());
+    eprint!("[SORA-UPDATER] {line}");
+    let path = updater_log_path();
+    if fs::metadata(&path).map(|m| m.len() > 512 * 1024).unwrap_or(false) {
+        let _ = fs::rename(&path, path.with_extension("log.old"));
+    }
+    use std::io::Write;
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = f.write_all(line.as_bytes());
+    }
+}
+
+/// Extracts `1.2.0` from asset names like `Sora-Browser-1.2.0-linux-amd64.deb`.
+fn version_from_asset_name(name: &str) -> Option<String> {
+    let bytes: Vec<char> = name.chars().collect();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric()) {
+            let mut j = i;
+            let mut dots = 0;
+            while j < bytes.len() && (bytes[j].is_ascii_digit() || bytes[j] == '.') {
+                if bytes[j] == '.' {
+                    dots += 1;
+                }
+                j += 1;
+            }
+            let cand: String = bytes[i..j].iter().collect::<String>().trim_end_matches('.').to_string();
+            if dots >= 2 && cand.split('.').all(|p| !p.is_empty()) {
+                return Some(cand);
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
 pub fn mark_latest_asset_installed(version: &str) {
     if let Ok(cache) = updater_cache().lock() {
         if let Some(id) = cache.last_remote_asset_id {
@@ -215,7 +282,12 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
 
     let output = match cmd.output() {
         Ok(o) if o.status.success() => o,
-        _ => {
+        other => {
+            let reason = match other {
+                Ok(o) => String::from_utf8_lossy(&o.stderr).trim().to_string(),
+                Err(e) => e.to_string(),
+            };
+            updater_log(&format!("HATA: GitHub'a ulaşılamadı ({reason})"));
             return updater_cache()
                 .lock()
                 .ok()
@@ -234,6 +306,10 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
             .ok()
             .and_then(|c| c.last_result.clone())
         {
+            updater_log(&format!(
+                "Kontrol: değişiklik yok (304) | kurulu={} uzak={} güncelleme={}",
+                prev.current_version, prev.latest_version, prev.update_available
+            ));
             return prev;
         }
     }
@@ -291,10 +367,19 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         }
     }
 
+    // The real version lives in the asset filename (e.g. Sora-Browser-1.2.0-linux-amd64.deb);
+    // the release tag on the public repo may be stale (e.g. v0.4.0), so prefer the filename.
+    let remote_version = asset_name
+        .as_deref()
+        .and_then(version_from_asset_name)
+        .unwrap_or_else(|| tag.trim_start_matches(['v', 'V']).to_string());
+
     let mut asset_replaced = false;
+    let mut marker_desc = "yok (ilk çalıştırma)".to_string();
     if let Some(remote_id) = asset_id {
         match load_installed_marker() {
             Some(marker) => {
+                marker_desc = format!("id={} tarih={}", marker.asset_id, marker.updated_at);
                 if marker.asset_id != remote_id
                     || (!asset_updated_at.is_empty() && marker.updated_at != asset_updated_at)
                 {
@@ -303,20 +388,40 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
             }
             None => {
                 // First run baseline: record the current release asset ID so any future
-                // replacement (even under the same tag!) triggers an update automatically.
-                if !is_newer_version(current_version, &tag) {
+                // replacement (even under the same version!) triggers an update automatically.
+                if !is_newer_version(current_version, &remote_version) {
                     save_installed_marker(current_version, remote_id, &asset_updated_at);
                 }
             }
         }
     }
 
-    let update_available =
-        (is_newer_version(current_version, &tag) || asset_replaced) && download_url.is_some();
+    let is_newer = is_newer_version(current_version, &remote_version);
+    let update_available = (is_newer || asset_replaced) && download_url.is_some();
+
+    updater_log(&format!(
+        "Kontrol: kurulu={} | uzak={} (tag={}) | dosya={} id={} tarih={} | kayıtlı={} | yeniSürüm={} dosyaDeğişti={} => GÜNCELLEME={}",
+        current_version,
+        remote_version,
+        tag,
+        asset_name.as_deref().unwrap_or("-"),
+        asset_id.map(|i| i.to_string()).unwrap_or_else(|| "-".into()),
+        if asset_updated_at.is_empty() { "-" } else { &asset_updated_at },
+        marker_desc,
+        is_newer,
+        asset_replaced,
+        if update_available { "VAR" } else { "YOK" }
+    ));
+
+    let display_version = if !is_newer && asset_replaced {
+        format!("{remote_version} yeni derleme")
+    } else {
+        remote_version.clone()
+    };
 
     let result = UpdateCheckResult {
         current_version: current_version.to_string(),
-        latest_version: tag,
+        latest_version: display_version,
         update_available,
         install_kind,
         asset_name,
@@ -350,6 +455,7 @@ pub fn download_and_install_update(
         .unwrap_or("sora-update");
     let dest_path = updates_dir.join(safe_name);
 
+    updater_log(&format!("İndirme başladı: {asset_name} ({download_url})"));
     let status = Command::new("curl")
         .args([
             "-fsSL",
@@ -363,8 +469,19 @@ pub fn download_and_install_update(
         .map_err(|e| format!("Güncelleme indirilemedi: {e}"))?;
 
     if !status.success() {
+        updater_log("HATA: GitHub Release dosyası indirilemedi.");
         return Err("GitHub Release dosyası indirilemedi.".to_string());
     }
+    let size = fs::metadata(&dest_path).map(|m| m.len()).unwrap_or(0);
+    updater_log(&format!(
+        "İndirme tamam: {} ({:.1} MB) -> kurulum türü {:?}",
+        dest_path.display(),
+        size as f64 / 1_048_576.0,
+        install_kind
+    ));
+    // Record the installed asset BEFORE the installer restarts the app (process::exit below),
+    // otherwise the same build would be offered again forever.
+    mark_latest_asset_installed(env!("CARGO_PKG_VERSION"));
 
     match install_kind {
         InstallKind::LinuxAppImage => {
@@ -397,6 +514,7 @@ pub fn download_and_install_update(
                     .status()
                     .map(|s| s.success())
                     .unwrap_or(false);
+                updater_log(&format!("apt-get install sonucu: {}", if installed { "BAŞARILI" } else { "BAŞARISIZ (dosya açılıyor)" }));
                 if installed {
                     let _ = Command::new("sora-browser").spawn();
                     std::process::exit(0);

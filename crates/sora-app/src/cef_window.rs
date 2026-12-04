@@ -694,10 +694,15 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 sidebar_width,
             } => {
                 if open {
-                    let active_id = CEF_STATE.with(|c| c.borrow().active_tab_id.clone());
+                    let (active_id, active_url) = CEF_STATE.with(|c| {
+                        let st = c.borrow();
+                        let url = st.tab_urls.get(&st.active_tab_id).cloned().unwrap_or_default();
+                        (st.active_tab_id.clone(), url)
+                    });
                     if let Ok(mut g) = popover_state_lock().lock() {
                         if let Some(m) = g.get_mut("media").and_then(|v| v.as_object_mut()) {
                             m.insert("tabId".to_string(), json!(active_id));
+                            m.insert("url".to_string(), json!(active_url));
                         }
                     }
                     let dx = (sidebar_width.round() as i32 + 12).max(64);

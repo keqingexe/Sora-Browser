@@ -65,18 +65,18 @@ export const HidChooserPopover: React.FC<HidChooserPopoverProps> = ({
     <div
       className={
         standalone
-          ? 'flex h-full w-full flex-col overflow-hidden rounded-2xl border border-[var(--v-accent-border)] bg-[var(--v-surface)] text-[var(--v-text)]'
+          ? 'flex h-full w-full flex-col overflow-hidden text-[var(--v-text)]'
           : 'fixed right-4 top-12 z-50 flex w-[390px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[var(--v-accent-border)] bg-[var(--v-surface)] text-[var(--v-text)] shadow-2xl'
       }
     >
       {/* Header */}
-      <div className="flex items-start justify-between gap-3 border-b border-white/10 px-4 py-3.5">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--v-accent-border)] bg-[var(--v-accent-soft)]">
-            <Usb className="h-4 w-4 text-[var(--v-accent-to)]" />
+      <div className="flex items-center justify-between gap-3 border-b border-white/[0.07] px-4 pb-3 pt-3.5">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="sora-accent-gradient flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] shadow-[0_6px_16px_-4px_var(--v-accent-glow)]">
+            <Usb className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <div className="truncate text-xs font-semibold text-[var(--v-text)]">
+            <div className="truncate text-[13px] font-semibold tracking-[-0.01em] text-[var(--v-text)]">
               {request.origin || 'WebHID'}
             </div>
             <div className="text-[11px] text-[var(--v-muted)]">
@@ -88,7 +88,7 @@ export const HidChooserPopover: React.FC<HidChooserPopoverProps> = ({
           type="button"
           title={t('close')}
           onClick={() => onCancel(request.requestId)}
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-[var(--v-muted)] transition-all hover:rotate-90 hover:bg-white/[0.12] hover:text-[var(--v-text)] active:scale-90"
         >
           <X className="h-3.5 w-3.5" />
         </button>
@@ -114,12 +114,16 @@ export const HidChooserPopover: React.FC<HidChooserPopoverProps> = ({
                 key={dev.id}
                 type="button"
                 onClick={() => setSelectedId(dev.id)}
-                className={`flex w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all ${
-                  isSel
-                    ? 'border-[var(--v-accent-border)] bg-[var(--v-accent-soft)]'
-                    : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.07]'
-                }`}
+                data-active={isSel}
+                className="sora-pop-tile flex w-full items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 text-left"
               >
+                <span
+                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
+                    isSel ? 'border-[var(--v-accent-solid)]' : 'border-white/25'
+                  }`}
+                >
+                  {isSel && <span className="h-1.5 w-1.5 rounded-full bg-[var(--v-accent-solid)]" />}
+                </span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-xs font-semibold text-[var(--v-text)]">
                     {dev.productName}
@@ -182,7 +186,7 @@ export const HidChooserPopover: React.FC<HidChooserPopoverProps> = ({
       )}
 
       {/* Footer */}
-      <div className="flex items-center justify-between gap-2 border-t border-white/10 px-4 py-3">
+      <div className="mt-auto flex items-center justify-between gap-2 border-t border-white/[0.07] bg-black/10 px-4 py-3">
         {request.filters && request.filters.length > 0 ? (
           <button
             type="button"
@@ -199,7 +203,7 @@ export const HidChooserPopover: React.FC<HidChooserPopoverProps> = ({
           <button
             type="button"
             onClick={() => onCancel(request.requestId)}
-            className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-[var(--v-text)] hover:bg-white/[0.12]"
+            className="rounded-full bg-white/[0.06] px-3.5 py-1.5 text-xs font-medium text-[var(--v-text)] transition-all hover:bg-white/[0.12] active:scale-95"
           >
             {t('cancel')}
           </button>
@@ -211,7 +215,7 @@ export const HidChooserPopover: React.FC<HidChooserPopoverProps> = ({
                 onSelect(request.requestId, effectiveSelectedId);
               }
             }}
-            className="sora-accent-gradient rounded-xl px-4 py-1.5 text-xs font-semibold shadow-md transition-opacity hover:opacity-90 disabled:opacity-40"
+            className="sora-accent-gradient rounded-full px-4 py-1.5 text-xs font-semibold shadow-[0_6px_16px_-4px_var(--v-accent-glow)] transition-all hover:brightness-110 active:scale-95 disabled:opacity-40"
           >
             {t('hidConnect')}
           </button>
