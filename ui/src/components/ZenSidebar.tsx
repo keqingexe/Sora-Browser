@@ -259,6 +259,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
 
             <button
               onClick={onToggleMedia}
+              data-popover-trigger="true"
               title={t('mediaEngine')}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
                 mediaOpen || activeTab.isAudible
@@ -936,6 +937,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
           <button
             type="button"
             onClick={onToggleDownloads}
+            data-popover-trigger="true"
             title={t('downloads')}
             className={`relative flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
               downloadsOpen

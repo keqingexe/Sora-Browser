@@ -469,6 +469,36 @@ fn sync_cef_layout_and_tabs() {
             }
             bv.set_visible(if show { 1 } else { 0 });
         }
+
+        if let Some(ref pv) = st.popover_view {
+            if let Some(ref kind) = st.popover_kind {
+                let pop_x = st.popover_bounds.x.max(64);
+                let pop_rect = match kind.as_str() {
+                    "hid" => Rect {
+                        x: (w - 406).max(20),
+                        y: 50,
+                        width: 390,
+                        height: 355,
+                    },
+                    "downloads" => Rect {
+                        x: pop_x,
+                        y: (h - 332).max(48),
+                        width: 350,
+                        height: 318,
+                    },
+                    _ => Rect {
+                        x: pop_x,
+                        y: 46,
+                        width: 340,
+                        height: 320,
+                    },
+                };
+                pv.set_bounds(Some(&pop_rect));
+                pv.set_visible(1);
+            } else {
+                pv.set_visible(0);
+            }
+        }
     });
 }
 
@@ -559,13 +589,18 @@ fn show_floating_popover(kind: &str, dx: i32, dy: i32, w: i32, h: i32) {
                 frame.load_url(Some(&u));
             }
         }
+        sync_cef_layout_and_tabs();
+        let mut t1 = CefLayoutSyncTask::new();
+        let _ = cef::post_delayed_task(ThreadId::UI, Some(&mut t1), 20);
+        let mut t2 = CefLayoutSyncTask::new();
+        let _ = cef::post_delayed_task(ThreadId::UI, Some(&mut t2), 90);
         return;
     }
 
     let mut client = SoraUiClient::new();
     let u = CefString::from(url_str.as_str());
     let browser_settings = BrowserSettings::default();
-    let mut bv_delegate = SoraBrowserViewDelegate::new();
+    let mut bv_delegate = SoraPopoverViewDelegate::new();
     if let Some(bv) = cef::browser_view_create(
         Some(&mut client),
         Some(&u),
@@ -583,6 +618,11 @@ fn show_floating_popover(kind: &str, dx: i32, dy: i32, w: i32, h: i32) {
         CEF_STATE.with(|cell| {
             cell.borrow_mut().popover_view = Some(bv);
         });
+        sync_cef_layout_and_tabs();
+        let mut t1 = CefLayoutSyncTask::new();
+        let _ = cef::post_delayed_task(ThreadId::UI, Some(&mut t1), 20);
+        let mut t2 = CefLayoutSyncTask::new();
+        let _ = cef::post_delayed_task(ThreadId::UI, Some(&mut t2), 90);
     }
 }
 
@@ -2662,6 +2702,28 @@ wrap_browser_view_delegate! {
     }
 }
 
+wrap_browser_view_delegate! {
+    struct SoraPopoverViewDelegate {}
+
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            CEF_STATE.with(|c| {
+                let b = c.borrow().popover_bounds.clone();
+                Size {
+                    width: b.width.max(300),
+                    height: b.height.max(240),
+                }
+            })
+        }
+    }
+
+    impl BrowserViewDelegate {
+        fn browser_runtime_style(&self) -> RuntimeStyle {
+            RuntimeStyle::ALLOY
+        }
+    }
+}
+
 wrap_window_delegate! {
     struct SoraWindowDelegate {
         browser_view: std::rc::Rc<RefCell<Option<BrowserView>>>,
@@ -2728,6 +2790,8 @@ wrap_window_delegate! {
             CEF_STATE.with(|c| {
                 let mut st = c.borrow_mut();
                 st.tab_views.clear();
+                st.popover_view = None;
+                st.popover_kind = None;
                 st.ui_view = None;
                 st.window = None;
             });

@@ -282,6 +282,29 @@ export const App: React.FC = () => {
     setSidebarCollapsed(settings.compactSidebar);
   }, [settings.compactSidebar]);
 
+  // Dismiss floating Media / Downloads popover when clicking anywhere else in the browser UI
+  useEffect(() => {
+    if (!mediaOpen && !downloadsOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-popover-trigger="true"]')) return;
+      if (mediaOpen) setMediaOpen(false);
+      if (downloadsOpen) setDownloadsOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (mediaOpen) setMediaOpen(false);
+        if (downloadsOpen) setDownloadsOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mediaOpen, downloadsOpen]);
+
   // Persist pinned tabs across restarts
   useEffect(() => {
     try {
