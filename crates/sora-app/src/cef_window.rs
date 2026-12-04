@@ -999,6 +999,7 @@ wrap_app! {
                 switches.push(("no-sandbox", None));
                 switches.push(("disable-gpu-sandbox", None));
                 switches.push(("disable-gpu-vsync", None));
+                switches.push(("disable-dev-shm-usage", None));
                 switches.push(("enable-unsafe-swiftshader", None));
                 if std::env::var_os("DISPLAY").is_some() {
                     switches.push(("ozone-platform", Some("x11")));
@@ -1087,10 +1088,61 @@ wrap_browser_process_handler! {
     }
 }
 
+wrap_load_handler! {
+    struct SoraUiLoadHandler;
+
+    impl LoadHandler {
+        fn on_load_error(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            error_code: Errorcode,
+            error_text: Option<&CefString>,
+            failed_url: Option<&CefString>,
+        ) {
+            if frame.map(|f| f.is_main() != 0).unwrap_or(false) {
+                let err = error_text.map(|s| s.to_string()).unwrap_or_default();
+                let url = failed_url.map(|s| s.to_string()).unwrap_or_default();
+                eprintln!("[SORA-UI] Load error ({error_code:?}): {err} ({url})");
+            }
+        }
+    }
+}
+
+wrap_display_handler! {
+    struct SoraUiDisplayHandler;
+
+    impl DisplayHandler {
+        fn on_console_message(
+            &self,
+            _browser: Option<&mut Browser>,
+            level: LogSeverity,
+            message: Option<&CefString>,
+            source: Option<&CefString>,
+            line: i32,
+        ) -> i32 {
+            if matches!(level, LogSeverity::ERROR | LogSeverity::FATAL) {
+                let msg = message.map(|s| s.to_string()).unwrap_or_default();
+                let src = source.map(|s| s.to_string()).unwrap_or_default();
+                eprintln!("[SORA-UI-ERR] {msg} ({src}:{line})");
+            }
+            0
+        }
+    }
+}
+
 wrap_client! {
     struct SoraUiClient;
 
-    impl Client {}
+    impl Client {
+        fn load_handler(&self) -> Option<LoadHandler> {
+            Some(SoraUiLoadHandler::new())
+        }
+
+        fn display_handler(&self) -> Option<DisplayHandler> {
+            Some(SoraUiDisplayHandler::new())
+        }
+    }
 }
 
 fn cef_webstore_installer_script() -> &'static str {
