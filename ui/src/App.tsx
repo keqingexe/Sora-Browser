@@ -25,7 +25,6 @@ import type {
   UpdateStatusInfo,
   WebStoreDetectionEvent,
 } from './ipc/soraBridge';
-import { playModernNotificationChime } from './utils/notificationSound';
 import type {
   BlockedRequestLog,
   BookmarkItem,
@@ -366,7 +365,7 @@ export const App: React.FC = () => {
       } else if (ev.type === 'notification-permissions-data' && Array.isArray(ev.sites)) {
         setNotificationPermissions(ev.sites);
       } else if (ev.type === 'play-notification-sound') {
-        playModernNotificationChime();
+        // Native OS sound is played by Rust (pw-play / paplay / Windows SystemSounds)
       } else if (ev.type === 'hid-chooser-open') {
         setHidChooserRequest(ev);
       } else if (ev.type === 'tab-loading-state') {
@@ -547,11 +546,10 @@ export const App: React.FC = () => {
       bookmarksOpen ||
       findOpen ||
       devicePickerOpen ||
-      Boolean(hidChooserRequest) ||
       Boolean(siteSslModalCert) ||
       Boolean(extensionPopup) ||
       Boolean(permissionRequest) ||
-      (!soraIpc.usesExternalPopovers && (mediaOpen || downloadsOpen));
+      (!soraIpc.usesExternalPopovers && (mediaOpen || downloadsOpen || Boolean(hidChooserRequest)));
     soraIpc.send({
       domain: 'window',
       payload: { action: 'setOverlayFocus', focused: anyOverlayOpen },
@@ -1454,7 +1452,6 @@ export const App: React.FC = () => {
               });
             }}
             onTestNotification={() => {
-              playModernNotificationChime();
               soraIpc.send({ domain: 'settings', payload: { action: 'testNotification' } });
             }}
             onInstallCrx={handleInstallCrx}
@@ -1607,7 +1604,7 @@ export const App: React.FC = () => {
       />
 
       <HidChooserPopover
-        request={hidChooserRequest}
+        request={soraIpc.usesExternalPopovers ? null : hidChooserRequest}
         onSelect={(requestId, deviceId) => {
           setHidChooserRequest(null);
           soraIpc.send({

@@ -288,7 +288,21 @@ pub fn set_as_default_browser() -> (bool, bool) {
     }
 }
 
+static LAST_NOTIF_SOUND: std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>> =
+    std::sync::OnceLock::new();
+
 pub fn play_os_notification_sound() {
+    let lock = LAST_NOTIF_SOUND.get_or_init(|| std::sync::Mutex::new(None));
+    if let Ok(mut guard) = lock.lock() {
+        let now = std::time::Instant::now();
+        if let Some(prev) = *guard {
+            if now.duration_since(prev) < std::time::Duration::from_millis(2000) {
+                return;
+            }
+        }
+        *guard = Some(now);
+    }
+
     #[cfg(target_os = "linux")]
     {
         let sound_paths = [

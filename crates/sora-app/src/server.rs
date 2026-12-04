@@ -70,7 +70,7 @@ fn cef_ui_bridge_script(system_locale: &str) -> String {
     }}).catch(function(){{}});
   }};
   window.__SORA_IPC__ = {{
-    usesExternalPopovers: false,
+    usesExternalPopovers: true,
     postMessage: postIpc,
     onUiEvent: function(fn) {{ uiListeners.add(fn); return function() {{ uiListeners.delete(fn); }}; }},
     onDownloadsUpdated: function(fn) {{ downloadListeners.add(fn); return function() {{ downloadListeners.delete(fn); }}; }},
@@ -132,6 +132,20 @@ fn handle_connection(
     if method == "OPTIONS" {
         let resp = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Allow-Headers: Content-Type\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\n\r\n";
         let _ = stream.write_all(resp.as_bytes());
+        return;
+    }
+
+    if method == "GET" && path == "/api/popover-state" {
+        #[cfg(feature = "cef-native")]
+        let body = crate::cef_window::popover_state_json();
+        #[cfg(not(feature = "cef-native"))]
+        let body = "{}".to_string();
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(header.as_bytes());
+        let _ = stream.write_all(body.as_bytes());
         return;
     }
 

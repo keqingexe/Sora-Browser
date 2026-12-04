@@ -134,9 +134,46 @@ struct CefDownloadRecord {
     state: String,
 }
 
+static POPOVER_STATE: OnceLock<Mutex<Value>> = OnceLock::new();
+
+fn popover_state_lock() -> &'static Mutex<Value> {
+    POPOVER_STATE.get_or_init(|| {
+        Mutex::new(json!({
+            "hidRequest": Value::Null,
+            "downloads": [],
+            "media": {
+                "tabId": "tab-welcome",
+                "volumeBoost": 100,
+                "bassBoost": false,
+                "muted": false,
+                "audioOnly": false
+            }
+        }))
+    })
+}
+
+pub fn popover_state_json() -> String {
+    popover_state_lock()
+        .lock()
+        .map(|g| g.to_string())
+        .unwrap_or_else(|_| "{}".to_string())
+}
+
+fn set_popover_state_field(key: &str, val: Value) {
+    if let Ok(mut g) = popover_state_lock().lock() {
+        if let Some(obj) = g.as_object_mut() {
+            obj.insert(key.to_string(), val);
+        }
+    }
+}
+
 struct CefAppState {
     window: Option<Window>,
     ui_view: Option<BrowserView>,
+    popover_window: Option<Window>,
+    popover_view: Option<BrowserView>,
+    popover_kind: Option<String>,
+    popover_bounds: Rect,
     tab_views: HashMap<String, BrowserView>,
     tab_urls: HashMap<String, String>,
     tab_unread_counts: HashMap<String, u32>,
@@ -157,6 +194,15 @@ impl Default for CefAppState {
         Self {
             window: None,
             ui_view: None,
+            popover_window: None,
+            popover_view: None,
+            popover_kind: None,
+            popover_bounds: Rect {
+                x: 100,
+                y: 100,
+                width: 360,
+                height: 320,
+            },
             tab_views: HashMap::new(),
             tab_urls: HashMap::new(),
             tab_unread_counts: HashMap::new(),
@@ -326,6 +372,7 @@ fn emit_downloads_snapshot(force: bool) {
         Some(Value::Array(list))
     });
     if let Some(payload) = maybe_payload {
+        set_popover_state_field("downloads", payload.clone());
         emit_cef_ui_event("downloads", payload);
     }
 }
@@ -462,6 +509,219 @@ fn ensure_tab_browser_view(tab_id: &str, url: &str) {
     });
 }
 
+fn hide_floating_popover() {
+    let closed_kind = CEF_STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if let Some(ref pw) = st.popover_window {
+            pw.hide();
+        }
+        st.popover_kind.take()
+    });
+    if let Some(kind) = closed_kind {
+        let ev_name = match kind.as_str() {
+            "media" => "sora-media-popover-closed",
+            "downloads" => "sora-downloads-popover-closed",
+            _ => "",
+        };
+        if !ev_name.is_empty() {
+            eval_on_ui(&format!("window.dispatchEvent(new CustomEvent('{ev_name}'));"));
+        }
+    }
+}
+
+fn show_floating_popover(kind: &str, dx: i32, dy: i32, w: i32, h: i32) {
+    let (port, target, existing_win, existing_view) = CEF_STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let main_b = st.window.as_ref().map(|win| win.bounds()).unwrap_or(Rect {
+            x: 0,
+            y: 0,
+            width: 1360,
+            height: 860,
+        });
+        let target = Rect {
+            x: main_b.x + dx.max(0),
+            y: main_b.y + dy.max(0),
+            width: w,
+            height: h,
+        };
+        st.popover_bounds = target.clone();
+        st.popover_kind = Some(kind.to_string());
+        (
+            st.server_port,
+            target,
+            st.popover_window.clone(),
+            st.popover_view.clone(),
+        )
+    });
+
+    let url_str = format!("http://127.0.0.1:{port}/?popover={kind}");
+
+    if let (Some(pw), Some(pv)) = (existing_win, existing_view) {
+        pw.set_bounds(Some(&target));
+        let inner = Rect {
+            x: 0,
+            y: 0,
+            width: target.width,
+            height: target.height,
+        };
+        pv.set_bounds(Some(&inner));
+        pv.set_visible(1);
+        if let Some(browser) = pv.browser() {
+            if let Some(frame) = browser.main_frame() {
+                let u = CefString::from(url_str.as_str());
+                frame.load_url(Some(&u));
+            }
+        }
+        pw.show();
+        pw.activate();
+        return;
+    }
+
+    let mut client = SoraUiClient::new();
+    let u = CefString::from(url_str.as_str());
+    let browser_settings = BrowserSettings::default();
+    let mut bv_delegate = SoraBrowserViewDelegate::new();
+    let bv = cef::browser_view_create(
+        Some(&mut client),
+        Some(&u),
+        Some(&browser_settings),
+        None,
+        None,
+        Some(&mut bv_delegate),
+    );
+    let mut delegate = SoraPopoverWindowDelegate::new(std::rc::Rc::new(RefCell::new(bv)));
+    let _win = cef::window_create_top_level(Some(&mut delegate));
+}
+
+wrap_task! {
+    struct CefShowPopoverTask {
+        kind: String,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let (main_w, main_h) = CEF_STATE.with(|c| {
+                let b = c.borrow().window.as_ref().map(|w| w.bounds()).unwrap_or(Rect {
+                    x: 0,
+                    y: 0,
+                    width: 1360,
+                    height: 860,
+                });
+                (b.width.max(640), b.height.max(480))
+            });
+            match self.kind.as_str() {
+                "hid" => show_floating_popover("hid", (main_w - 406).max(20), 50, 390, 355),
+                "downloads" => show_floating_popover("downloads", 252, (main_h - 332).max(48), 350, 318),
+                _ => show_floating_popover("media", 252, 46, 340, 320),
+            }
+        }
+    }
+}
+
+wrap_window_delegate! {
+    struct SoraPopoverWindowDelegate {
+        browser_view: std::rc::Rc<RefCell<Option<BrowserView>>>,
+    }
+
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            CEF_STATE.with(|c| {
+                let b = c.borrow().popover_bounds.clone();
+                Size {
+                    width: b.width.max(300),
+                    height: b.height.max(240),
+                }
+            })
+        }
+    }
+
+    impl PanelDelegate {}
+
+    impl WindowDelegate {
+        fn window_runtime_style(&self) -> RuntimeStyle {
+            RuntimeStyle::ALLOY
+        }
+
+        fn parent_window(
+            &self,
+            _window: Option<&mut Window>,
+            is_menu: Option<&mut i32>,
+            can_activate_menu: Option<&mut i32>,
+        ) -> Option<Window> {
+            if let Some(m) = is_menu {
+                *m = 1;
+            }
+            if let Some(a) = can_activate_menu {
+                *a = 1;
+            }
+            CEF_STATE.with(|c| c.borrow().window.clone())
+        }
+
+        fn initial_bounds(&self, _window: Option<&mut Window>) -> Rect {
+            CEF_STATE.with(|c| c.borrow().popover_bounds.clone())
+        }
+
+        fn on_window_created(&self, window: Option<&mut Window>) {
+            let Some(window) = window else {
+                return;
+            };
+            window.set_background_color(0xFF11141E);
+            let b = CEF_STATE.with(|c| c.borrow().popover_bounds.clone());
+            window.set_bounds(Some(&b));
+            if let Some(bv) = self.browser_view.borrow().as_ref() {
+                let mut view: View = bv.into();
+                window.add_child_view(Some(&mut view));
+                let inner = Rect {
+                    x: 0,
+                    y: 0,
+                    width: b.width,
+                    height: b.height,
+                };
+                bv.set_bounds(Some(&inner));
+                bv.set_visible(1);
+                CEF_STATE.with(|c| {
+                    let mut st = c.borrow_mut();
+                    st.popover_window = Some(window.clone());
+                    st.popover_view = Some(bv.clone());
+                });
+            }
+            window.show();
+            window.activate();
+        }
+
+        fn on_window_activation_changed(&self, _window: Option<&mut Window>, active: i32) {
+            if active == 0 {
+                hide_floating_popover();
+            }
+        }
+
+        fn on_window_destroyed(&self, _window: Option<&mut Window>) {
+            CEF_STATE.with(|c| {
+                let mut st = c.borrow_mut();
+                st.popover_window = None;
+                st.popover_view = None;
+                st.popover_kind = None;
+            });
+        }
+
+        fn is_frameless(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+
+        fn can_resize(&self, _window: Option<&mut Window>) -> i32 {
+            0
+        }
+
+        fn can_maximize(&self, _window: Option<&mut Window>) -> i32 {
+            0
+        }
+
+        fn can_minimize(&self, _window: Option<&mut Window>) -> i32 {
+            0
+        }
+    }
+}
+
 fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
     match cmd {
         IpcCommand::Window(win_cmd) => match win_cmd {
@@ -501,6 +761,45 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     c.borrow_mut().overlay_focused = focused;
                 });
                 sync_cef_layout_and_tabs();
+            }
+            WindowCommand::SetMediaPopover {
+                open,
+                sidebar_width,
+            } => {
+                if open {
+                    let active_id = CEF_STATE.with(|c| c.borrow().active_tab_id.clone());
+                    if let Ok(mut g) = popover_state_lock().lock() {
+                        if let Some(m) = g.get_mut("media").and_then(|v| v.as_object_mut()) {
+                            m.insert("tabId".to_string(), json!(active_id));
+                        }
+                    }
+                    let dx = (sidebar_width.round() as i32 + 12).max(64);
+                    show_floating_popover("media", dx, 46, 340, 320);
+                } else {
+                    hide_floating_popover();
+                }
+            }
+            WindowCommand::CloseMediaPopover | WindowCommand::CloseDownloadsPopover => {
+                hide_floating_popover();
+            }
+            WindowCommand::SetDownloadsPopover {
+                open,
+                sidebar_width,
+            } => {
+                if open {
+                    let main_h = CEF_STATE.with(|c| {
+                        c.borrow()
+                            .window
+                            .as_ref()
+                            .map(|w| w.bounds().height)
+                            .unwrap_or(860)
+                    });
+                    let dx = (sidebar_width.round() as i32 + 12).max(64);
+                    let dy = (main_h - 332).max(48);
+                    show_floating_popover("downloads", dx, dy, 350, 318);
+                } else {
+                    hide_floating_popover();
+                }
             }
             _ => {}
         },
@@ -828,11 +1127,10 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 }
             }
             SettingsCommand::TestNotification => {
-                emit_cef_ui_event("ui", json!({ "type": "play-notification-sound" }));
                 std::thread::spawn(|| {
                     default_browser::send_os_notification(
                         "Sora Browser",
-                        "Modern bildirim sistemi ve sesi aktif!",
+                        "Sistem bildirimleri aktif!",
                     );
                 });
             }
@@ -868,6 +1166,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
             request_id,
             device_id,
         }) => {
+            hide_floating_popover();
             std::thread::spawn(move || {
                 let found = crate::hid_bridge::list_hid_devices()
                     .into_iter()
@@ -883,6 +1182,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
             });
         }
         IpcCommand::Device(DeviceCommand::Cancel { request_id }) => {
+            hide_floating_popover();
             let req_json = serde_json::to_string(&request_id).unwrap_or_else(|_| "\"\"".to_string());
             let js = format!("window.__SORA_HID_RESOLVE__?.({req_json}, null);");
             let mut task = CefActiveTabEvalTask::new(js);
@@ -1797,16 +2097,16 @@ wrap_display_handler! {
                     let filters = v.get("filters").cloned().unwrap_or(json!([]));
                     std::thread::spawn(move || {
                         let devices = crate::hid_bridge::list_hid_devices();
-                        emit_cef_ui_event(
-                            "ui",
-                            json!({
-                                "type": "hid-chooser-open",
-                                "requestId": request_id,
-                                "origin": origin,
-                                "filters": filters,
-                                "devices": devices
-                            }),
-                        );
+                        let req_payload = json!({
+                            "type": "hid-chooser-open",
+                            "requestId": request_id,
+                            "origin": origin,
+                            "filters": filters,
+                            "devices": devices
+                        });
+                        set_popover_state_field("hidRequest", req_payload.clone());
+                        let mut task = CefShowPopoverTask::new("hid".to_string());
+                        let _ = cef::post_task(ThreadId::UI, Some(&mut task));
                     });
                 }
                 return 1;
@@ -1881,7 +2181,6 @@ wrap_display_handler! {
                             }
                         }
                         if !blocked {
-                            emit_cef_ui_event("ui", json!({ "type": "play-notification-sound" }));
                             let display_title = if origin.is_empty() {
                                 title
                             } else {
@@ -2199,7 +2498,6 @@ wrap_download_handler! {
             let cef_target = CefString::from(target_str.as_str());
             cb.cont(Some(&cef_target), 0);
             emit_downloads_snapshot(true);
-            emit_cef_ui_event("ui", json!({ "type": "play-notification-sound" }));
             std::thread::spawn(move || {
                 default_browser::send_os_notification("İndirme Başladı", &notify_name);
             });
@@ -2300,7 +2598,6 @@ wrap_download_handler! {
             emit_downloads_snapshot(state_changed);
 
             if let Some(filename) = just_completed_name {
-                emit_cef_ui_event("ui", json!({ "type": "play-notification-sound" }));
                 std::thread::spawn(move || {
                     default_browser::send_os_notification("İndirme Tamamlandı", &filename);
                 });

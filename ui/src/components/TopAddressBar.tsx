@@ -456,7 +456,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
                 <button
                   type="button"
                   onClick={onStopLoad}
-                  title="Yüklemeyi Durdur"
+                  title={t('stopLoading')}
                   className="flex h-6 w-6 items-center justify-center rounded-lg bg-[var(--v-accent-soft)] text-[var(--v-accent-to)] transition-colors hover:bg-[var(--v-accent-solid)] hover:text-white"
                 >
                   <X className="h-3 w-3" />

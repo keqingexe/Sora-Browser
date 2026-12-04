@@ -241,7 +241,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
               {activeTab.isLoading && onStopLoad ? (
                 <button
                   onClick={onStopLoad}
-                  title="Yüklemeyi Durdur"
+                  title={t('stopLoading')}
                   className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--v-accent-soft)] text-[var(--v-accent-to)] transition-colors hover:bg-[var(--v-accent-solid)] hover:text-white"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -274,7 +274,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             {activeTab.isLoading && onStopLoad ? (
               <button
                 onClick={onStopLoad}
-                title="Yüklemeyi Durdur"
+                title={t('stopLoading')}
                 className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--v-accent-soft)] text-[var(--v-accent-to)] transition-colors hover:bg-[var(--v-accent-solid)] hover:text-white"
               >
                 <X className="h-4 w-4" />
@@ -692,7 +692,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                           e.stopPropagation();
                           onCloseTab(tab.id);
                         }}
-                        title="Sekmeyi Kapat"
+                        title={t('closeTab')}
                         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:opacity-100 ${
                           isActive
                             ? 'text-white/80 hover:bg-black/20 hover:text-white'
@@ -803,7 +803,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                   <button
                     type="button"
                     onClick={onCloseShieldPanel}
-                    title="Kapat"
+                    title={t('close')}
                     className="flex h-5 w-5 items-center justify-center rounded-md text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
                   >
                     <X className="h-3 w-3" />
