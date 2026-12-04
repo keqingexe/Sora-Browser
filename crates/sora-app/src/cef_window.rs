@@ -170,7 +170,6 @@ fn set_popover_state_field(key: &str, val: Value) {
 struct CefAppState {
     window: Option<Window>,
     ui_view: Option<BrowserView>,
-    popover_window: Option<Window>,
     popover_view: Option<BrowserView>,
     popover_kind: Option<String>,
     popover_bounds: Rect,
@@ -194,7 +193,6 @@ impl Default for CefAppState {
         Self {
             window: None,
             ui_view: None,
-            popover_window: None,
             popover_view: None,
             popover_kind: None,
             popover_bounds: Rect {
@@ -512,8 +510,8 @@ fn ensure_tab_browser_view(tab_id: &str, url: &str) {
 fn hide_floating_popover() {
     let closed_kind = CEF_STATE.with(|cell| {
         let mut st = cell.borrow_mut();
-        if let Some(ref pw) = st.popover_window {
-            pw.hide();
+        if let Some(ref pv) = st.popover_view {
+            pv.set_visible(0);
         }
         st.popover_kind.take()
     });
@@ -530,41 +528,30 @@ fn hide_floating_popover() {
 }
 
 fn show_floating_popover(kind: &str, dx: i32, dy: i32, w: i32, h: i32) {
-    let (port, target, existing_win, existing_view) = CEF_STATE.with(|cell| {
+    let target = Rect {
+        x: dx.max(0),
+        y: dy.max(0),
+        width: w,
+        height: h,
+    };
+
+    let (port, existing_view, main_win) = CEF_STATE.with(|cell| {
         let mut st = cell.borrow_mut();
-        let main_b = st.window.as_ref().map(|win| win.bounds()).unwrap_or(Rect {
-            x: 0,
-            y: 0,
-            width: 1360,
-            height: 860,
-        });
-        let target = Rect {
-            x: main_b.x + dx.max(0),
-            y: main_b.y + dy.max(0),
-            width: w,
-            height: h,
-        };
         st.popover_bounds = target.clone();
         st.popover_kind = Some(kind.to_string());
-        (
-            st.server_port,
-            target,
-            st.popover_window.clone(),
-            st.popover_view.clone(),
-        )
+        (st.server_port, st.popover_view.clone(), st.window.clone())
     });
 
-    let url_str = format!("http://127.0.0.1:{port}/?popover={kind}");
+    let url_str = format!("http://127.0.0.1:{port}/?popover={kind}&t={}", SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
 
-    if let (Some(pw), Some(pv)) = (existing_win, existing_view) {
-        pw.set_bounds(Some(&target));
-        let inner = Rect {
-            x: 0,
-            y: 0,
-            width: target.width,
-            height: target.height,
-        };
-        pv.set_bounds(Some(&inner));
+    if let Some(pv) = existing_view {
+        // Re-order popover_view to the very top of main_window's child views (above active tab_view!)
+        if let Some(ref win) = main_win {
+            let mut view: View = (&pv).into();
+            win.remove_child_view(Some(&mut view));
+            win.add_child_view(Some(&mut view));
+        }
+        pv.set_bounds(Some(&target));
         pv.set_visible(1);
         if let Some(browser) = pv.browser() {
             if let Some(frame) = browser.main_frame() {
@@ -572,8 +559,6 @@ fn show_floating_popover(kind: &str, dx: i32, dy: i32, w: i32, h: i32) {
                 frame.load_url(Some(&u));
             }
         }
-        pw.show();
-        pw.activate();
         return;
     }
 
@@ -581,16 +566,24 @@ fn show_floating_popover(kind: &str, dx: i32, dy: i32, w: i32, h: i32) {
     let u = CefString::from(url_str.as_str());
     let browser_settings = BrowserSettings::default();
     let mut bv_delegate = SoraBrowserViewDelegate::new();
-    let bv = cef::browser_view_create(
+    if let Some(bv) = cef::browser_view_create(
         Some(&mut client),
         Some(&u),
         Some(&browser_settings),
         None,
         None,
         Some(&mut bv_delegate),
-    );
-    let mut delegate = SoraPopoverWindowDelegate::new(std::rc::Rc::new(RefCell::new(bv)));
-    let _win = cef::window_create_top_level(Some(&mut delegate));
+    ) {
+        if let Some(ref win) = main_win {
+            let mut view: View = (&bv).into();
+            win.add_child_view(Some(&mut view));
+        }
+        bv.set_bounds(Some(&target));
+        bv.set_visible(1);
+        CEF_STATE.with(|cell| {
+            cell.borrow_mut().popover_view = Some(bv);
+        });
+    }
 }
 
 wrap_task! {
@@ -614,110 +607,6 @@ wrap_task! {
                 "downloads" => show_floating_popover("downloads", 252, (main_h - 332).max(48), 350, 318),
                 _ => show_floating_popover("media", 252, 46, 340, 320),
             }
-        }
-    }
-}
-
-wrap_window_delegate! {
-    struct SoraPopoverWindowDelegate {
-        browser_view: std::rc::Rc<RefCell<Option<BrowserView>>>,
-    }
-
-    impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            CEF_STATE.with(|c| {
-                let b = c.borrow().popover_bounds.clone();
-                Size {
-                    width: b.width.max(300),
-                    height: b.height.max(240),
-                }
-            })
-        }
-    }
-
-    impl PanelDelegate {}
-
-    impl WindowDelegate {
-        fn window_runtime_style(&self) -> RuntimeStyle {
-            RuntimeStyle::ALLOY
-        }
-
-        fn parent_window(
-            &self,
-            _window: Option<&mut Window>,
-            is_menu: Option<&mut i32>,
-            can_activate_menu: Option<&mut i32>,
-        ) -> Option<Window> {
-            if let Some(m) = is_menu {
-                *m = 1;
-            }
-            if let Some(a) = can_activate_menu {
-                *a = 1;
-            }
-            CEF_STATE.with(|c| c.borrow().window.clone())
-        }
-
-        fn initial_bounds(&self, _window: Option<&mut Window>) -> Rect {
-            CEF_STATE.with(|c| c.borrow().popover_bounds.clone())
-        }
-
-        fn on_window_created(&self, window: Option<&mut Window>) {
-            let Some(window) = window else {
-                return;
-            };
-            window.set_background_color(0xFF11141E);
-            let b = CEF_STATE.with(|c| c.borrow().popover_bounds.clone());
-            window.set_bounds(Some(&b));
-            if let Some(bv) = self.browser_view.borrow().as_ref() {
-                let mut view: View = bv.into();
-                window.add_child_view(Some(&mut view));
-                let inner = Rect {
-                    x: 0,
-                    y: 0,
-                    width: b.width,
-                    height: b.height,
-                };
-                bv.set_bounds(Some(&inner));
-                bv.set_visible(1);
-                CEF_STATE.with(|c| {
-                    let mut st = c.borrow_mut();
-                    st.popover_window = Some(window.clone());
-                    st.popover_view = Some(bv.clone());
-                });
-            }
-            window.show();
-            window.activate();
-        }
-
-        fn on_window_activation_changed(&self, _window: Option<&mut Window>, active: i32) {
-            if active == 0 {
-                hide_floating_popover();
-            }
-        }
-
-        fn on_window_destroyed(&self, _window: Option<&mut Window>) {
-            CEF_STATE.with(|c| {
-                let mut st = c.borrow_mut();
-                st.popover_window = None;
-                st.popover_view = None;
-                st.popover_kind = None;
-            });
-        }
-
-        fn is_frameless(&self, _window: Option<&mut Window>) -> i32 {
-            1
-        }
-
-        fn can_resize(&self, _window: Option<&mut Window>) -> i32 {
-            0
-        }
-
-        fn can_maximize(&self, _window: Option<&mut Window>) -> i32 {
-            0
-        }
-
-        fn can_minimize(&self, _window: Option<&mut Window>) -> i32 {
-            0
         }
     }
 }
@@ -1034,6 +923,9 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                         &asset_name,
                         kind,
                     );
+                    if res.is_ok() {
+                        sora_updater::mark_latest_asset_installed(env!("CARGO_PKG_VERSION"));
+                    }
                     emit_cef_ui_event(
                         "ui",
                         match res {
@@ -2923,13 +2815,13 @@ pub fn run_cef_main() -> Result<(), String> {
         });
     }
 
-    // Background auto-update polling: checks on startup and every 10 minutes (600s)
+    // Background auto-update polling: checks on startup and every 10 seconds (uses ETag 304 so zero GitHub rate-limit cost)
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_millis(1500));
         loop {
             let status = sora_updater::check_for_updates(env!("CARGO_PKG_VERSION"));
             emit_cef_ui_event("ui", json!({ "type": "update-status", "status": status }));
-            std::thread::sleep(std::time::Duration::from_secs(600));
+            std::thread::sleep(std::time::Duration::from_secs(10));
         }
     });
 

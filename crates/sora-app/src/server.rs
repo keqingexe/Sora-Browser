@@ -320,10 +320,11 @@ fn handle_connection(
         return;
     }
 
-    let asset_path = if path == "/" || path.is_empty() {
+    let clean_path = path.split('?').next().unwrap_or("/");
+    let asset_path = if clean_path == "/" || clean_path.is_empty() {
         "index.html"
     } else {
-        path.trim_start_matches('/')
+        clean_path.trim_start_matches('/')
     };
 
     let file = EmbeddedUiAssets::get(asset_path).or_else(|| EmbeddedUiAssets::get("index.html"));

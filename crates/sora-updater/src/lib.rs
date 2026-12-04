@@ -14,9 +14,81 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, OnceLock};
 
 pub const GITHUB_LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/keqingexe/Sora-Browser/releases/latest";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct InstalledAssetMarker {
+    version: String,
+    asset_id: u64,
+    updated_at: String,
+}
+
+struct UpdaterEtagCache {
+    etag: Option<String>,
+    last_result: Option<UpdateCheckResult>,
+    last_remote_asset_id: Option<u64>,
+    last_remote_updated_at: Option<String>,
+}
+
+static UPDATER_CACHE: OnceLock<Mutex<UpdaterEtagCache>> = OnceLock::new();
+
+fn updater_cache() -> &'static Mutex<UpdaterEtagCache> {
+    UPDATER_CACHE.get_or_init(|| {
+        Mutex::new(UpdaterEtagCache {
+            etag: None,
+            last_result: None,
+            last_remote_asset_id: None,
+            last_remote_updated_at: None,
+        })
+    })
+}
+
+fn installed_marker_path() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    let base = env::var("LOCALAPPDATA")
+        .map(|p| PathBuf::from(p).join("SoraBrowser").join("UserData"))
+        .unwrap_or_else(|_| env::temp_dir().join("sorabrowser"));
+    #[cfg(not(target_os = "windows"))]
+    let base = env::var("HOME")
+        .map(|h| {
+            PathBuf::from(h)
+                .join(".local")
+                .join("share")
+                .join("sorabrowser")
+                .join("UserData")
+        })
+        .unwrap_or_else(|_| env::temp_dir().join("sorabrowser"));
+    let _ = fs::create_dir_all(&base);
+    base.join("installed_asset.json")
+}
+
+fn load_installed_marker() -> Option<InstalledAssetMarker> {
+    let raw = fs::read_to_string(installed_marker_path()).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+fn save_installed_marker(version: &str, asset_id: u64, updated_at: &str) {
+    let marker = InstalledAssetMarker {
+        version: version.to_string(),
+        asset_id,
+        updated_at: updated_at.to_string(),
+    };
+    if let Ok(json) = serde_json::to_string_pretty(&marker) {
+        let _ = fs::write(installed_marker_path(), json);
+    }
+}
+
+pub fn mark_latest_asset_installed(version: &str) {
+    if let Ok(cache) = updater_cache().lock() {
+        if let Some(id) = cache.last_remote_asset_id {
+            let upd = cache.last_remote_updated_at.clone().unwrap_or_default();
+            save_installed_marker(version, id, &upd);
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,9 +125,7 @@ pub fn detect_install_kind() -> InstallKind {
             return InstallKind::LinuxAppImage;
         }
         if Path::new("/usr/bin/sora-browser").exists()
-            || Path::new("/opt/Sora Browser").exists()
-            || Path::new("/usr/bin/sora-browser").exists()
-            || Path::new("/opt/Sora Browser").exists()
+            || Path::new("/opt/sora-browser").exists()
         {
             return InstallKind::LinuxDeb;
         }
@@ -120,25 +190,69 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         release_url: "https://github.com/keqingexe/Sora-Browser/releases".to_string(),
     };
 
-    let output = match Command::new("curl")
-        .args([
-            "-fsSL",
-            "--max-time",
-            "8",
-            "-H",
-            "Accept: application/vnd.github+json",
-            "-H",
-            "User-Agent: SoraBrowser-Updater",
-            GITHUB_LATEST_RELEASE_API,
-        ])
-        .output()
-    {
+    let cached_etag = updater_cache()
+        .lock()
+        .ok()
+        .and_then(|c| c.etag.clone());
+
+    let header_dump = env::temp_dir().join("sora-updater-headers.txt");
+    let mut cmd = Command::new("curl");
+    cmd.args([
+        "-sSL",
+        "--max-time",
+        "8",
+        "-D",
+        &header_dump.to_string_lossy(),
+        "-H",
+        "Accept: application/vnd.github+json",
+        "-H",
+        "User-Agent: SoraBrowser-Updater",
+    ]);
+    if let Some(ref etag) = cached_etag {
+        cmd.args(["-H", &format!("If-None-Match: {etag}")]);
+    }
+    cmd.arg(GITHUB_LATEST_RELEASE_API);
+
+    let output = match cmd.output() {
         Ok(o) if o.status.success() => o,
-        _ => return fallback,
+        _ => {
+            return updater_cache()
+                .lock()
+                .ok()
+                .and_then(|c| c.last_result.clone())
+                .unwrap_or(fallback);
+        }
     };
 
+    let headers_raw = fs::read_to_string(&header_dump).unwrap_or_default();
+    let is_304 = headers_raw
+        .lines()
+        .any(|l| l.starts_with("HTTP/") && l.contains(" 304"));
+    if is_304 {
+        if let Some(prev) = updater_cache()
+            .lock()
+            .ok()
+            .and_then(|c| c.last_result.clone())
+        {
+            return prev;
+        }
+    }
+
+    let new_etag = headers_raw.lines().find_map(|l| {
+        let lower = l.to_lowercase();
+        if lower.starts_with("etag:") {
+            Some(l[5..].trim().to_string())
+        } else {
+            None
+        }
+    });
+
     let Ok(json) = serde_json::from_slice::<Value>(&output.stdout) else {
-        return fallback;
+        return updater_cache()
+            .lock()
+            .ok()
+            .and_then(|c| c.last_result.clone())
+            .unwrap_or(fallback);
     };
 
     let tag = json
@@ -154,6 +268,8 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
 
     let mut asset_name = None;
     let mut download_url = None;
+    let mut asset_id: Option<u64> = None;
+    let mut asset_updated_at = String::new();
     if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
         for asset in assets {
             let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
@@ -164,14 +280,41 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
             if !name.is_empty() && !url.is_empty() && asset_matches_kind(name, install_kind) {
                 asset_name = Some(name.to_string());
                 download_url = Some(url.to_string());
+                asset_id = asset.get("id").and_then(|v| v.as_u64());
+                asset_updated_at = asset
+                    .get("updated_at")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
                 break;
             }
         }
     }
 
-    let update_available = is_newer_version(current_version, &tag) && download_url.is_some();
+    let mut asset_replaced = false;
+    if let Some(remote_id) = asset_id {
+        match load_installed_marker() {
+            Some(marker) => {
+                if marker.asset_id != remote_id
+                    || (!asset_updated_at.is_empty() && marker.updated_at != asset_updated_at)
+                {
+                    asset_replaced = true;
+                }
+            }
+            None => {
+                // First run baseline: record the current release asset ID so any future
+                // replacement (even under the same tag!) triggers an update automatically.
+                if !is_newer_version(current_version, &tag) {
+                    save_installed_marker(current_version, remote_id, &asset_updated_at);
+                }
+            }
+        }
+    }
 
-    UpdateCheckResult {
+    let update_available =
+        (is_newer_version(current_version, &tag) || asset_replaced) && download_url.is_some();
+
+    let result = UpdateCheckResult {
         current_version: current_version.to_string(),
         latest_version: tag,
         update_available,
@@ -179,7 +322,18 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         asset_name,
         download_url,
         release_url,
+    };
+
+    if let Ok(mut cache) = updater_cache().lock() {
+        if let Some(et) = new_etag {
+            cache.etag = Some(et);
+        }
+        cache.last_remote_asset_id = asset_id;
+        cache.last_remote_updated_at = Some(asset_updated_at);
+        cache.last_result = Some(result.clone());
     }
+
+    result
 }
 
 /// Downloads the target release binary for the detected installation kind and starts the update.
