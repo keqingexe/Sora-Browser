@@ -384,6 +384,24 @@ fn sync_cef_layout_and_tabs() {
             ui_view.set_visible(1);
         }
 
+        // Native OS draggable titlebar region (works on KDE, GNOME, XFCE, Koon OS & Windows)
+        // Leaves left sidebar toggle (0..46px) and right window controls (w-124..w) clickable.
+        if let Some(ref win) = st.window {
+            let drag_w = (w - 170).max(0);
+            if drag_w > 0 {
+                let regions = [DraggableRegion {
+                    bounds: Rect {
+                        x: 46,
+                        y: 0,
+                        width: drag_w,
+                        height: 36,
+                    },
+                    draggable: 1,
+                }];
+                win.set_draggable_regions(Some(&regions));
+            }
+        }
+
         let active_is_external = st
             .tab_urls
             .get(&st.active_tab_id)
@@ -997,6 +1015,7 @@ wrap_app! {
             {
                 switches.push(("class", Some("sora-browser")));
                 switches.push(("no-sandbox", None));
+                switches.push(("no-zygote", None));
                 switches.push(("disable-gpu-sandbox", None));
                 switches.push(("disable-gpu-vsync", None));
                 switches.push(("disable-dev-shm-usage", None));
