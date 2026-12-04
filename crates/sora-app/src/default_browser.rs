@@ -288,9 +288,11 @@ pub fn set_as_default_browser() -> (bool, bool) {
     }
 }
 
+#[allow(dead_code)]
 static LAST_NOTIF_SOUND: std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>> =
     std::sync::OnceLock::new();
 
+#[allow(dead_code)]
 pub fn play_os_notification_sound() {
     let lock = LAST_NOTIF_SOUND.get_or_init(|| std::sync::Mutex::new(None));
     if let Ok(mut guard) = lock.lock() {
@@ -337,7 +339,8 @@ pub fn play_os_notification_sound() {
 }
 
 pub fn send_os_notification(title: &str, body: &str) {
-    play_os_notification_sound();
+    // Notification sound is handled exclusively by Sora Browser's soft Web Audio chime
+    // (never play the harsh freedesktop/OS alert beep here).
     #[cfg(target_os = "linux")]
     {
         let _ = Command::new("notify-send")
@@ -348,6 +351,8 @@ pub fn send_os_notification(title: &str, body: &str) {
                 "sora-browser",
                 "-u",
                 "normal",
+                "-h",
+                "boolean:suppress-sound:true",
                 title,
                 body,
             ])

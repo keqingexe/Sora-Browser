@@ -398,6 +398,38 @@ fn eval_on_ui(js: &str) {
     });
 }
 
+fn trigger_browser_notification(title: &str, body: &str) {
+    default_browser::send_os_notification(title, body);
+    emit_cef_ui_event("ui", json!({ "type": "play-notification-sound" }));
+}
+
+fn push_notification_perm_to_open_tabs(host: &str, permission: &str) {
+    if host.is_empty() {
+        return;
+    }
+    let perm_json = serde_json::to_string(permission).unwrap_or_else(|_| "\"default\"".to_string());
+    let js = format!("window.__SORA_NOTIFY_PERM_VALUE__ = {perm_json};");
+    CEF_STATE.with(|c| {
+        let st = c.borrow();
+        for (tab_id, bv) in &st.tab_views {
+            let tab_host = st
+                .tab_urls
+                .get(tab_id)
+                .map(|u| extract_origin_host(u))
+                .unwrap_or_default();
+            if tab_host == host {
+                if let Some(browser) = bv.browser() {
+                    if let Some(frame) = browser.main_frame() {
+                        let code = CefString::from(js.as_str());
+                        let u = CefString::from("");
+                        frame.execute_java_script(Some(&code), Some(&u), 0);
+                    }
+                }
+            }
+        }
+    });
+}
+
 fn emit_cef_ui_event(channel: &'static str, payload: Value) {
     let serialized = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
     let chan_json = serde_json::to_string(channel).unwrap_or_else(|_| "\"ui\"".to_string());
@@ -1015,8 +1047,11 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 let host = extract_origin_host(&origin);
                 if !host.is_empty() {
                     CEF_STATE.with(|c| {
-                        c.borrow_mut().notif_perm_cache.insert(host, permission);
+                        c.borrow_mut()
+                            .notif_perm_cache
+                            .insert(host.clone(), permission.clone());
                     });
+                    push_notification_perm_to_open_tabs(&host, &permission);
                 }
                 let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
                 if let Some(rt) = rt {
@@ -1042,6 +1077,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     CEF_STATE.with(|c| {
                         c.borrow_mut().notif_perm_cache.remove(&host);
                     });
+                    push_notification_perm_to_open_tabs(&host, "default");
                 }
                 let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
                 if let Some(rt) = rt {
@@ -1950,6 +1986,9 @@ wrap_display_handler! {
             });
             if unread > prev_unread {
                 let host = extract_origin_host(&url_str);
+                if lookup_notification_permission(&url_str) == "denied" {
+                    return;
+                }
                 let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
                 std::thread::spawn(move || {
                     let mut blocked = false;
@@ -1962,7 +2001,7 @@ wrap_display_handler! {
                                 for item in arr {
                                     let o = item.get("origin").and_then(|x| x.as_str()).unwrap_or("");
                                     let p = item.get("permission").and_then(|x| x.as_str()).unwrap_or("");
-                                    if !host.is_empty() && o.eq_ignore_ascii_case(&host) {
+                                    if !host.is_empty() && extract_origin_host(o) == host {
                                         found = true;
                                         if p == "denied" {
                                             blocked = true;
@@ -1999,7 +2038,7 @@ wrap_display_handler! {
                         } else {
                             format!("{unread} yeni bildirim · {host}")
                         };
-                        default_browser::send_os_notification(&clean_title, &body);
+                        trigger_browser_notification(&clean_title, &body);
                     }
                 });
             }
@@ -2047,13 +2086,35 @@ wrap_display_handler! {
                 return 1;
             }
             if let Some(origin) = msg.strip_prefix("__SORA_NOTIFY_PERM__:") {
-                let origin = origin.trim().to_string();
+                let host = extract_origin_host(origin.trim());
+                // NEVER override an explicit "denied" permission back to "granted"!
+                if host.is_empty() || lookup_notification_permission(&host) == "denied" {
+                    return 1;
+                }
                 let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
                 if let Some(rt) = rt {
                     std::thread::spawn(move || {
+                        let mut is_denied = false;
+                        if let Ok(val) = rt.dispatch(IpcCommand::Settings(
+                            SettingsCommand::GetNotificationPermissions,
+                        )) {
+                            if let Some(arr) = val.get("sites").and_then(|s| s.as_array()) {
+                                for item in arr {
+                                    let o = item.get("origin").and_then(|x| x.as_str()).unwrap_or("");
+                                    let p = item.get("permission").and_then(|x| x.as_str()).unwrap_or("");
+                                    if extract_origin_host(o) == host && p == "denied" {
+                                        is_denied = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if is_denied {
+                            return;
+                        }
                         let _ = rt.dispatch(IpcCommand::Settings(
                             SettingsCommand::SetNotificationPermission {
-                                origin,
+                                origin: host,
                                 permission: "granted".to_string(),
                             },
                         ));
@@ -2073,6 +2134,10 @@ wrap_display_handler! {
             if let Some(payload_raw) = msg.strip_prefix("__SORA_NOTIFY__:") {
                 if let Ok(v) = serde_json::from_str::<Value>(payload_raw) {
                     let origin = v.get("origin").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    let host = extract_origin_host(&origin);
+                    if !host.is_empty() && lookup_notification_permission(&host) == "denied" {
+                        return 1;
+                    }
                     let title = v.get("title").and_then(|x| x.as_str()).unwrap_or("Sora Browser").to_string();
                     let body = v.get("body").and_then(|x| x.as_str()).unwrap_or("").to_string();
                     let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
@@ -2087,7 +2152,7 @@ wrap_display_handler! {
                                     for item in arr {
                                         let o = item.get("origin").and_then(|x| x.as_str()).unwrap_or("");
                                         let p = item.get("permission").and_then(|x| x.as_str()).unwrap_or("");
-                                        if !origin.is_empty() && o.eq_ignore_ascii_case(&origin) {
+                                        if !host.is_empty() && extract_origin_host(o) == host {
                                             found = true;
                                             if p == "denied" {
                                                 blocked = true;
@@ -2095,10 +2160,10 @@ wrap_display_handler! {
                                             break;
                                         }
                                     }
-                                    if !found && !origin.is_empty() {
+                                    if !found && !host.is_empty() {
                                         let _ = rt.dispatch(IpcCommand::Settings(
                                             SettingsCommand::SetNotificationPermission {
-                                                origin: origin.clone(),
+                                                origin: host.clone(),
                                                 permission: "granted".to_string(),
                                             },
                                         ));
@@ -2116,12 +2181,12 @@ wrap_display_handler! {
                             }
                         }
                         if !blocked {
-                            let display_title = if origin.is_empty() {
+                            let display_title = if host.is_empty() {
                                 title
                             } else {
-                                format!("{title} · {origin}")
+                                format!("{title} · {host}")
                             };
-                            default_browser::send_os_notification(&display_title, &body);
+                            trigger_browser_notification(&display_title, &body);
                         }
                     });
                 }
@@ -2434,7 +2499,7 @@ wrap_download_handler! {
             cb.cont(Some(&cef_target), 0);
             emit_downloads_snapshot(true);
             std::thread::spawn(move || {
-                default_browser::send_os_notification("İndirme Başladı", &notify_name);
+                trigger_browser_notification("İndirme Başladı", &notify_name);
             });
             1
         }
@@ -2534,7 +2599,7 @@ wrap_download_handler! {
 
             if let Some(filename) = just_completed_name {
                 std::thread::spawn(move || {
-                    default_browser::send_os_notification("İndirme Tamamlandı", &filename);
+                    trigger_browser_notification("İndirme Tamamlandı", &filename);
                 });
             }
         }
@@ -2931,11 +2996,9 @@ pub fn run_cef_main() -> Result<(), String> {
             CEF_STATE.with(|c| {
                 let mut st = c.borrow_mut();
                 for item in arr {
-                    let o = item
-                        .get("origin")
-                        .and_then(|x| x.as_str())
-                        .unwrap_or("")
-                        .to_lowercase();
+                    let o = extract_origin_host(
+                        item.get("origin").and_then(|x| x.as_str()).unwrap_or(""),
+                    );
                     let p = item
                         .get("permission")
                         .and_then(|x| x.as_str())

@@ -146,6 +146,49 @@ function normalizeNavigationInput(
   };
 }
 
+let soraAudioCtx: AudioContext | null = null;
+let lastSoraChimeAt = 0;
+
+function playSoftSoraChime() {
+  const nowMs = Date.now();
+  if (nowMs - lastSoraChimeAt < 2000) return;
+  lastSoraChimeAt = nowMs;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!soraAudioCtx || soraAudioCtx.state === 'closed') {
+      soraAudioCtx = new AudioCtx();
+    }
+    if (soraAudioCtx.state === 'suspended') {
+      void soraAudioCtx.resume();
+    }
+    const ctx = soraAudioCtx;
+    const t0 = ctx.currentTime;
+
+    const playTone = (freq: number, startOffset: number, dur: number, peak: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0 + startOffset);
+      gain.gain.setValueAtTime(0.0001, t0 + startOffset);
+      gain.gain.linearRampToValueAtTime(peak, t0 + startOffset + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + startOffset + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0 + startOffset);
+      osc.stop(t0 + startOffset + dur + 0.02);
+    };
+
+    // Soft, pleasant 2-note crystalline chime (never harsh, never overlapping)
+    playTone(587.33, 0, 0.22, 0.075);
+    playTone(880.0, 0.085, 0.32, 0.065);
+  } catch {
+    // Ignore audio context errors
+  }
+}
+
 const PINNED_TABS_KEY = 'sora.pinnedTabs.v1';
 const BOOKMARKS_KEY = 'sora.bookmarks.v1';
 const BOOKMARK_FOLDERS_KEY = 'sora.bookmarkFolders.v1';
@@ -388,7 +431,7 @@ export const App: React.FC = () => {
       } else if (ev.type === 'notification-permissions-data' && Array.isArray(ev.sites)) {
         setNotificationPermissions(ev.sites);
       } else if (ev.type === 'play-notification-sound') {
-        // Native OS sound is played by Rust (pw-play / paplay / Windows SystemSounds)
+        playSoftSoraChime();
       } else if (ev.type === 'hid-chooser-open') {
         setHidChooserRequest(ev);
       } else if (ev.type === 'tab-loading-state') {
