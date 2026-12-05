@@ -645,6 +645,53 @@ pub fn create_desktop_shortcut(url: &str, title: &str) -> Result<PathBuf, String
     }
 }
 
+pub fn copy_text_to_clipboard(text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::io::Write;
+        use std::process::Stdio;
+        let candidates: &[(&str, &[&str])] = &[
+            ("wl-copy", &[]),
+            ("xclip", &["-selection", "clipboard"]),
+            ("xsel", &["--clipboard", "--input"]),
+        ];
+        for (bin, args) in candidates {
+            if let Ok(mut child) = Command::new(bin)
+                .args(*args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(text.as_bytes());
+                }
+                let _ = child.wait();
+                return;
+            }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::io::Write;
+        use std::process::Stdio;
+        if let Ok(mut child) = Command::new("clip.exe")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            let _ = child.wait();
+        }
+    }
+}
+
 pub fn system_locale() -> String {
     for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(val) = env::var(key) {

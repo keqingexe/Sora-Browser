@@ -1454,10 +1454,44 @@ wrap_display_handler! {
     }
 }
 
+wrap_context_menu_handler! {
+    struct SoraUiContextMenuHandler;
+
+    impl ContextMenuHandler {
+        fn on_before_context_menu(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            params: Option<&mut ContextMenuParams>,
+            model: Option<&mut MenuModel>,
+        ) {
+            let (Some(params), Some(model)) = (params, model) else {
+                return;
+            };
+            model.clear();
+            if params.is_editable() != 0 {
+                let add = |id: i32, label: &str| {
+                    let lbl = CefString::from(label);
+                    model.add_item(id, Some(&lbl));
+                };
+                add(sys::cef_menu_id_t::MENU_ID_CUT as i32, "Kes");
+                add(sys::cef_menu_id_t::MENU_ID_COPY as i32, "Kopyala");
+                add(sys::cef_menu_id_t::MENU_ID_PASTE as i32, "Yapıştır");
+                model.add_separator();
+                add(sys::cef_menu_id_t::MENU_ID_SELECT_ALL as i32, "Tümünü Seç");
+            }
+        }
+    }
+}
+
 wrap_client! {
     struct SoraUiClient;
 
     impl Client {
+        fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
+            Some(SoraUiContextMenuHandler::new())
+        }
+
         fn load_handler(&self) -> Option<LoadHandler> {
             Some(SoraUiLoadHandler::new())
         }
@@ -2724,12 +2758,296 @@ wrap_resource_request_handler! {
     }
 }
 
+const CMD_OPEN_LINK_NEW_TAB: i32 = 26501;
+const CMD_COPY_LINK_ADDR: i32 = 26502;
+const CMD_OPEN_MEDIA_NEW_TAB: i32 = 26503;
+const CMD_SAVE_MEDIA: i32 = 26504;
+const CMD_COPY_MEDIA_ADDR: i32 = 26505;
+const CMD_SEARCH_SELECTION: i32 = 26506;
+const CMD_COPY_PAGE_URL: i32 = 26507;
+const CMD_INSPECT_ELEMENT: i32 = 26508;
+
+fn percent_encode_query(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() * 2);
+    for b in raw.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            b' ' => out.push('+'),
+            _ => {
+                out.push_str(&format!("%{:02X}", b));
+            }
+        }
+    }
+    out
+}
+
+wrap_life_span_handler! {
+    struct SoraTabLifeSpanHandler;
+
+    impl LifeSpanHandler {
+        fn on_before_popup(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _popup_id: i32,
+            target_url: Option<&CefString>,
+            _target_frame_name: Option<&CefString>,
+            _target_disposition: WindowOpenDisposition,
+            _user_gesture: i32,
+            _popup_features: Option<&PopupFeatures>,
+            _window_info: Option<&mut WindowInfo>,
+            _client: Option<&mut Option<Client>>,
+            _settings: Option<&mut BrowserSettings>,
+            _extra_info: Option<&mut Option<DictionaryValue>>,
+            _no_javascript_access: Option<&mut i32>,
+        ) -> i32 {
+            let url = target_url.map(|s| s.to_string()).unwrap_or_default();
+            if is_external_web_url(&url) {
+                emit_cef_ui_event(
+                    "ui",
+                    json!({
+                        "type": "open-url-new-tab",
+                        "url": url
+                    }),
+                );
+                return 1;
+            }
+            0
+        }
+    }
+}
+
+wrap_context_menu_handler! {
+    struct SoraTabContextMenuHandler;
+
+    impl ContextMenuHandler {
+        fn on_before_context_menu(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            params: Option<&mut ContextMenuParams>,
+            model: Option<&mut MenuModel>,
+        ) {
+            let (Some(params), Some(model)) = (params, model) else {
+                return;
+            };
+            model.clear();
+
+            let link_url = CefString::from(&params.link_url()).to_string();
+            let src_url = CefString::from(&params.source_url()).to_string();
+            let selection = CefString::from(&params.selection_text()).to_string();
+            let trimmed_sel = selection.trim();
+            let media_type = params.media_type();
+            let is_editable = params.is_editable() != 0;
+
+            let add = |id: i32, label: &str| {
+                let lbl = CefString::from(label);
+                model.add_item(id, Some(&lbl));
+            };
+
+            let mut need_sep = false;
+
+            // 1. Link actions
+            if !link_url.is_empty() {
+                add(CMD_OPEN_LINK_NEW_TAB, "Bağlantıyı yeni sekmede aç");
+                add(CMD_COPY_LINK_ADDR, "Bağlantı adresini kopyala");
+                need_sep = true;
+            }
+
+            // 2. Image / Video / Audio actions
+            if media_type == ContextMenuMediaType::IMAGE && !src_url.is_empty() {
+                if need_sep {
+                    model.add_separator();
+                }
+                add(CMD_OPEN_MEDIA_NEW_TAB, "Resmi yeni sekmede aç");
+                add(CMD_SAVE_MEDIA, "Resmi farklı kaydet...");
+                add(CMD_COPY_MEDIA_ADDR, "Resim adresini kopyala");
+                need_sep = true;
+            } else if (media_type == ContextMenuMediaType::VIDEO
+                || media_type == ContextMenuMediaType::AUDIO)
+                && !src_url.is_empty()
+            {
+                if need_sep {
+                    model.add_separator();
+                }
+                add(CMD_OPEN_MEDIA_NEW_TAB, "Medyayı yeni sekmede aç");
+                add(CMD_SAVE_MEDIA, "Medyayı indir...");
+                add(CMD_COPY_MEDIA_ADDR, "Medya adresini kopyala");
+                need_sep = true;
+            }
+
+            // 3. Editable input / textarea actions
+            if is_editable {
+                if need_sep {
+                    model.add_separator();
+                }
+                add(sys::cef_menu_id_t::MENU_ID_UNDO as i32, "Geri Al");
+                add(sys::cef_menu_id_t::MENU_ID_REDO as i32, "Yinele");
+                model.add_separator();
+                add(sys::cef_menu_id_t::MENU_ID_CUT as i32, "Kes");
+                add(sys::cef_menu_id_t::MENU_ID_COPY as i32, "Kopyala");
+                add(sys::cef_menu_id_t::MENU_ID_PASTE as i32, "Yapıştır");
+                add(sys::cef_menu_id_t::MENU_ID_DELETE as i32, "Sil");
+                add(sys::cef_menu_id_t::MENU_ID_SELECT_ALL as i32, "Tümünü Seç");
+                need_sep = true;
+            } else if !trimmed_sel.is_empty() {
+                // 4. Selected text actions
+                if need_sep {
+                    model.add_separator();
+                }
+                add(sys::cef_menu_id_t::MENU_ID_COPY as i32, "Kopyala");
+                let preview: String = trimmed_sel.chars().take(24).collect();
+                let search_label = if trimmed_sel.chars().count() > 24 {
+                    format!("\"{preview}...\" için web'de ara")
+                } else {
+                    format!("\"{preview}\" için web'de ara")
+                };
+                add(CMD_SEARCH_SELECTION, &search_label);
+                need_sep = true;
+            }
+
+            // 5. Page navigation & developer actions
+            if need_sep {
+                model.add_separator();
+            }
+            let can_back = browser.as_ref().map(|b| b.can_go_back() != 0).unwrap_or(false);
+            let can_fwd = browser.as_ref().map(|b| b.can_go_forward() != 0).unwrap_or(false);
+
+            let id_back = sys::cef_menu_id_t::MENU_ID_BACK as i32;
+            let id_fwd = sys::cef_menu_id_t::MENU_ID_FORWARD as i32;
+            add(id_back, "Geri");
+            model.set_enabled(id_back, if can_back { 1 } else { 0 });
+            add(id_fwd, "İleri");
+            model.set_enabled(id_fwd, if can_fwd { 1 } else { 0 });
+            add(sys::cef_menu_id_t::MENU_ID_RELOAD as i32, "Yenile");
+
+            model.add_separator();
+            add(CMD_COPY_PAGE_URL, "Sayfa adresini kopyala");
+            add(sys::cef_menu_id_t::MENU_ID_PRINT as i32, "Yazdır...");
+            add(sys::cef_menu_id_t::MENU_ID_VIEW_SOURCE as i32, "Sayfa kaynağını görüntüle");
+            add(CMD_INSPECT_ELEMENT, "İncele");
+        }
+
+        fn on_context_menu_command(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            params: Option<&mut ContextMenuParams>,
+            command_id: i32,
+            _event_flags: EventFlags,
+        ) -> i32 {
+            let Some(params) = params else {
+                return 0;
+            };
+            match command_id {
+                CMD_OPEN_LINK_NEW_TAB => {
+                    let url = CefString::from(&params.link_url()).to_string();
+                    if is_external_web_url(&url) {
+                        emit_cef_ui_event(
+                            "ui",
+                            json!({ "type": "open-url-new-tab", "url": url }),
+                        );
+                    }
+                    1
+                }
+                CMD_COPY_LINK_ADDR => {
+                    let url = CefString::from(&params.link_url()).to_string();
+                    std::thread::spawn(move || default_browser::copy_text_to_clipboard(&url));
+                    1
+                }
+                CMD_OPEN_MEDIA_NEW_TAB => {
+                    let url = CefString::from(&params.source_url()).to_string();
+                    if !url.is_empty() {
+                        emit_cef_ui_event(
+                            "ui",
+                            json!({ "type": "open-url-new-tab", "url": url }),
+                        );
+                    }
+                    1
+                }
+                CMD_SAVE_MEDIA => {
+                    let url = CefString::from(&params.source_url()).to_string();
+                    if !url.is_empty() {
+                        if let Some(host) = browser.and_then(|b| b.host()) {
+                            let u = CefString::from(url.as_str());
+                            host.start_download(Some(&u));
+                        }
+                    }
+                    1
+                }
+                CMD_COPY_MEDIA_ADDR => {
+                    let url = CefString::from(&params.source_url()).to_string();
+                    std::thread::spawn(move || default_browser::copy_text_to_clipboard(&url));
+                    1
+                }
+                CMD_SEARCH_SELECTION => {
+                    let sel = CefString::from(&params.selection_text()).to_string();
+                    let trimmed = sel.trim();
+                    if !trimmed.is_empty() {
+                        let search_url = format!(
+                            "https://www.google.com/search?q={}",
+                            percent_encode_query(trimmed)
+                        );
+                        emit_cef_ui_event(
+                            "ui",
+                            json!({ "type": "open-url-new-tab", "url": search_url }),
+                        );
+                    }
+                    1
+                }
+                CMD_COPY_PAGE_URL => {
+                    let url = CefString::from(&params.page_url()).to_string();
+                    std::thread::spawn(move || default_browser::copy_text_to_clipboard(&url));
+                    1
+                }
+                CMD_INSPECT_ELEMENT => {
+                    let pt = Point {
+                        x: params.xcoord(),
+                        y: params.ycoord(),
+                    };
+                    if let Some(host) = browser.and_then(|b| b.host()) {
+                        let win_info = WindowInfo::default();
+                        let settings = BrowserSettings::default();
+                        host.show_dev_tools(Some(&win_info), None, Some(&settings), Some(&pt));
+                    }
+                    1
+                }
+                _ => 0,
+            }
+        }
+    }
+}
+
 wrap_request_handler! {
     struct SoraTabRequestHandler {
         tab_id: String,
     }
 
     impl RequestHandler {
+        fn on_open_urlfrom_tab(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            target_url: Option<&CefString>,
+            target_disposition: WindowOpenDisposition,
+            _user_gesture: i32,
+        ) -> i32 {
+            let url = target_url.map(|s| s.to_string()).unwrap_or_default();
+            if is_external_web_url(&url) && target_disposition != WindowOpenDisposition::CURRENT_TAB {
+                emit_cef_ui_event(
+                    "ui",
+                    json!({
+                        "type": "open-url-new-tab",
+                        "url": url
+                    }),
+                );
+                return 1;
+            }
+            0
+        }
+
         fn resource_request_handler(
             &self,
             _browser: Option<&mut Browser>,
@@ -2755,6 +3073,14 @@ wrap_client! {
     }
 
     impl Client {
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+            Some(SoraTabLifeSpanHandler::new())
+        }
+
+        fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
+            Some(SoraTabContextMenuHandler::new())
+        }
+
         fn load_handler(&self) -> Option<LoadHandler> {
             Some(SoraTabLoadHandler::new(self.tab_id.clone()))
         }
