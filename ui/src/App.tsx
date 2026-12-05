@@ -149,9 +149,9 @@ function normalizeNavigationInput(
 let soraAudioCtx: AudioContext | null = null;
 let lastSoraChimeAt = 0;
 
-function playSoftSoraChime() {
+function playSoftSoraChime(force = false) {
   const nowMs = Date.now();
-  if (nowMs - lastSoraChimeAt < 2000) return;
+  if (!force && nowMs - lastSoraChimeAt < 2000) return;
   lastSoraChimeAt = nowMs;
   try {
     const AudioCtx =
@@ -1518,6 +1518,7 @@ export const App: React.FC = () => {
               });
             }}
             onTestNotification={() => {
+              playSoftSoraChime(true);
               soraIpc.send({ domain: 'settings', payload: { action: 'testNotification' } });
             }}
             onInstallCrx={handleInstallCrx}

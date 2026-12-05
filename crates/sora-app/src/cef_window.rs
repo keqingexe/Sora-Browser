@@ -1099,7 +1099,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
             }
             SettingsCommand::TestNotification => {
                 std::thread::spawn(|| {
-                    default_browser::send_os_notification(
+                    trigger_browser_notification(
                         "Sora Browser",
                         "Sistem bildirimleri aktif!",
                     );
@@ -1112,13 +1112,13 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                             .file_stem()
                             .and_then(|s| s.to_str())
                             .unwrap_or(&title);
-                        default_browser::send_os_notification(
+                        trigger_browser_notification(
                             "Masaüstü Kısayolu Oluşturuldu",
                             name,
                         );
                     }
                     Err(err) => {
-                        default_browser::send_os_notification("Kısayol Oluşturulamadı", &err);
+                        trigger_browser_notification("Kısayol Oluşturulamadı", &err);
                     }
                 });
             }
@@ -1985,6 +1985,21 @@ wrap_display_handler! {
                     .unwrap_or(0)
             });
             if unread > prev_unread {
+                // If the user is actively viewing this exact tab in a focused window
+                // (e.g. typing a message in Instagram/WhatsApp), do NOT fire a redundant notification!
+                let is_user_looking_at_tab = CEF_STATE.with(|c| {
+                    let st = c.borrow();
+                    let same_tab = st.active_tab_id == self.tab_id && !st.overlay_focused;
+                    let win_focused = st
+                        .window
+                        .as_ref()
+                        .map(|w| w.is_active() != 0 && w.is_minimized() == 0)
+                        .unwrap_or(false);
+                    same_tab && win_focused
+                });
+                if is_user_looking_at_tab {
+                    return;
+                }
                 let host = extract_origin_host(&url_str);
                 if lookup_notification_permission(&url_str) == "denied" {
                     return;
@@ -2133,6 +2148,19 @@ wrap_display_handler! {
             }
             if let Some(payload_raw) = msg.strip_prefix("__SORA_NOTIFY__:") {
                 if let Ok(v) = serde_json::from_str::<Value>(payload_raw) {
+                    let is_user_looking_at_tab = CEF_STATE.with(|c| {
+                        let st = c.borrow();
+                        let same_tab = st.active_tab_id == self.tab_id && !st.overlay_focused;
+                        let win_focused = st
+                            .window
+                            .as_ref()
+                            .map(|w| w.is_active() != 0 && w.is_minimized() == 0)
+                            .unwrap_or(false);
+                        same_tab && win_focused
+                    });
+                    if is_user_looking_at_tab {
+                        return 1;
+                    }
                     let origin = v.get("origin").and_then(|x| x.as_str()).unwrap_or("").to_string();
                     let host = extract_origin_host(&origin);
                     if !host.is_empty() && lookup_notification_permission(&host) == "denied" {
