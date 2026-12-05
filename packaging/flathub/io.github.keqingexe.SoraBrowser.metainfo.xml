@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.keqingexe.SoraBrowser</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <name>Sora Browser</name>
+  <summary>Privacy-focused Zen desktop web browser powered by Rust and Chromium</summary>
+  <developer id="io.github.keqingexe">
+    <name>Yuheng Keqing</name>
+  </developer>
+  <description>
+    <p>
+      Sora Browser is a fast, privacy-focused Zen desktop web browser built with Rust and a native CEF Chromium core.
+    </p>
+    <ul>
+      <li>Built-in Shield ad and tracker blocker with live per-tab statistics</li>
+      <li>Vertical Zen sidebar with workspaces, folders, and customizable themes</li>
+      <li>Floating Media &amp; Audio Engine with volume booster, bass boost, and PiP</li>
+      <li>Native WebHID support for gaming mouse and peripheral web drivers</li>
+      <li>24 built-in interface languages</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.keqingexe.SoraBrowser.desktop</launchable>
+  <url type="homepage">https://github.com/keqingexe/Sora-Browser</url>
+  <url type="bugtracker">https://github.com/keqingexe/Sora-Browser/issues</url>
+  <categories>
+    <category>Network</category>
+    <category>WebBrowser</category>
+  </categories>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="1.2.0" date="2026-12-05">
+      <description>
+        <p>Native CEF 144 release with WebHID mouse driver support, floating Media &amp; Downloads popovers, and context-aware menus.</p>
+      </description>
+    </release>
+  </releases>
+</component>

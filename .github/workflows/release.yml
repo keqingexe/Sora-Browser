@@ -138,6 +138,17 @@ jobs:
           chmod +x "$RUNNER_TEMP/appimagetool"
           ARCH=x86_64 "$RUNNER_TEMP/appimagetool" --appimage-extract-and-run "$APPDIR" "release-linux/Sora-Browser-${VERSION}-x86_64.AppImage"
 
+          # --- 3. Build portable .tar.gz + SHA-256 / size for Flathub extra-data ---
+          TAR_OUT="release-linux/Sora-Browser-${VERSION}-linux-x86_64.tar.gz"
+          tar -czf "$TAR_OUT" -C "$DEB_ROOT/opt/sora-browser" .
+          TAR_SHA256="$(sha256sum "$TAR_OUT" | awk '{print $1}')"
+          TAR_SIZE="$(stat -c%s "$TAR_OUT")"
+          cat > "release-linux/Sora-Browser-${VERSION}-flathub-info.txt" << EOF
+          url: https://github.com/keqingexe/Sora-Browser/releases/download/v${VERSION}/Sora-Browser-${VERSION}-linux-x86_64.tar.gz
+          sha256: ${TAR_SHA256}
+          size: ${TAR_SIZE}
+          EOF
+
       - name: Upload Linux Artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -145,6 +156,8 @@ jobs:
           path: |
             release-linux/*.AppImage
             release-linux/*.deb
+            release-linux/*.tar.gz
+            release-linux/*-flathub-info.txt
 
   build-windows:
     name: Build Sora Browser Windows (CEF 144 Setup.exe)
