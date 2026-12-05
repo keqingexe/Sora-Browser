@@ -149,11 +149,12 @@ jobs:
           size: ${TAR_SIZE}
           EOF
 
-      - name: Upload Linux Artifacts
-        uses: actions/upload-artifact@v4
+      - name: Publish Linux Assets directly to GitHub Release (0 Artifact quota)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
         with:
-          name: sora-linux
-          path: |
+          generate_release_notes: true
+          files: |
             release-linux/*.AppImage
             release-linux/*.deb
             release-linux/*.tar.gz
@@ -247,35 +248,10 @@ jobs:
           $makensis = if (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe") { "C:\Program Files (x86)\NSIS\makensis.exe" } else { "makensis.exe" }
           & $makensis sora-installer.nsi
 
-      - name: Upload Windows Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: sora-windows
-          path: |
-            release-windows/*.exe
-
-  publish-release:
-    name: Publish GitHub Release
-    needs: [build-linux, build-windows]
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download Linux Artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: sora-linux
-          path: release-assets/linux
-
-      - name: Download Windows Artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: sora-windows
-          path: release-assets/windows
-
-      - name: Create GitHub Release
+      - name: Publish Windows Asset directly to GitHub Release (0 Artifact quota)
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
-            release-assets/linux/*
-            release-assets/windows/*
+            release-windows/*.exe
