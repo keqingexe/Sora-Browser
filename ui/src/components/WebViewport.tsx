@@ -69,7 +69,6 @@ interface WebViewportProps {
   onOpenUserDataFolder: () => void;
   onOpenDeveloperGithub: () => void;
   onOpenDeveloperInstagram: () => void;
-  onOpenPartnerKoonOs?: () => void;
   updateStatus?: UpdateStatusInfo | null;
   backupMessage?: string | null;
   onExportBackup?: (passphrase: string) => void;
@@ -128,7 +127,6 @@ export const WebViewport: React.FC<WebViewportProps> = ({
   onOpenUserDataFolder,
   onOpenDeveloperGithub,
   onOpenDeveloperInstagram,
-  onOpenPartnerKoonOs,
   updateStatus,
   backupMessage,
   onExportBackup,
@@ -547,7 +545,6 @@ export const WebViewport: React.FC<WebViewportProps> = ({
         onOpenAbout={() => onNavigate('sora://about')}
         onOpenDeveloperGithub={onOpenDeveloperGithub}
         onOpenDeveloperInstagram={onOpenDeveloperInstagram}
-        onOpenPartnerKoonOs={onOpenPartnerKoonOs}
         updateStatus={updateStatus}
         backupMessage={backupMessage}
         onExportBackup={onExportBackup}
