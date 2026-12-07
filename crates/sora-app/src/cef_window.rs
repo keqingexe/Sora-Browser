@@ -390,6 +390,35 @@ fn is_pdf_url(url: &str) -> bool {
     base.ends_with(".pdf") || base.ends_with(".docx")
 }
 
+fn split_shell_args(raw: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut cur = String::new();
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' if !in_double => in_single = !in_single,
+            '"' if !in_single => in_double = !in_double,
+            '\\' if !in_single => {
+                if let Some(next) = chars.next() {
+                    cur.push(next);
+                }
+            }
+            c if c.is_whitespace() && !in_single && !in_double => {
+                if !cur.is_empty() {
+                    args.push(std::mem::take(&mut cur));
+                }
+            }
+            _ => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        args.push(cur);
+    }
+    args
+}
+
 fn normalize_cli_target(raw: &str) -> Option<String> {
     let clean = raw.trim().trim_matches(|c| c == '"' || c == '\'');
     if clean.is_empty() || clean.starts_with('-') {
@@ -1476,17 +1505,35 @@ wrap_browser_process_handler! {
             // Focus existing Sora Browser window and open any external URL passed via xdg-open / OS default browser!
             if let Some(cmd) = command_line {
                 let raw = CefString::from(&cmd.command_line_string()).to_string();
-                for token in raw.split_whitespace().skip(1) {
-                    if let Some(target_url) = normalize_cli_target(token) {
-                        emit_cef_ui_event(
-                            "ui",
-                            json!({
-                                "type": "open-url-new-tab",
-                                "url": target_url
-                            }),
-                        );
+                let mut target_found: Option<String> = None;
+                for token in split_shell_args(&raw).into_iter().skip(1) {
+                    if let Some(target_url) = normalize_cli_target(&token) {
+                        target_found = Some(target_url);
                         break;
                     }
+                }
+                // Fallback for unquoted file paths with spaces in command_line_string()
+                if target_found.is_none() {
+                    if let Some(idx) = raw.find("file://") {
+                        let cand = raw[idx..].trim().trim_matches(|c| c == '"' || c == '\'');
+                        if !cand.is_empty() {
+                            target_found = Some(cand.to_string());
+                        }
+                    } else if let Some(idx) = raw.find(" /") {
+                        let cand = raw[idx + 1..].trim().trim_matches(|c| c == '"' || c == '\'');
+                        if let Some(url) = normalize_cli_target(cand) {
+                            target_found = Some(url);
+                        }
+                    }
+                }
+                if let Some(target_url) = target_found {
+                    emit_cef_ui_event(
+                        "ui",
+                        json!({
+                            "type": "open-url-new-tab",
+                            "url": target_url
+                        }),
+                    );
                 }
             }
             CEF_STATE.with(|c| {

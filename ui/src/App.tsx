@@ -107,6 +107,28 @@ function normalizeNavigationInput(
     };
   }
 
+  if (trimmed.startsWith('file://') || trimmed.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(trimmed)) {
+    const fileUrl = trimmed.startsWith('file://')
+      ? trimmed
+      : trimmed.startsWith('/')
+        ? `file://${trimmed}`
+        : `file:///${trimmed.replace(/\\/g, '/')}`;
+    let fileTitle = 'Belge';
+    try {
+      const clean = fileUrl.split('?')[0].split('#')[0];
+      fileTitle = decodeURIComponent(clean.split('/').pop() || 'Belge');
+    } catch {
+      fileTitle = fileUrl.split('/').pop() || 'Belge';
+    }
+    return {
+      url: fileUrl,
+      title: fileTitle,
+      isSecure: true,
+      kind: 'url',
+      rawQuery: fileUrl,
+    };
+  }
+
   if (trimmed.startsWith('view-source:')) {
     return {
       url: trimmed,

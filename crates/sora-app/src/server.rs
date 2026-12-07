@@ -205,13 +205,18 @@ fn handle_connection(
                     }
                 })
         } else {
-            let local_path = raw_src
+            let stripped = raw_src
                 .strip_prefix("file://")
                 .unwrap_or(&raw_src)
                 .to_string();
             #[cfg(target_os = "windows")]
-            let local_path = local_path.strip_prefix('/').unwrap_or(&local_path).to_string();
-            std::fs::read(&local_path).map_err(|e| format!("Yerel PDF okunamadı: {e}"))
+            let stripped = stripped.strip_prefix('/').unwrap_or(&stripped).to_string();
+            let decoded = percent_decode_url(&stripped);
+            if std::path::Path::new(&decoded).exists() {
+                std::fs::read(&decoded).map_err(|e| format!("Yerel belge okunamadı ({decoded}): {e}"))
+            } else {
+                std::fs::read(&stripped).map_err(|e| format!("Yerel belge okunamadı ({stripped}): {e}"))
+            }
         };
 
         match pdf_bytes {
