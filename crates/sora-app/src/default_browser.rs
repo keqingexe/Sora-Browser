@@ -6,10 +6,8 @@
 //! Windows: `HKCU\Software\RegisteredApplications` + `StartMenuInternet` + `ms-settings:defaultapps`.
 
 use std::env;
-#[cfg(target_os = "linux")]
 use std::fs;
 use std::path::Path;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -939,6 +937,7 @@ pub fn import_custom_certificate() -> Result<String, String> {
         }
     }
 
+    #[cfg(target_os = "linux")]
     let nick = format!("Sora-{safe_stem}");
 
     #[cfg(target_os = "linux")]
@@ -989,6 +988,7 @@ pub fn remove_custom_certificate(id: &str) -> Result<(), String> {
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or(safe_name);
+    #[cfg(target_os = "linux")]
     let nick = format!("Sora-{stem}");
 
     #[cfg(target_os = "linux")]

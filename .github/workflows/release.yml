@@ -58,7 +58,7 @@ jobs:
       - name: Package Linux .AppImage & .deb
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          if [ -z "$VERSION" ] || [ "$VERSION" = "main" ]; then VERSION="0.4.0"; fi
+          if [ -z "$VERSION" ] || [ "$VERSION" = "main" ]; then VERSION="2.0.0"; fi
           mkdir -p release-linux
 
           # --- 1. Build .deb package ---
@@ -208,7 +208,7 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ github.ref_name }}" -replace '^v', ''
-          if ([string]::IsNullOrWhiteSpace($version) -or $version -eq 'main') { $version = '0.4.0' }
+          if ([string]::IsNullOrWhiteSpace($version) -or $version -eq 'main') { $version = '2.0.0' }
           $stage = "release-windows\stage"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item -Recurse -Force "$env:RUNNER_TEMP\cef\Release\*" "$stage\"

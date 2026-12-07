@@ -29,6 +29,11 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="2.0.0" date="2026-12-07">
+      <description>
+        <p>Sora Browser 2.0.0: Native CEF 144 engine, built-in PDF/DOCX/JSON/CSV/Code/Media readers, WebHID mouse driver support, custom CA certificate import, and OAuth/3DS popups.</p>
+      </description>
+    </release>
     <release version="1.2.0" date="2026-12-05">
       <description>
         <p>Native CEF 144 release with WebHID mouse driver support, floating Media &amp; Downloads popovers, and context-aware menus.</p>

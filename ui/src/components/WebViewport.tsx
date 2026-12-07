@@ -612,7 +612,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
               sora://about
             </span>
             <h1 className="mt-2 font-serif text-3xl font-medium text-[var(--v-text)]">
-              Sora v0.4.0
+              Sora v{updateStatus?.currentVersion || '2.0.0'}
             </h1>
             <p className="mt-2 text-xs text-[var(--v-muted)]">
               {t('aboutSubtitle')}

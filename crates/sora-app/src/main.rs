@@ -68,7 +68,7 @@ fn main() {
     };
     let embedded_url = format!("http://127.0.0.1:{port}");
 
-    println!("Sora Browser v0.4.0 (Rust + CEF Core) initialized.");
+    println!("Sora Browser v{} (Rust + CEF Core) initialized.", env!("CARGO_PKG_VERSION"));
     let backend = sora_cef::detect_render_backend();
     println!(
         "  • Active Render Backend: {}",

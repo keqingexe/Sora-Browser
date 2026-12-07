@@ -918,7 +918,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
               <div>
                 <div className="text-sm font-medium text-[var(--v-text)]">
-                  {t('updatesTitle')} (v{updateStatus?.currentVersion || '1.2.0'})
+                  {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.0.0'})
                 </div>
                 <div className="text-xs text-[var(--v-muted)]">
                   {updateStatus?.updateAvailable
