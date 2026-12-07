@@ -107,9 +107,9 @@ function normalizeNavigationInput(
     };
   }
 
-  if (trimmed.startsWith('file://') || trimmed.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(trimmed)) {
-    const fileUrl = trimmed.startsWith('file://')
-      ? trimmed
+  if (/^file:\/\//i.test(trimmed) || trimmed.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(trimmed)) {
+    const fileUrl = /^file:\/\//i.test(trimmed)
+      ? `file://${trimmed.slice(7)}`
       : trimmed.startsWith('/')
         ? `file://${trimmed}`
         : `file:///${trimmed.replace(/\\/g, '/')}`;
@@ -347,6 +347,28 @@ export const App: React.FC = () => {
     setSidebarCollapsed(settings.compactSidebar);
   }, [settings.compactSidebar]);
 
+  // Drain any PDF/DOCX/URL passed via CLI or "Open With Sora Browser" on cold startup
+  useEffect(() => {
+    const drain = () => {
+      void fetch('/api/pending-open', { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((d) => {
+          if (Array.isArray(d?.urls)) {
+            for (const u of d.urls) {
+              if (typeof u === 'string' && u) newTabHandlerRef.current(u);
+            }
+          }
+        })
+        .catch(() => {});
+    };
+    const t = window.setTimeout(drain, 150);
+    window.addEventListener('focus', drain);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('focus', drain);
+    };
+  }, []);
+
   // Dismiss floating Media / Downloads popover when clicking anywhere else in the browser UI
   useEffect(() => {
     if (!mediaOpen && !downloadsOpen) return;
@@ -432,6 +454,17 @@ export const App: React.FC = () => {
         });
       } else if (ev.type === 'open-url-new-tab' && ev.url) {
         newTabHandlerRef.current(ev.url);
+      } else if ((ev as { type?: string }).type === 'check-pending-open') {
+        void fetch('/api/pending-open', { cache: 'no-store' })
+          .then((r) => r.json())
+          .then((d) => {
+            if (Array.isArray(d?.urls)) {
+              for (const u of d.urls) {
+                if (typeof u === 'string' && u) newTabHandlerRef.current(u);
+              }
+            }
+          })
+          .catch(() => {});
       } else if (ev.type === 'extensions-updated' && Array.isArray(ev.extensions)) {
         setInstalledExtensions(ev.extensions);
         setExtensionError(null);

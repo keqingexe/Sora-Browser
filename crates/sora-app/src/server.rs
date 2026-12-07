@@ -149,6 +149,22 @@ fn handle_connection(
         return;
     }
 
+    // Reliable startup/relaunch file & URL queue for React UI mount (`/api/pending-open`)
+    if path == "/api/pending-open" {
+        #[cfg(feature = "cef-native")]
+        let urls = crate::cef_window::drain_pending_open_urls();
+        #[cfg(not(feature = "cef-native"))]
+        let urls: Vec<String> = Vec::new();
+        let body = serde_json::json!({ "urls": urls }).to_string();
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(header.as_bytes());
+        let _ = stream.write_all(body.as_bytes());
+        return;
+    }
+
     // Native PDF Reader endpoints (`/api/pdf?src=...` and `/api/pdf/pick`)
     if path == "/api/pdf/pick" {
         let picked = crate::default_browser::pick_open_file("PDF Dosyası Seç (.pdf)");
@@ -183,8 +199,9 @@ fn handle_connection(
             }
         }
 
-        let pdf_bytes: Result<Vec<u8>, String> = if raw_src.starts_with("http://")
-            || raw_src.starts_with("https://")
+        let raw_src_lower = raw_src.to_ascii_lowercase();
+        let pdf_bytes: Result<Vec<u8>, String> = if raw_src_lower.starts_with("http://")
+            || raw_src_lower.starts_with("https://")
         {
             std::process::Command::new("curl")
                 .args([
@@ -196,33 +213,48 @@ fn handle_connection(
                     &raw_src,
                 ])
                 .output()
-                .map_err(|e| format!("PDF indirilemedi: {e}"))
+                .map_err(|e| format!("Belge indirilemedi: {e}"))
                 .and_then(|o| {
                     if o.status.success() {
                         Ok(o.stdout)
                     } else {
-                        Err("Uzak PDF sunucusu yanıt vermedi.".to_string())
+                        Err("Uzak belge sunucusu yanıt vermedi.".to_string())
                     }
                 })
         } else {
-            let stripped = raw_src
-                .strip_prefix("file://")
-                .unwrap_or(&raw_src)
-                .to_string();
+            let stripped = if raw_src_lower.starts_with("file://") {
+                raw_src[7..].to_string()
+            } else {
+                raw_src.clone()
+            };
             #[cfg(target_os = "windows")]
             let stripped = stripped.strip_prefix('/').unwrap_or(&stripped).to_string();
             let decoded = percent_decode_url(&stripped);
-            if std::path::Path::new(&decoded).exists() {
-                std::fs::read(&decoded).map_err(|e| format!("Yerel belge okunamadı ({decoded}): {e}"))
+            if let Some(resolved) = resolve_local_file_case_insensitive(&decoded)
+                .or_else(|| resolve_local_file_case_insensitive(&stripped))
+            {
+                std::fs::read(&resolved)
+                    .map_err(|e| format!("Yerel belge okunamadı ({}): {e}", resolved.display()))
             } else {
-                std::fs::read(&stripped).map_err(|e| format!("Yerel belge okunamadı ({stripped}): {e}"))
+                Err(format!("Dosya bulunamadı: {decoded}"))
             }
+        };
+
+        let content_type = if raw_src_lower
+            .split(['?', '#'])
+            .next()
+            .unwrap_or(&raw_src_lower)
+            .ends_with(".docx")
+        {
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        } else {
+            "application/pdf"
         };
 
         match pdf_bytes {
             Ok(bytes) => {
                 let header = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\n\r\n",
+                    "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\n\r\n",
                     bytes.len()
                 );
                 let _ = stream.write_all(header.as_bytes());
@@ -448,6 +480,79 @@ fn handle_connection(
         );
         let _ = stream.write_all(header.as_bytes());
         let _ = stream.write_all(body.as_bytes());
+    }
+}
+
+fn fold_case_tr(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            'İ' | 'I' | 'ı' | 'i' => out.push('i'),
+            '\u{0307}' => {}
+            _ => {
+                for lc in ch.to_lowercase() {
+                    if lc != '\u{0307}' {
+                        out.push(lc);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn resolve_local_file_case_insensitive(raw_path: &str) -> Option<std::path::PathBuf> {
+    let p = std::path::Path::new(raw_path);
+    if p.exists() && p.is_file() {
+        return Some(p.to_path_buf());
+    }
+    let mut current = std::path::PathBuf::new();
+    for comp in p.components() {
+        match comp {
+            std::path::Component::Prefix(prefix) => current.push(prefix.as_os_str()),
+            std::path::Component::RootDir => current.push(comp.as_os_str()),
+            std::path::Component::CurDir => {
+                if current.as_os_str().is_empty() {
+                    current.push(".");
+                }
+            }
+            std::path::Component::ParentDir => current.push(".."),
+            std::path::Component::Normal(seg) => {
+                let exact = current.join(seg);
+                if exact.exists() {
+                    current = exact;
+                    continue;
+                }
+                let search_dir = if current.as_os_str().is_empty() {
+                    std::path::Path::new(".")
+                } else {
+                    current.as_path()
+                };
+                let seg_str = seg.to_string_lossy();
+                let target_lc = seg_str.to_lowercase();
+                let target_tr = fold_case_tr(&seg_str);
+                let mut matched: Option<std::path::PathBuf> = None;
+                let mut tr_fallback: Option<std::path::PathBuf> = None;
+                if let Ok(entries) = std::fs::read_dir(search_dir) {
+                    for entry in entries.flatten() {
+                        let name = entry.file_name().to_string_lossy().into_owned();
+                        if name.to_lowercase() == target_lc {
+                            matched = Some(entry.path());
+                            break;
+                        }
+                        if tr_fallback.is_none() && fold_case_tr(&name) == target_tr {
+                            tr_fallback = Some(entry.path());
+                        }
+                    }
+                }
+                current = matched.or(tr_fallback)?;
+            }
+        }
+    }
+    if current.exists() && current.is_file() {
+        Some(current)
+    } else {
+        None
     }
 }
 

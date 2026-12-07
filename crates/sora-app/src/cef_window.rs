@@ -135,6 +135,25 @@ struct CefDownloadRecord {
 }
 
 static POPOVER_STATE: OnceLock<Mutex<Value>> = OnceLock::new();
+static PENDING_OPEN_URLS: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+
+pub fn enqueue_pending_open_url(url: String) {
+    let lock = PENDING_OPEN_URLS.get_or_init(|| Mutex::new(Vec::new()));
+    if let Ok(mut q) = lock.lock() {
+        if !q.contains(&url) {
+            q.push(url);
+        }
+    }
+}
+
+pub fn drain_pending_open_urls() -> Vec<String> {
+    let lock = PENDING_OPEN_URLS.get_or_init(|| Mutex::new(Vec::new()));
+    if let Ok(mut q) = lock.lock() {
+        std::mem::take(&mut *q)
+    } else {
+        Vec::new()
+    }
+}
 
 fn popover_state_lock() -> &'static Mutex<Value> {
     POPOVER_STATE.get_or_init(|| {
@@ -424,12 +443,11 @@ fn normalize_cli_target(raw: &str) -> Option<String> {
     if clean.is_empty() || clean.starts_with('-') {
         return None;
     }
-    if is_external_web_url(clean) || clean.starts_with("file://") {
+    if is_external_web_url(clean) || clean.to_ascii_lowercase().starts_with("file://") {
         return Some(clean.to_string());
     }
-    let p = Path::new(clean);
-    if p.exists() && p.is_file() {
-        let abs = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if let Some(found) = crate::server::resolve_local_file_case_insensitive(clean) {
+        let abs = std::fs::canonicalize(&found).unwrap_or(found);
         let s = abs.to_string_lossy().replace('\\', "/");
         if s.starts_with('/') {
             return Some(format!("file://{s}"));
@@ -1527,13 +1545,8 @@ wrap_browser_process_handler! {
                     }
                 }
                 if let Some(target_url) = target_found {
-                    emit_cef_ui_event(
-                        "ui",
-                        json!({
-                            "type": "open-url-new-tab",
-                            "url": target_url
-                        }),
-                    );
+                    enqueue_pending_open_url(target_url);
+                    emit_cef_ui_event("ui", json!({ "type": "check-pending-open" }));
                 }
             }
             CEF_STATE.with(|c| {
@@ -3555,22 +3568,12 @@ pub fn run_cef_main() -> Result<(), String> {
     println!("  • Embedded UI   : {embedded_url}");
     println!("============================================================");
 
-    // If launched with an external URL or local file (e.g. from xdg-open / "Open With Sora Browser" for .pdf),
-    // open it in a new tab as soon as the React UI mounts.
-    if let Some(startup_url) = std::env::args()
-        .skip(1)
-        .find_map(|a| normalize_cli_target(&a))
-    {
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(1200));
-            emit_cef_ui_event(
-                "ui",
-                json!({
-                    "type": "open-url-new-tab",
-                    "url": startup_url
-                }),
-            );
-        });
+    // If launched with an external URL or local file (e.g. from xdg-open / "Open With Sora Browser" for .pdf/.docx),
+    // queue it reliably for React UI mount so it is NEVER lost to startup timing!
+    for arg in std::env::args().skip(1) {
+        if let Some(startup_url) = normalize_cli_target(&arg) {
+            enqueue_pending_open_url(startup_url);
+        }
     }
 
     // Background auto-update polling: checks on startup and every 10 seconds (uses ETag 304 so zero GitHub rate-limit cost)

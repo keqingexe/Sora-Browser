@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import mammoth from 'mammoth';
+import React, { useEffect, useRef, useState } from 'react';
+import { renderAsync } from 'docx-preview';
 import {
   Download,
   FileText,
@@ -28,10 +28,11 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
   sourceUrl,
   onOpenOtherDoc,
 }) => {
-  const [html, setHtml] = useState<string>('');
   const [scale, setScale] = useState<number>(1.0);
+  const [pageCount, setPageCount] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const hostRef = useRef<HTMLDivElement | null>(null);
 
   const fileName = extractFilename(sourceUrl);
   const apiUrl = `/api/pdf?src=${encodeURIComponent(sourceUrl)}`;
@@ -40,19 +41,37 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    setHtml('');
+    setPageCount(0);
 
     fetch(apiUrl, { cache: 'no-store' })
       .then(async (res) => {
         if (!res.ok) {
           throw new Error(`Dosya okunamadı (${res.status})`);
         }
-        return await res.arrayBuffer();
+        return await res.blob();
       })
-      .then(async (arrayBuffer) => {
-        const result = await mammoth.convertToHtml({ arrayBuffer });
-        if (cancelled) return;
-        setHtml(result.value || '<p>Bu belge boş görünüyor.</p>');
+      .then(async (blob) => {
+        if (cancelled || !hostRef.current) return;
+        hostRef.current.innerHTML = '';
+        await renderAsync(blob, hostRef.current, undefined, {
+          className: 'sora-docx',
+          inWrapper: true,
+          ignoreWidth: false,
+          ignoreHeight: false,
+          ignoreFonts: false,
+          breakPages: true,
+          ignoreLastRenderedPageBreak: false,
+          experimental: true,
+          trimXmlDeclaration: true,
+          useBase64URL: true,
+          renderHeaders: true,
+          renderFooters: true,
+          renderFootnotes: true,
+          renderEndnotes: true,
+        });
+        if (cancelled || !hostRef.current) return;
+        const pages = hostRef.current.querySelectorAll('section.sora-docx');
+        setPageCount(pages.length || 1);
         setLoading(false);
       })
       .catch((err) => {
@@ -81,7 +100,7 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
   const handleDownload = () => {
     const a = document.createElement('a');
     a.href = apiUrl;
-    a.download = fileName.endsWith('.docx') ? fileName : `${fileName}.docx`;
+    a.download = fileName.toLowerCase().endsWith('.docx') ? fileName : `${fileName}.docx`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -100,7 +119,7 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
               {fileName}
             </div>
             <div className="text-[10.5px] text-[var(--v-muted)]">
-              Sora DOCX Okuyucu · Word Belgesi
+              Sora DOCX Okuyucu {pageCount > 0 ? `· ${pageCount} sayfa` : '· Word Belgesi'}
             </div>
           </div>
         </div>
@@ -109,7 +128,7 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
         <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-1.5 py-1">
           <button
             type="button"
-            onClick={() => setScale((s) => Math.max(0.7, Number((s - 0.1).toFixed(2))))}
+            onClick={() => setScale((s) => Math.max(0.5, Number((s - 0.1).toFixed(2))))}
             className="flex h-6 w-6 items-center justify-center rounded-lg text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
             title="Uzaklaştır"
           >
@@ -165,10 +184,39 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
         </div>
       </div>
 
-      {/* A4 Paper Document Viewport */}
-      <div className="flex-1 overflow-auto bg-[#0d1018] px-6 py-8">
+      {/* Multi-Page Faithful Word Viewport */}
+      <div className="flex-1 overflow-auto bg-[#0d1018] px-4 py-6">
+        <style>{`
+          .sora-docx-wrapper {
+            background: transparent !important;
+            padding: 0 !important;
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            gap: 24px !important;
+          }
+          .sora-docx-wrapper > section.sora-docx {
+            color-scheme: light;
+            background: #ffffff !important;
+            color: #111827 !important;
+            box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55) !important;
+            border-radius: 6px !important;
+            margin-bottom: 0 !important;
+            user-select: text !important;
+          }
+          @media print {
+            .sora-docx-wrapper {
+              gap: 0 !important;
+            }
+            .sora-docx-wrapper > section.sora-docx {
+              box-shadow: none !important;
+              border-radius: 0 !important;
+            }
+          }
+        `}</style>
+
         {loading && (
-          <div className="flex h-full items-center justify-center text-sm text-[var(--v-muted)]">
+          <div className="flex h-40 items-center justify-center text-sm text-[var(--v-muted)]">
             Belge yükleniyor...
           </div>
         )}
@@ -178,35 +226,14 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
             <div className="mt-1.5 text-xs text-rose-200/80">{error}</div>
           </div>
         )}
-        {!loading && !error && (
-          <div
-            style={{
-              width: `${Math.round(816 * scale)}px`,
-              fontSize: `${Math.round(15 * scale)}px`,
-            }}
-            className="mx-auto min-h-[1056px] rounded-xl bg-white px-14 py-12 text-[#111827] shadow-[0_18px_48px_rgba(0,0,0,0.55)] ring-1 ring-white/10 select-text"
-          >
-            <style>{`
-              .sora-docx-body h1 { font-size: 1.85em; font-weight: 700; margin: 0.7em 0 0.4em; color: #0f172a; }
-              .sora-docx-body h2 { font-size: 1.45em; font-weight: 700; margin: 0.7em 0 0.35em; color: #1e293b; }
-              .sora-docx-body h3 { font-size: 1.2em; font-weight: 600; margin: 0.6em 0 0.3em; color: #1e293b; }
-              .sora-docx-body p { margin: 0.55em 0; line-height: 1.65; }
-              .sora-docx-body ul, .sora-docx-body ol { margin: 0.5em 0 0.5em 1.5em; }
-              .sora-docx-body ul { list-style: disc; }
-              .sora-docx-body ol { list-style: decimal; }
-              .sora-docx-body li { margin: 0.25em 0; line-height: 1.6; }
-              .sora-docx-body table { border-collapse: collapse; width: 100%; margin: 1em 0; }
-              .sora-docx-body th, .sora-docx-body td { border: 1px solid #cbd5e1; padding: 6px 10px; text-align: left; }
-              .sora-docx-body th { background: #f1f5f9; font-weight: 600; }
-              .sora-docx-body img { max-width: 100%; height: auto; border-radius: 6px; margin: 0.6em 0; }
-              .sora-docx-body a { color: #2563eb; text-decoration: underline; }
-            `}</style>
-            <div
-              className="sora-docx-body"
-              dangerouslySetInnerHTML={{ __html: html }}
-            />
-          </div>
-        )}
+        <div
+          style={{
+            zoom: scale,
+            display: error ? 'none' : 'block',
+          }}
+        >
+          <div ref={hostRef} />
+        </div>
       </div>
     </div>
   );
