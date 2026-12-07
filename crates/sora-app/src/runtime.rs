@@ -339,6 +339,7 @@ impl SoraRuntime {
                     Ok(json!({ "ok": true, "url": url }))
                 }
                 TabCommand::Stop { .. } => Ok(json!({ "ok": true })),
+                TabCommand::Zoom { .. } => Ok(json!({ "ok": true })),
             },
 
             IpcCommand::Bookmark(bm_cmd) => match bm_cmd {

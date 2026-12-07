@@ -83,6 +83,7 @@ pub enum TabCommand {
     GoForward { tab_id: String },
     Reload { tab_id: String, ignore_cache: bool },
     Stop { tab_id: String },
+    Zoom { tab_id: String, delta: i32 },
     Sleep { tab_id: String, thumbnail_data_url: Option<String> },
     Wake { tab_id: String },
     SleepInactive,

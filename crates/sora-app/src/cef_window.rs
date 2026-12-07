@@ -406,7 +406,27 @@ fn is_external_web_url(url: &str) -> bool {
 
 fn is_pdf_url(url: &str) -> bool {
     let base = url.split(['?', '#']).next().unwrap_or(url).to_lowercase();
-    base.ends_with(".pdf") || base.ends_with(".docx")
+    if base.ends_with(".pdf")
+        || base.ends_with(".docx")
+        || base.ends_with(".json")
+        || base.ends_with(".csv")
+        || base.ends_with(".tsv")
+    {
+        return true;
+    }
+    if base.starts_with("file://") {
+        let ext = base.rsplit('.').next().unwrap_or("");
+        return matches!(
+            ext,
+            "txt" | "log" | "md" | "markdown" | "xml" | "yaml" | "yml" | "toml" | "ini" | "conf"
+                | "cfg" | "env" | "js" | "mjs" | "cjs" | "ts" | "tsx" | "jsx" | "css" | "scss"
+                | "less" | "py" | "rs" | "go" | "java" | "kt" | "c" | "cpp" | "h" | "hpp" | "cs"
+                | "php" | "rb" | "sh" | "bash" | "zsh" | "sql" | "png" | "jpg" | "jpeg" | "webp"
+                | "gif" | "svg" | "bmp" | "avif" | "ico" | "mp4" | "webm" | "mkv" | "ogv" | "mov"
+                | "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "opus"
+        );
+    }
+    false
 }
 
 fn split_shell_args(raw: &str) -> Vec<String> {
@@ -942,6 +962,23 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     if let Some(bv) = c.borrow().tab_views.get(&tab_id) {
                         if let Some(b) = bv.browser() {
                             b.stop_load();
+                        }
+                    }
+                });
+            }
+            TabCommand::Zoom { tab_id, delta } => {
+                CEF_STATE.with(|c| {
+                    let st = c.borrow();
+                    if let Some(bv) = st.tab_views.get(&tab_id).or_else(|| st.tab_views.get(&st.active_tab_id)) {
+                        if let Some(host) = bv.browser().and_then(|b| b.host()) {
+                            let next = if delta == 0 {
+                                0.0
+                            } else {
+                                let cur = host.zoom_level();
+                                let step = if delta > 0 { 0.5 } else { -0.5 };
+                                (cur + step).clamp(-3.0, 5.0)
+                            };
+                            host.set_zoom_level(next);
                         }
                     }
                 });

@@ -240,15 +240,38 @@ fn handle_connection(
             }
         };
 
-        let content_type = if raw_src_lower
+        let clean_lower = raw_src_lower
             .split(['?', '#'])
             .next()
-            .unwrap_or(&raw_src_lower)
-            .ends_with(".docx")
-        {
+            .unwrap_or(&raw_src_lower);
+        let content_type = if clean_lower.ends_with(".docx") {
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        } else {
+        } else if clean_lower.ends_with(".pdf") {
             "application/pdf"
+        } else if clean_lower.ends_with(".json") {
+            "application/json; charset=utf-8"
+        } else if clean_lower.ends_with(".svg") {
+            "image/svg+xml"
+        } else if clean_lower.ends_with(".png") {
+            "image/png"
+        } else if clean_lower.ends_with(".jpg") || clean_lower.ends_with(".jpeg") {
+            "image/jpeg"
+        } else if clean_lower.ends_with(".webp") {
+            "image/webp"
+        } else if clean_lower.ends_with(".gif") {
+            "image/gif"
+        } else if clean_lower.ends_with(".mp4") {
+            "video/mp4"
+        } else if clean_lower.ends_with(".webm") {
+            "video/webm"
+        } else if clean_lower.ends_with(".mp3") {
+            "audio/mpeg"
+        } else if clean_lower.ends_with(".wav") {
+            "audio/wav"
+        } else if clean_lower.ends_with(".ogg") {
+            "audio/ogg"
+        } else {
+            "text/plain; charset=utf-8"
         };
 
         match pdf_bytes {

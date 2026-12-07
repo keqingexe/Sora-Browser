@@ -419,6 +419,28 @@ export const App: React.FC = () => {
     [tabs, activeTabId]
   );
 
+  // Global Ctrl+ / Ctrl- / Ctrl+0 zoom for active web pages
+  useEffect(() => {
+    const onZoomKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const isWeb =
+        activeTab.url.startsWith('http://') || activeTab.url.startsWith('https://');
+      if (!isWeb) return;
+      if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
+        e.preventDefault();
+        soraIpc.send({ domain: 'tab', payload: { action: 'zoom', tab_id: activeTab.id, delta: 1 } });
+      } else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') {
+        e.preventDefault();
+        soraIpc.send({ domain: 'tab', payload: { action: 'zoom', tab_id: activeTab.id, delta: -1 } });
+      } else if (e.key === '0' || e.code === 'Numpad0') {
+        e.preventDefault();
+        soraIpc.send({ domain: 'tab', payload: { action: 'zoom', tab_id: activeTab.id, delta: 0 } });
+      }
+    };
+    window.addEventListener('keydown', onZoomKey);
+    return () => window.removeEventListener('keydown', onZoomKey);
+  }, [activeTab.id, activeTab.url]);
+
   const activeSiteHost = useMemo(() => {
     if (!activeTab.url.startsWith('http://') && !activeTab.url.startsWith('https://')) {
       return '';

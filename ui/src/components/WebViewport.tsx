@@ -35,6 +35,7 @@ import { useTranslation } from '../i18n/LanguageContext';
 import { NewTabView } from './NewTabView';
 import { SoraPdfViewer } from './SoraPdfViewer';
 import { SoraDocxViewer } from './SoraDocxViewer';
+import { SoraFileViewer, detectBuiltinFileKind } from './SoraFileViewer';
 
 function isPdfUrl(url: string): boolean {
   const clean = (url || '').trim().split('?')[0].split('#')[0].toLowerCase();
@@ -549,6 +550,17 @@ export const WebViewport: React.FC<WebViewportProps> = ({
       <SoraDocxViewer
         sourceUrl={activeTab.url}
         onOpenOtherDoc={(nextUrl) => onNavigate(nextUrl)}
+      />
+    );
+  }
+
+  const builtinFileKind = detectBuiltinFileKind(activeTab.url);
+  if (builtinFileKind) {
+    return (
+      <SoraFileViewer
+        sourceUrl={activeTab.url}
+        kind={builtinFileKind}
+        onOpenOtherFile={(nextUrl) => onNavigate(nextUrl)}
       />
     );
   }

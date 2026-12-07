@@ -4,7 +4,11 @@ import {
   Download,
   FileText,
   FolderOpen,
+  Moon,
   Printer,
+  Search,
+  Sun,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -30,9 +34,14 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
 }) => {
   const [scale, setScale] = useState<number>(1.0);
   const [pageCount, setPageCount] = useState<number>(0);
+  const [nightMode, setNightMode] = useState<boolean>(false);
+  const [searchOpen, setSearchOpen] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const fileName = extractFilename(sourceUrl);
   const apiUrl = `/api/pdf?src=${encodeURIComponent(sourceUrl)}`;
@@ -85,6 +94,52 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
     };
   }, [apiUrl]);
 
+  // Ctrl+/Ctrl-/Ctrl+0 zoom, Ctrl+Wheel zoom, Ctrl+F search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (ctrl && (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd')) {
+        e.preventDefault();
+        setScale((s) => Math.min(2.5, Number((s + 0.1).toFixed(2))));
+      } else if (ctrl && (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract')) {
+        e.preventDefault();
+        setScale((s) => Math.max(0.5, Number((s - 0.1).toFixed(2))));
+      } else if (ctrl && (e.key === '0' || e.code === 'Numpad0')) {
+        e.preventDefault();
+        setScale(1.0);
+      } else if (ctrl && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setSearchOpen(true);
+        window.setTimeout(() => searchInputRef.current?.focus(), 30);
+      } else if (e.key === 'Escape' && searchOpen) {
+        setSearchOpen(false);
+      }
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        setScale((s) =>
+          e.deltaY < 0
+            ? Math.min(2.5, Number((s + 0.1).toFixed(2)))
+            : Math.max(0.5, Number((s - 0.1).toFixed(2)))
+        );
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    const vp = viewportRef.current;
+    vp?.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      vp?.removeEventListener('wheel', onWheel);
+    };
+  }, [searchOpen]);
+
+  const handleFindNext = () => {
+    const q = searchQuery.trim();
+    if (!q) return;
+    (window as unknown as { find?: (s: string) => boolean }).find?.(q);
+  };
+
   const handleOpenFile = async () => {
     try {
       const res = await fetch('/api/pdf/pick', { cache: 'no-store' });
@@ -109,13 +164,13 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
   return (
     <div className="flex h-full w-full flex-col bg-[var(--v-bg)] text-[var(--v-text)]">
       {/* Modern Sora DOCX Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[var(--v-surface)] px-4 py-2.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[var(--v-surface)] px-4 py-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-white shadow-sm">
             <FileText className="h-4 w-4" />
           </span>
           <div className="min-w-0">
-            <div className="truncate text-xs font-semibold text-[var(--v-text)]" title={fileName}>
+            <div className="max-w-[220px] truncate text-xs font-semibold text-[var(--v-text)]" title={fileName}>
               {fileName}
             </div>
             <div className="text-[10.5px] text-[var(--v-muted)]">
@@ -124,31 +179,62 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
           </div>
         </div>
 
-        {/* Zoom Controls */}
-        <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-1.5 py-1">
+        {/* Zoom & Reading Controls */}
+        <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-1.5 py-1">
+            <button
+              type="button"
+              onClick={() => setScale((s) => Math.max(0.5, Number((s - 0.1).toFixed(2))))}
+              className="flex h-6 w-6 items-center justify-center rounded-lg text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
+              title="Uzaklaştır (Ctrl -)"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setScale(1.0)}
+              className="px-1.5 font-mono text-[11px] text-[var(--v-text)] hover:text-[var(--v-accent-to)]"
+              title="Varsayılan Yakınlaştırma (Ctrl 0)"
+            >
+              {Math.round(scale * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setScale((s) => Math.min(2.5, Number((s + 0.1).toFixed(2))))}
+              className="flex h-6 w-6 items-center justify-center rounded-lg text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
+              title="Yakınlaştır (Ctrl +)"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={() => setScale((s) => Math.max(0.5, Number((s - 0.1).toFixed(2))))}
-            className="flex h-6 w-6 items-center justify-center rounded-lg text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
-            title="Uzaklaştır"
+            onClick={() => setNightMode((v) => !v)}
+            className={`flex h-8 w-8 items-center justify-center rounded-xl border transition-colors ${
+              nightMode
+                ? 'border-[var(--v-accent-border)] bg-[var(--v-accent-soft)] text-[var(--v-accent-to)]'
+                : 'border-white/10 bg-white/[0.04] text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]'
+            }`}
+            title="Gece Okuma Modu"
           >
-            <ZoomOut className="h-3.5 w-3.5" />
+            {nightMode ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
           </button>
+
           <button
             type="button"
-            onClick={() => setScale(1.0)}
-            className="px-1.5 font-mono text-[11px] text-[var(--v-text)] hover:text-[var(--v-accent-to)]"
-            title="Varsayılan Yakınlaştırma"
+            onClick={() => {
+              setSearchOpen((v) => !v);
+              window.setTimeout(() => searchInputRef.current?.focus(), 30);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-xl border transition-colors ${
+              searchOpen
+                ? 'border-[var(--v-accent-border)] bg-[var(--v-accent-soft)] text-[var(--v-accent-to)]'
+                : 'border-white/10 bg-white/[0.04] text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]'
+            }`}
+            title="Belgede Ara (Ctrl+F)"
           >
-            {Math.round(scale * 100)}%
-          </button>
-          <button
-            type="button"
-            onClick={() => setScale((s) => Math.min(2.0, Number((s + 0.1).toFixed(2))))}
-            className="flex h-6 w-6 items-center justify-center rounded-lg text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
-            title="Yakınlaştır"
-          >
-            <ZoomIn className="h-3.5 w-3.5" />
+            <Search className="h-3.5 w-3.5" />
           </button>
         </div>
 
@@ -184,8 +270,40 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
         </div>
       </div>
 
+      {searchOpen && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[var(--v-surface)]/95 px-4 py-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleFindNext();
+            }}
+            className="flex flex-1 items-center gap-2"
+          >
+            <Search className="h-3.5 w-3.5 text-[var(--v-muted)]" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Belge içinde ara ve Enter'a bas..."
+              className="w-full max-w-sm rounded-lg border border-white/10 bg-[var(--v-input-bg)] px-2.5 py-1 text-xs text-[var(--v-text)] outline-none focus:border-[var(--v-accent-solid)]"
+            />
+            <button type="submit" className="sora-accent-gradient rounded-lg px-3 py-1 text-xs font-semibold">
+              Bul
+            </button>
+          </form>
+          <button
+            type="button"
+            onClick={() => setSearchOpen(false)}
+            className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-white/10"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Multi-Page Faithful Word Viewport */}
-      <div className="flex-1 overflow-auto bg-[#0d1018] px-4 py-6">
+      <div ref={viewportRef} className="flex-1 overflow-auto bg-[#0d1018] px-4 py-6">
         <style>{`
           .sora-docx-wrapper {
             background: transparent !important;
@@ -196,22 +314,12 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
             gap: 24px !important;
           }
           .sora-docx-wrapper > section.sora-docx {
-            color-scheme: light;
             background: #ffffff !important;
             color: #111827 !important;
             box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55) !important;
             border-radius: 6px !important;
             margin-bottom: 0 !important;
             user-select: text !important;
-          }
-          @media print {
-            .sora-docx-wrapper {
-              gap: 0 !important;
-            }
-            .sora-docx-wrapper > section.sora-docx {
-              box-shadow: none !important;
-              border-radius: 0 !important;
-            }
           }
         `}</style>
 
@@ -228,7 +336,9 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
         )}
         <div
           style={{
-            zoom: scale,
+            transform: `scale(${scale})`,
+            transformOrigin: 'top center',
+            filter: nightMode ? 'invert(0.88) hue-rotate(180deg)' : undefined,
             display: error ? 'none' : 'block',
           }}
         >

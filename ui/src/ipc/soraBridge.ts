@@ -72,6 +72,7 @@ export type IpcCommand =
   | { domain: 'tab'; payload: { action: 'goForward'; tab_id: string } }
   | { domain: 'tab'; payload: { action: 'reload'; tab_id: string; ignore_cache: boolean } }
   | { domain: 'tab'; payload: { action: 'stop'; tab_id: string } }
+  | { domain: 'tab'; payload: { action: 'zoom'; tab_id: string; delta: number } }
   | {
       domain: 'tab';
       payload: { action: 'sleep'; tab_id: string; thumbnail_data_url?: string | null };

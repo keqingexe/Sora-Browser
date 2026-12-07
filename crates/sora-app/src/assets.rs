@@ -26,6 +26,8 @@ pub fn mime_type_for(path: &str) -> &'static str {
         "application/json; charset=utf-8"
     } else if path.ends_with(".woff2") {
         "font/woff2"
+    } else if path.ends_with(".wasm") {
+        "application/wasm"
     } else {
         "application/octet-stream"
     }

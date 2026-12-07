@@ -194,7 +194,7 @@ pub fn set_as_default_browser() -> (bool, bool) {
              Icon=sora-browser\n\
              Terminal=false\n\
              Categories=Network;WebBrowser;\n\
-             MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;\n\
+             MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/json;text/csv;text/markdown;text/plain;image/png;image/jpeg;image/webp;image/svg+xml;\n\
              StartupWMClass=sora-browser\n"
         );
 
