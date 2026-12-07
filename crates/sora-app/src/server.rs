@@ -149,6 +149,93 @@ fn handle_connection(
         return;
     }
 
+    // Native PDF Reader endpoints (`/api/pdf?src=...` and `/api/pdf/pick`)
+    if path == "/api/pdf/pick" {
+        let picked = crate::default_browser::pick_open_file("PDF Dosyası Seç (.pdf)");
+        let body = match picked {
+            Some(p) => {
+                let p_str = p.to_string_lossy().to_string();
+                let url = if p_str.starts_with('/') {
+                    format!("file://{p_str}")
+                } else {
+                    format!("file:///{}", p_str.replace('\\', "/"))
+                };
+                serde_json::json!({ "ok": true, "url": url, "path": p_str }).to_string()
+            }
+            None => serde_json::json!({ "ok": false }).to_string(),
+        };
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(header.as_bytes());
+        let _ = stream.write_all(body.as_bytes());
+        return;
+    }
+
+    if path.starts_with("/api/pdf?") {
+        let query = path.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let mut raw_src = String::new();
+        for pair in query.split('&') {
+            if let Some(val) = pair.strip_prefix("src=") {
+                raw_src = percent_decode_url(val);
+                break;
+            }
+        }
+
+        let pdf_bytes: Result<Vec<u8>, String> = if raw_src.starts_with("http://")
+            || raw_src.starts_with("https://")
+        {
+            std::process::Command::new("curl")
+                .args([
+                    "-fsSL",
+                    "--max-time",
+                    "25",
+                    "-A",
+                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/144.0.0.0 Safari/537.36",
+                    &raw_src,
+                ])
+                .output()
+                .map_err(|e| format!("PDF indirilemedi: {e}"))
+                .and_then(|o| {
+                    if o.status.success() {
+                        Ok(o.stdout)
+                    } else {
+                        Err("Uzak PDF sunucusu yanıt vermedi.".to_string())
+                    }
+                })
+        } else {
+            let local_path = raw_src
+                .strip_prefix("file://")
+                .unwrap_or(&raw_src)
+                .to_string();
+            #[cfg(target_os = "windows")]
+            let local_path = local_path.strip_prefix('/').unwrap_or(&local_path).to_string();
+            std::fs::read(&local_path).map_err(|e| format!("Yerel PDF okunamadı: {e}"))
+        };
+
+        match pdf_bytes {
+            Ok(bytes) => {
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\n\r\n",
+                    bytes.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(&bytes);
+            }
+            Err(err) => {
+                let body = serde_json::json!({ "error": err }).to_string();
+                let header = format!(
+                    "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(body.as_bytes());
+            }
+        }
+        return;
+    }
+
     // Native WebHID Bridge endpoints (`/api/hid/*`) for ATK Hub, VGN, Wooting, VIA, QMK, etc.
     if path.starts_with("/api/hid/") {
         let body = request.split("\r\n\r\n").nth(1).unwrap_or("").trim();
@@ -357,4 +444,23 @@ fn handle_connection(
         let _ = stream.write_all(header.as_bytes());
         let _ = stream.write_all(body.as_bytes());
     }
+}
+
+fn percent_decode_url(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+            if let Ok(b) = u8::from_str_radix(hex, 16) {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
 }

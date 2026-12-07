@@ -33,6 +33,12 @@ import {
 } from '../ipc/soraBridge';
 import { useTranslation } from '../i18n/LanguageContext';
 import { NewTabView } from './NewTabView';
+import { SoraPdfViewer } from './SoraPdfViewer';
+
+function isPdfUrl(url: string): boolean {
+  const clean = (url || '').trim().split('?')[0].split('#')[0].toLowerCase();
+  return clean.endsWith('.pdf');
+}
 import { SettingsView } from './SettingsView';
 
 interface WebViewportProps {
@@ -520,6 +526,15 @@ export const WebViewport: React.FC<WebViewportProps> = ({
           )}
         </div>
       </motion.div>
+    );
+  }
+
+  if (isPdfUrl(activeTab.url)) {
+    return (
+      <SoraPdfViewer
+        sourceUrl={activeTab.url}
+        onOpenOtherPdf={(nextUrl) => onNavigate(nextUrl)}
+      />
     );
   }
 

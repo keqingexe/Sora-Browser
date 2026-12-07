@@ -385,6 +385,31 @@ fn is_external_web_url(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://")
 }
 
+fn is_pdf_url(url: &str) -> bool {
+    let base = url.split(['?', '#']).next().unwrap_or(url).to_lowercase();
+    base.ends_with(".pdf")
+}
+
+fn normalize_cli_target(raw: &str) -> Option<String> {
+    let clean = raw.trim().trim_matches(|c| c == '"' || c == '\'');
+    if clean.is_empty() || clean.starts_with('-') {
+        return None;
+    }
+    if is_external_web_url(clean) || clean.starts_with("file://") {
+        return Some(clean.to_string());
+    }
+    let p = Path::new(clean);
+    if p.exists() && p.is_file() {
+        let abs = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let s = abs.to_string_lossy().replace('\\', "/");
+        if s.starts_with('/') {
+            return Some(format!("file://{s}"));
+        }
+        return Some(format!("file:///{s}"));
+    }
+    None
+}
+
 fn eval_on_ui(js: &str) {
     CEF_STATE.with(|cell| {
         let st = cell.borrow();
@@ -510,7 +535,7 @@ fn sync_cef_layout_and_tabs() {
         let active_is_external = st
             .tab_urls
             .get(&st.active_tab_id)
-            .map(|u| is_external_web_url(u))
+            .map(|u| is_external_web_url(u) && !is_pdf_url(u))
             .unwrap_or(false);
         let should_show_content = active_is_external && !st.overlay_focused;
 
@@ -1451,14 +1476,13 @@ wrap_browser_process_handler! {
             // Focus existing Sora Browser window and open any external URL passed via xdg-open / OS default browser!
             if let Some(cmd) = command_line {
                 let raw = CefString::from(&cmd.command_line_string()).to_string();
-                for token in raw.split_whitespace() {
-                    let clean = token.trim_matches(|c| c == '"' || c == '\'');
-                    if is_external_web_url(clean) {
+                for token in raw.split_whitespace().skip(1) {
+                    if let Some(target_url) = normalize_cli_target(token) {
                         emit_cef_ui_event(
                             "ui",
                             json!({
                                 "type": "open-url-new-tab",
-                                "url": clean
+                                "url": target_url
                             }),
                         );
                         break;
@@ -3484,22 +3508,19 @@ pub fn run_cef_main() -> Result<(), String> {
     println!("  • Embedded UI   : {embedded_url}");
     println!("============================================================");
 
-    // If launched with an external URL (e.g. from xdg-open / GitHub OAuth / OS default browser),
+    // If launched with an external URL or local file (e.g. from xdg-open / "Open With Sora Browser" for .pdf),
     // open it in a new tab as soon as the React UI mounts.
     if let Some(startup_url) = std::env::args()
         .skip(1)
-        .find(|a| is_external_web_url(a.trim_matches(|c| c == '"' || c == '\'')))
+        .find_map(|a| normalize_cli_target(&a))
     {
-        let clean = startup_url
-            .trim_matches(|c| c == '"' || c == '\'')
-            .to_string();
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(1200));
             emit_cef_ui_event(
                 "ui",
                 json!({
                     "type": "open-url-new-tab",
-                    "url": clean
+                    "url": startup_url
                 }),
             );
         });
