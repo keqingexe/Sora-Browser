@@ -30,6 +30,134 @@ function extractFilename(url: string): string {
   }
 }
 
+interface PdfPageItemProps {
+  pdfDoc: pdfjsLib.PDFDocumentProxy;
+  pageNum: number;
+  scale: number;
+  rotation: number;
+  defaultWidth: number;
+  defaultHeight: number;
+  onVisible: (pageNum: number) => void;
+  registerContainer: (pageNum: number, el: HTMLDivElement | null) => void;
+}
+
+const PdfPageItem: React.FC<PdfPageItemProps> = ({
+  pdfDoc,
+  pageNum,
+  scale,
+  rotation,
+  defaultWidth,
+  defaultHeight,
+  onVisible,
+  registerContainer,
+}) => {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [inView, setInView] = useState(pageNum <= 3);
+  const [pageSize, setPageSize] = useState<{ w: number; h: number }>({
+    w: Math.floor(defaultWidth * scale),
+    h: Math.floor(defaultHeight * scale),
+  });
+
+  useEffect(() => {
+    setPageSize({
+      w: Math.floor(defaultWidth * scale),
+      h: Math.floor(defaultHeight * scale),
+    });
+  }, [defaultWidth, defaultHeight, scale]);
+
+  useEffect(() => {
+    const el = wrapperRef.current;
+    registerContainer(pageNum, el);
+    if (!el) return;
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setInView(true);
+            if (entry.intersectionRatio >= 0.35) {
+              onVisible(pageNum);
+            }
+          }
+        }
+      },
+      { rootMargin: '800px 0px 800px 0px', threshold: [0.01, 0.4] }
+    );
+    io.observe(el);
+    return () => {
+      io.disconnect();
+      registerContainer(pageNum, null);
+    };
+  }, [pageNum, onVisible, registerContainer]);
+
+  useEffect(() => {
+    if (!inView) return;
+    let cancelled = false;
+    let activeTask: pdfjsLib.RenderTask | null = null;
+
+    const renderPage = async () => {
+      try {
+        const page = await pdfDoc.getPage(pageNum);
+        if (cancelled) return;
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d', { alpha: false });
+        if (!ctx) return;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const cssViewport = page.getViewport({ scale, rotation });
+        const renderViewport = page.getViewport({ scale: scale * dpr, rotation });
+
+        const cssW = Math.floor(cssViewport.width);
+        const cssH = Math.floor(cssViewport.height);
+        setPageSize({ w: cssW, h: cssH });
+
+        canvas.width = Math.floor(renderViewport.width);
+        canvas.height = Math.floor(renderViewport.height);
+        canvas.style.width = `${cssW}px`;
+        canvas.style.height = `${cssH}px`;
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        activeTask = page.render({
+          canvasContext: ctx,
+          viewport: renderViewport,
+          canvas,
+        });
+        await activeTask.promise;
+      } catch (err) {
+        if (!cancelled && err && (err as { name?: string }).name !== 'RenderingCancelledException') {
+          console.error(`[SORA-PDF] Page ${pageNum} render error:`, err);
+        }
+      }
+    };
+
+    void renderPage();
+    return () => {
+      cancelled = true;
+      if (activeTask) {
+        try {
+          activeTask.cancel();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [pdfDoc, pageNum, scale, rotation, inView]);
+
+  return (
+    <div
+      ref={wrapperRef}
+      style={{ width: `${pageSize.w}px`, minHeight: `${pageSize.h}px` }}
+      className="relative overflow-hidden rounded-lg bg-white shadow-[0_14px_40px_rgba(0,0,0,0.55)] ring-1 ring-white/10"
+    >
+      <canvas ref={canvasRef} className="block" />
+    </div>
+  );
+};
+
 export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
   sourceUrl,
   onOpenOtherPdf,
@@ -37,13 +165,12 @@ export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
+  const [baseSize, setBaseSize] = useState<{ w: number; h: number }>({ w: 595, h: 842 });
   const [scale, setScale] = useState(1.25);
   const [rotation, setRotation] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const pageRefs = useRef<Map<number, HTMLCanvasElement>>(new Map());
-  const renderTasksRef = useRef<Map<number, pdfjsLib.RenderTask>>(new Map());
+  const pageContainersRef = useRef<Map<number, HTMLDivElement>>(new Map());
 
   const fileName = extractFilename(sourceUrl);
   const apiUrl = `/api/pdf?src=${encodeURIComponent(sourceUrl)}`;
@@ -56,16 +183,33 @@ export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
     setNumPages(0);
     setCurrentPage(1);
 
-    const loadingTask = pdfjsLib.getDocument({
-      url: apiUrl,
-      withCredentials: false,
-    });
+    let loadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
 
-    loadingTask.promise
-      .then((doc) => {
-        if (cancelled) {
-          return;
+    fetch(apiUrl, { cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`PDF okunamadı (${res.status})`);
         }
+        return await res.arrayBuffer();
+      })
+      .then(async (buf) => {
+        if (cancelled) return;
+        loadingTask = pdfjsLib.getDocument({
+          data: new Uint8Array(buf),
+          useSystemFonts: true,
+        });
+        const doc = await loadingTask.promise;
+        if (cancelled) return;
+        try {
+          const p1 = await doc.getPage(1);
+          const vp = p1.getViewport({ scale: 1 });
+          if (!cancelled) {
+            setBaseSize({ w: vp.width || 595, h: vp.height || 842 });
+          }
+        } catch {
+          // keep A4 default
+        }
+        if (cancelled) return;
         setPdfDoc(doc);
         setNumPages(doc.numPages);
         setLoading(false);
@@ -78,65 +222,26 @@ export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
 
     return () => {
       cancelled = true;
-      void loadingTask.destroy();
+      if (loadingTask) {
+        void loadingTask.destroy();
+      }
     };
   }, [apiUrl]);
 
-  useEffect(() => {
-    if (!pdfDoc || numPages === 0) return;
-    let cancelled = false;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const registerContainer = React.useCallback((pageNum: number, el: HTMLDivElement | null) => {
+    if (el) pageContainersRef.current.set(pageNum, el);
+    else pageContainersRef.current.delete(pageNum);
+  }, []);
 
-    const renderAll = async () => {
-      for (let pageNum = 1; pageNum <= numPages; pageNum++) {
-        if (cancelled) return;
-        const canvas = pageRefs.current.get(pageNum);
-        if (!canvas) continue;
-        try {
-          const prevTask = renderTasksRef.current.get(pageNum);
-          if (prevTask) {
-            prevTask.cancel();
-          }
-          const page = await pdfDoc.getPage(pageNum);
-          if (cancelled) return;
-          const viewport = page.getViewport({ scale, rotation });
-          const ctx = canvas.getContext('2d');
-          if (!ctx) continue;
-
-          canvas.width = Math.floor(viewport.width * dpr);
-          canvas.height = Math.floor(viewport.height * dpr);
-          canvas.style.width = `${Math.floor(viewport.width)}px`;
-          canvas.style.height = `${Math.floor(viewport.height)}px`;
-
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          const task = page.render({ canvasContext: ctx, viewport, canvas });
-          renderTasksRef.current.set(pageNum, task);
-          await task.promise;
-        } catch {
-          // Ignore cancelled render task
-        }
-      }
-    };
-
-    void renderAll();
-    return () => {
-      cancelled = true;
-      renderTasksRef.current.forEach((t) => {
-        try {
-          t.cancel();
-        } catch {
-          // ignore
-        }
-      });
-      renderTasksRef.current.clear();
-    };
-  }, [pdfDoc, numPages, scale, rotation]);
+  const handlePageVisible = React.useCallback((pageNum: number) => {
+    setCurrentPage(pageNum);
+  }, []);
 
   const jumpToPage = (page: number) => {
     const clamped = Math.max(1, Math.min(numPages || 1, page));
     setCurrentPage(clamped);
-    const canvas = pageRefs.current.get(clamped);
-    canvas?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const el = pageContainersRef.current.get(clamped);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const handleOpenFile = async () => {
@@ -154,7 +259,7 @@ export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
   const handleDownload = () => {
     const a = document.createElement('a');
     a.href = apiUrl;
-    a.download = fileName.endsWith('.pdf') ? fileName : `${fileName}.pdf`;
+    a.download = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -274,10 +379,7 @@ export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
       </div>
 
       {/* PDF Canvas Viewport */}
-      <div
-        ref={containerRef}
-        className="flex-1 overflow-auto bg-[#0d1018] px-6 py-6"
-      >
+      <div className="flex-1 overflow-auto bg-[#0d1018] px-6 py-6">
         {loading && (
           <div className="flex h-full items-center justify-center text-sm text-[var(--v-muted)]">
             PDF yükleniyor...
@@ -289,20 +391,20 @@ export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
             <div className="mt-1.5 text-xs text-rose-200/80">{error}</div>
           </div>
         )}
-        {!loading && !error && numPages > 0 && (
+        {!loading && !error && pdfDoc && numPages > 0 && (
           <div className="mx-auto flex flex-col items-center gap-5">
             {Array.from({ length: numPages }, (_, i) => i + 1).map((pageNum) => (
-              <div
+              <PdfPageItem
                 key={pageNum}
-                className="overflow-hidden rounded-lg bg-white shadow-[0_14px_40px_rgba(0,0,0,0.55)] ring-1 ring-white/10"
-              >
-                <canvas
-                  ref={(el) => {
-                    if (el) pageRefs.current.set(pageNum, el);
-                    else pageRefs.current.delete(pageNum);
-                  }}
-                />
-              </div>
+                pdfDoc={pdfDoc}
+                pageNum={pageNum}
+                scale={scale}
+                rotation={rotation}
+                defaultWidth={baseSize.w}
+                defaultHeight={baseSize.h}
+                onVisible={handlePageVisible}
+                registerContainer={registerContainer}
+              />
             ))}
           </div>
         )}
