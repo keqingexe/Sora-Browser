@@ -1822,6 +1822,23 @@ fn extract_origin_host(url: &str) -> String {
         .to_lowercase()
 }
 
+fn is_local_dev_host(host: &str) -> bool {
+    let h = host.to_lowercase();
+    let bare = if let Some(rest) = h.strip_prefix('[') {
+        rest.split(']').next().unwrap_or(&h)
+    } else {
+        h.split(':').next().unwrap_or(&h)
+    };
+    bare == "localhost"
+        || bare.ends_with(".localhost")
+        || bare.ends_with(".local")
+        || bare == "127.0.0.1"
+        || bare == "0.0.0.0"
+        || bare == "::1"
+        || bare.starts_with("192.168.")
+        || bare.starts_with("10.")
+}
+
 fn is_sensitive_auth_url(url: &str) -> bool {
     let host = extract_origin_host(url);
     host == "accounts.google.com"
@@ -2598,7 +2615,10 @@ wrap_load_handler! {
 
                 // Inject cosmetic + YouTube ad-blocker script when Shield is enabled for this site
                 let host = extract_origin_host(&url);
-                if shield_enabled_for_host(&host) && !is_payment_or_banking_host(&host) {
+                if shield_enabled_for_host(&host)
+                    && !is_payment_or_banking_host(&host)
+                    && !is_local_dev_host(&host)
+                {
                     let adblock_js = sora_privacy::content_webview_adblock_script();
                     let adblock_code = CefString::from(adblock_js.as_str());
                     frame.execute_java_script(Some(&adblock_code), Some(&u), 0);
@@ -2898,9 +2918,8 @@ wrap_resource_request_handler! {
                 return ReturnValue::CONTINUE;
             }
             let req_host = extract_origin_host(&req_url);
-            if req_host == "localhost"
-                || req_host == "127.0.0.1"
-                || req_host.is_empty()
+            if req_host.is_empty()
+                || is_local_dev_host(&req_host)
                 || is_payment_or_banking_host(&req_host)
             {
                 return ReturnValue::CONTINUE;
@@ -2911,7 +2930,10 @@ wrap_resource_request_handler! {
                 .filter(|u| is_external_web_url(u))
                 .unwrap_or_else(|| CefString::from(&req.first_party_for_cookies()).to_string());
             let source_host = extract_origin_host(&source_url);
-            if is_sensitive_auth_url(&source_url) || is_payment_or_banking_host(&source_host) {
+            if is_sensitive_auth_url(&source_url)
+                || is_payment_or_banking_host(&source_host)
+                || is_local_dev_host(&source_host)
+            {
                 return ReturnValue::CONTINUE;
             }
 
@@ -3307,15 +3329,16 @@ wrap_request_handler! {
             &self,
             _browser: Option<&mut Browser>,
             cert_error: Errorcode,
-            _request_url: Option<&CefString>,
+            request_url: Option<&CefString>,
             _ssl_info: Option<&mut Sslinfo>,
             callback: Option<&mut Callback>,
         ) -> i32 {
-            // If the user explicitly imported a custom Root CA (e.g. MEB / corporate certificate),
-            // allow authority-invalid chains even when Linux `certutil` / NSS wasn't installed.
-            if cert_error == Errorcode::CERT_AUTHORITY_INVALID
-                && default_browser::has_custom_certificates()
-            {
+            let url = request_url.map(|s| s.to_string()).unwrap_or_default();
+            let host = extract_origin_host(&url);
+            let allow_local_https = is_local_dev_host(&host);
+            let allow_custom_ca = cert_error == Errorcode::CERT_AUTHORITY_INVALID
+                && default_browser::has_custom_certificates();
+            if allow_local_https || allow_custom_ca {
                 if let Some(cb) = callback {
                     cb.cont();
                     return 1;

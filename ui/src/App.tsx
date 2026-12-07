@@ -140,15 +140,24 @@ function normalizeNavigationInput(
   }
 
   const hasProtocol = /^https?:\/\//i.test(trimmed);
+  const isLocalHostOrIp =
+    /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?(\/.*)?$/i.test(trimmed) ||
+    /^[^\s]+\.(localhost|local)(:\d+)?(\/.*)?$/i.test(trimmed) ||
+    /^(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?(\/.*)?$/i.test(trimmed) ||
+    /^[a-zA-Z0-9-]+:\d{2,5}(\/.*)?$/.test(trimmed);
   const looksLikeDomain = /^[^\s]+\.[^\s]{2,}$/.test(trimmed);
 
-  if (hasProtocol || looksLikeDomain) {
-    const finalUrl = hasProtocol ? trimmed : `https://${trimmed}`;
+  if (hasProtocol || isLocalHostOrIp || looksLikeDomain) {
+    const finalUrl = hasProtocol
+      ? trimmed
+      : isLocalHostOrIp
+        ? `http://${trimmed}`
+        : `https://${trimmed}`;
     try {
       const parsed = new URL(finalUrl);
       return {
         url: finalUrl,
-        title: parsed.hostname.replace(/^www\./, ''),
+        title: parsed.host || parsed.hostname.replace(/^www\./, ''),
         isSecure: parsed.protocol === 'https:',
         kind: 'url',
         rawQuery: finalUrl,

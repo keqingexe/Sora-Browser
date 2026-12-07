@@ -66,7 +66,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     const list: PaletteOption[] = [];
 
     if (q) {
-      const looksLikeUrl = q.includes('.') || q.startsWith('sora://') || q.startsWith('http');
+      const looksLikeUrl =
+        q.includes('.') ||
+        q.startsWith('sora://') ||
+        q.startsWith('http') ||
+        q.startsWith('file://') ||
+        /^localhost(:\d+)?(\/|$)/.test(q) ||
+        /^\[::1\](:\d+)?(\/|$)/.test(q);
       list.push({
         id: 'direct-nav',
         group: 'Gezinme',
