@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { useViewerNavigation } from '../hooks/useViewerNavigation';
 import {
   ChevronLeft,
   ChevronRight,
@@ -176,6 +177,8 @@ const PdfPageItem: React.FC<PdfPageItemProps> = ({
   );
 };
 
+const PDF_DPI_RATIO = 96 / 72; // Match Chrome/Edge/Word 96 DPI CSS scale at 100%
+
 export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
   sourceUrl,
   onOpenOtherPdf,
@@ -185,7 +188,8 @@ export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
   const [currentPage, setCurrentPage] = useState(1);
   const [pageInput, setPageInput] = useState('1');
   const [baseSize, setBaseSize] = useState<{ w: number; h: number }>({ w: 595, h: 842 });
-  const [scale, setScale] = useState(1.2);
+  const [zoom, setZoom] = useState(1.0);
+  const scale = zoom * PDF_DPI_RATIO;
   const [rotation, setRotation] = useState(0);
   const [nightMode, setNightMode] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -290,9 +294,16 @@ export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
     const avail = Math.max(320, el.clientWidth - 64);
     const swapped = rotation === 90 || rotation === 270;
     const bw = swapped ? baseSize.h : baseSize.w;
-    const next = Math.max(0.5, Math.min(3.0, Number((avail / bw).toFixed(2))));
-    setScale(next);
+    const next = Math.max(0.25, Math.min(4.0, Number((avail / (bw * PDF_DPI_RATIO)).toFixed(2))));
+    setZoom(next);
   }, [baseSize, rotation]);
+
+  useViewerNavigation({
+    viewportRef,
+    active: !loading && !error,
+    onPrevPage: useCallback(() => jumpToPage(currentPage - 1), [currentPage, jumpToPage]),
+    onNextPage: useCallback(() => jumpToPage(currentPage + 1), [currentPage, jumpToPage]),
+  });
 
   // Keyboard shortcuts: Ctrl+/Ctrl-/Ctrl+0 zoom, Ctrl+F search, Esc close search
   useEffect(() => {
@@ -300,13 +311,13 @@ export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
       const ctrl = e.ctrlKey || e.metaKey;
       if (ctrl && (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd')) {
         e.preventDefault();
-        setScale((s) => Math.min(3.5, Number((s + 0.15).toFixed(2))));
+        setZoom((z) => Math.min(4.0, Number((z + 0.15).toFixed(2))));
       } else if (ctrl && (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract')) {
         e.preventDefault();
-        setScale((s) => Math.max(0.4, Number((s - 0.15).toFixed(2))));
+        setZoom((z) => Math.max(0.25, Number((z - 0.15).toFixed(2))));
       } else if (ctrl && (e.key === '0' || e.code === 'Numpad0')) {
         e.preventDefault();
-        setScale(1.2);
+        setZoom(1.0);
       } else if (ctrl && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         setSearchOpen(true);
@@ -319,10 +330,10 @@ export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
-        setScale((s) =>
+        setZoom((z) =>
           e.deltaY < 0
-            ? Math.min(3.5, Number((s + 0.1).toFixed(2)))
-            : Math.max(0.4, Number((s - 0.1).toFixed(2)))
+            ? Math.min(4.0, Number((z + 0.1).toFixed(2)))
+            : Math.max(0.25, Number((z - 0.1).toFixed(2)))
         );
       }
     };
@@ -463,7 +474,7 @@ export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
           <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-1.5 py-1">
             <button
               type="button"
-              onClick={() => setScale((s) => Math.max(0.4, Number((s - 0.15).toFixed(2))))}
+              onClick={() => setZoom((z) => Math.max(0.25, Number((z - 0.15).toFixed(2))))}
               className="flex h-6 w-6 items-center justify-center rounded-lg text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
               title="Uzaklaştır (Ctrl -)"
             >
@@ -471,15 +482,15 @@ export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setScale(1.2)}
+              onClick={() => setZoom(1.0)}
               className="px-1.5 font-mono text-[11px] text-[var(--v-text)] hover:text-[var(--v-accent-to)]"
               title="Varsayılan Yakınlaştırma (Ctrl 0)"
             >
-              {Math.round(scale * 100)}%
+              {Math.round(zoom * 100)}%
             </button>
             <button
               type="button"
-              onClick={() => setScale((s) => Math.min(3.5, Number((s + 0.15).toFixed(2))))}
+              onClick={() => setZoom((z) => Math.min(4.0, Number((z + 0.15).toFixed(2))))}
               className="flex h-6 w-6 items-center justify-center rounded-lg text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
               title="Yakınlaştır (Ctrl +)"
             >
@@ -661,7 +672,12 @@ export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
           </div>
         )}
 
-        <div ref={viewportRef} className="flex-1 overflow-auto bg-[#0d1018] px-6 py-6">
+        <div
+          ref={viewportRef}
+          tabIndex={0}
+          onClick={() => viewportRef.current?.focus()}
+          className="flex-1 overflow-auto bg-[#0d1018] px-6 py-6 outline-none"
+        >
           {loading && (
             <div className="flex h-full items-center justify-center text-sm text-[var(--v-muted)]">
               PDF yükleniyor...

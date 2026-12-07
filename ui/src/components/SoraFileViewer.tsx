@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useViewerNavigation } from '../hooks/useViewerNavigation';
 import {
   Check,
   Code2,
@@ -107,6 +108,12 @@ export const SoraFileViewer: React.FC<SoraFileViewerProps> = ({
   const [rotation, setRotation] = useState<number>(0);
   const [copied, setCopied] = useState<boolean>(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+
+  useViewerNavigation({
+    viewportRef,
+    active: !loading && !error,
+  });
 
   const fileName = extractFilename(sourceUrl);
   const apiUrl = `/api/pdf?src=${encodeURIComponent(sourceUrl)}`;
@@ -353,7 +360,12 @@ export const SoraFileViewer: React.FC<SoraFileViewerProps> = ({
       </div>
 
       {/* Content Viewport */}
-      <div className="flex-1 overflow-auto bg-[#0d1018] p-5">
+      <div
+        ref={viewportRef}
+        tabIndex={0}
+        onClick={() => viewportRef.current?.focus()}
+        className="flex-1 overflow-auto bg-[#0d1018] p-5 outline-none"
+      >
         {loading && (
           <div className="flex h-full items-center justify-center text-sm text-[var(--v-muted)]">
             Yükleniyor...

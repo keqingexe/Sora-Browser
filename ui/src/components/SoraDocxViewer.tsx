@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { renderAsync } from 'docx-preview';
+import { useViewerNavigation } from '../hooks/useViewerNavigation';
 import {
   Download,
   FileText,
@@ -94,13 +95,18 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
     };
   }, [apiUrl]);
 
+  useViewerNavigation({
+    viewportRef,
+    active: !loading && !error,
+  });
+
   // Ctrl+/Ctrl-/Ctrl+0 zoom, Ctrl+Wheel zoom, Ctrl+F search
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const ctrl = e.ctrlKey || e.metaKey;
       if (ctrl && (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd')) {
         e.preventDefault();
-        setScale((s) => Math.min(2.5, Number((s + 0.1).toFixed(2))));
+        setScale((s) => Math.min(3.0, Number((s + 0.1).toFixed(2))));
       } else if (ctrl && (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract')) {
         e.preventDefault();
         setScale((s) => Math.max(0.5, Number((s - 0.1).toFixed(2))));
@@ -120,7 +126,7 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
         e.preventDefault();
         setScale((s) =>
           e.deltaY < 0
-            ? Math.min(2.5, Number((s + 0.1).toFixed(2)))
+            ? Math.min(3.0, Number((s + 0.1).toFixed(2)))
             : Math.max(0.5, Number((s - 0.1).toFixed(2)))
         );
       }
@@ -200,7 +206,7 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setScale((s) => Math.min(2.5, Number((s + 0.1).toFixed(2))))}
+              onClick={() => setScale((s) => Math.min(3.0, Number((s + 0.1).toFixed(2))))}
               className="flex h-6 w-6 items-center justify-center rounded-lg text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
               title="Yakınlaştır (Ctrl +)"
             >
@@ -303,7 +309,12 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
       )}
 
       {/* Multi-Page Faithful Word Viewport */}
-      <div ref={viewportRef} className="flex-1 overflow-auto bg-[#0d1018] px-4 py-6">
+      <div
+        ref={viewportRef}
+        tabIndex={0}
+        onClick={() => viewportRef.current?.focus()}
+        className="flex-1 overflow-auto bg-[#0d1018] px-4 py-6 outline-none"
+      >
         <style>{`
           .sora-docx-wrapper {
             background: transparent !important;
@@ -336,8 +347,7 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
         )}
         <div
           style={{
-            transform: `scale(${scale})`,
-            transformOrigin: 'top center',
+            zoom: scale,
             filter: nightMode ? 'invert(0.88) hue-rotate(180deg)' : undefined,
             display: error ? 'none' : 'block',
           }}
