@@ -572,16 +572,23 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
           {pinnedTabs.map((tab) => {
             const isActive = tab.id === activeTab.id;
             return (
-              <button
+              <div
                 key={tab.id}
-                type="button"
                 onClick={() => onSelectTab(tab.id)}
+                onAuxClick={(e) => {
+                  if (e.button === 1) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onCloseTab(tab.id);
+                  }
+                }}
                 onContextMenu={(e) => {
                   e.preventDefault();
+                  e.stopPropagation();
                   setTabContextMenu({ tabId: tab.id, x: e.clientX, y: e.clientY });
                 }}
-                title={`${tab.title} (Sabitlenmiş — sağ tıkla)`}
-                className={`flex flex-col items-center justify-center rounded-xl border transition-all duration-200 ${
+                title={`${tab.title} (Sabitlenmiş — kapatmak için × veya sağ tık)`}
+                className={`group relative flex cursor-pointer flex-col items-center justify-center rounded-xl border transition-all duration-200 ${
                   collapsed ? 'h-9 w-9 p-0' : 'gap-1 px-1.5 py-2'
                 } ${
                   isActive
@@ -589,13 +596,30 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                     : 'border-white/10 bg-white/[0.05] text-[var(--v-muted)] hover:border-[var(--v-accent-border)] hover:bg-white/[0.09] hover:text-[var(--v-text)]'
                 }`}
               >
+                {!collapsed && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCloseTab(tab.id);
+                    }}
+                    title={t('closeTab')}
+                    className={`absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:opacity-100 ${
+                      isActive
+                        ? 'text-white/90 hover:bg-black/20'
+                        : 'text-[var(--v-muted)] hover:bg-white/15 hover:text-[var(--v-text)]'
+                    }`}
+                  >
+                    <X className="h-2.5 w-2.5" />
+                  </button>
+                )}
                 <TabFavicon url={tab.url} size={16} />
                 {!collapsed && (
                   <span className="w-full truncate text-center text-[10px] leading-tight">
                     {getTabDisplayTitle(tab)}
                   </span>
                 )}
-              </button>
+              </div>
             );
           })}
         </div>
@@ -627,6 +651,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                     onClick={() => onSelectTab(tab.id)}
                     onContextMenu={(e) => {
                       e.preventDefault();
+                      e.stopPropagation();
                       setTabContextMenu({ tabId: tab.id, x: e.clientX, y: e.clientY });
                     }}
                     title={tab.title}
@@ -741,19 +766,17 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                 </>
               )}
             </button>
-            {!targetTab.pinned && (
-              <button
-                type="button"
-                onClick={() => {
-                  onCloseTab(targetTab.id);
-                  setTabContextMenu(null);
-                }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-[var(--v-accent-to)] hover:bg-[var(--v-accent-soft)]"
-              >
-                <X className="h-3.5 w-3.5" />
-                <span>{t('closeTab')}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                onCloseTab(targetTab.id);
+                setTabContextMenu(null);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-[var(--v-accent-to)] hover:bg-[var(--v-accent-soft)]"
+            >
+              <X className="h-3.5 w-3.5" />
+              <span>{t('closeTab')}</span>
+            </button>
           </div>
         );
       })()}

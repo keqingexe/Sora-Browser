@@ -986,12 +986,6 @@ export const App: React.FC = () => {
 
   const handleCloseTab = useCallback(
     (tabId: string) => {
-      const targetTab = tabs.find((t) => t.id === tabId);
-      if (targetTab?.pinned) {
-        // Prevent accidental closing of pinned tabs
-        return;
-      }
-
       soraIpc.send({ domain: 'tab', payload: { action: 'close', tab_id: tabId } });
       setBlockedLogsByTab((prev) => {
         if (!(tabId in prev)) return prev;
