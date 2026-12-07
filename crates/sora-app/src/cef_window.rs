@@ -387,7 +387,7 @@ fn is_external_web_url(url: &str) -> bool {
 
 fn is_pdf_url(url: &str) -> bool {
     let base = url.split(['?', '#']).next().unwrap_or(url).to_lowercase();
-    base.ends_with(".pdf")
+    base.ends_with(".pdf") || base.ends_with(".docx")
 }
 
 fn normalize_cli_target(raw: &str) -> Option<String> {

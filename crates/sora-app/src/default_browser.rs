@@ -194,7 +194,7 @@ pub fn set_as_default_browser() -> (bool, bool) {
              Icon=sora-browser\n\
              Terminal=false\n\
              Categories=Network;WebBrowser;\n\
-             MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;application/pdf;\n\
+             MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;\n\
              StartupWMClass=sora-browser\n"
         );
 
@@ -265,6 +265,7 @@ pub fn set_as_default_browser() -> (bool, bool) {
             &["add", r"HKCU\Software\Clients\StartMenuInternet\SoraBrowser\Capabilities\FileAssociations", "/v", ".html", "/d", "SoraBrowserHTML", "/f"],
             &["add", r"HKCU\Software\Clients\StartMenuInternet\SoraBrowser\Capabilities\FileAssociations", "/v", ".xhtml", "/d", "SoraBrowserHTML", "/f"],
             &["add", r"HKCU\Software\Clients\StartMenuInternet\SoraBrowser\Capabilities\FileAssociations", "/v", ".pdf", "/d", "SoraBrowserHTML", "/f"],
+            &["add", r"HKCU\Software\Clients\StartMenuInternet\SoraBrowser\Capabilities\FileAssociations", "/v", ".docx", "/d", "SoraBrowserHTML", "/f"],
             &["add", r"HKCU\Software\RegisteredApplications", "/v", "Sora Browser", "/d", r"Software\Clients\StartMenuInternet\SoraBrowser\Capabilities", "/f"],
             &["add", r"HKCU\Software\Classes\SoraBrowserURL", "/ve", "/d", "Sora Browser URL", "/f"],
             &["add", r"HKCU\Software\Classes\SoraBrowserURL", "/v", "URL Protocol", "/d", "", "/f"],

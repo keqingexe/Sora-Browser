@@ -34,10 +34,16 @@ import {
 import { useTranslation } from '../i18n/LanguageContext';
 import { NewTabView } from './NewTabView';
 import { SoraPdfViewer } from './SoraPdfViewer';
+import { SoraDocxViewer } from './SoraDocxViewer';
 
 function isPdfUrl(url: string): boolean {
   const clean = (url || '').trim().split('?')[0].split('#')[0].toLowerCase();
   return clean.endsWith('.pdf');
+}
+
+function isDocxUrl(url: string): boolean {
+  const clean = (url || '').trim().split('?')[0].split('#')[0].toLowerCase();
+  return clean.endsWith('.docx');
 }
 import { SettingsView } from './SettingsView';
 
@@ -534,6 +540,15 @@ export const WebViewport: React.FC<WebViewportProps> = ({
       <SoraPdfViewer
         sourceUrl={activeTab.url}
         onOpenOtherPdf={(nextUrl) => onNavigate(nextUrl)}
+      />
+    );
+  }
+
+  if (isDocxUrl(activeTab.url)) {
+    return (
+      <SoraDocxViewer
+        sourceUrl={activeTab.url}
+        onOpenOtherDoc={(nextUrl) => onNavigate(nextUrl)}
       />
     );
   }
