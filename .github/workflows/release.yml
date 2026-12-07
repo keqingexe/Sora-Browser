@@ -144,7 +144,7 @@ jobs:
           TAR_SHA256="$(sha256sum "$TAR_OUT" | awk '{print $1}')"
           TAR_SIZE="$(stat -c%s "$TAR_OUT")"
           cat > "release-linux/Sora-Browser-${VERSION}-flathub-info.txt" << EOF
-          url: https://github.com/keqingexe/Sora_Browser/releases/download/v${VERSION}/Sora-Browser-${VERSION}-linux-x86_64.tar.gz
+          url: https://github.com/keqingexe/Sora-Browser/releases/download/v${VERSION}/Sora-Browser-${VERSION}-linux-x86_64.tar.gz
           sha256: ${TAR_SHA256}
           size: ${TAR_SIZE}
           EOF

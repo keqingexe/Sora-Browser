@@ -35,9 +35,9 @@ modules:
         only-arches:
           - x86_64
         # Update URL, sha256 and size from Sora-Browser-<version>-flathub-info.txt produced by GitHub Actions
-        url: https://github.com/keqingexe/Sora_Browser/releases/download/v2.0.0/Sora-Browser-2.0.0-linux-x86_64.tar.gz
-        sha256: REPLACE_WITH_SHA256_FROM_FLATHUB_INFO_TXT
-        size: 123456789
+        url: https://github.com/keqingexe/Sora-Browser/releases/download/v2.0.0/Sora-Browser-2.0.0-linux-x86_64.tar.gz
+        sha256: ee708d4e0a47f7ed5290f1e08f057c82d1d1a15b5d575676cff40627a5422020
+        size: 453193614
       - type: file
         path: apply_extra
       - type: file

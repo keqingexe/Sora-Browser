@@ -21,12 +21,12 @@
     </ul>
   </description>
   <launchable type="desktop-id">io.github.keqingexe.SoraBrowser.desktop</launchable>
-  <url type="homepage">https://github.com/keqingexe/Sora_Browser</url>
-  <url type="bugtracker">https://github.com/keqingexe/Sora_Browser/issues</url>
+  <url type="homepage">https://github.com/keqingexe/Sora-Browser</url>
+  <url type="bugtracker">https://github.com/keqingexe/Sora-Browser/issues</url>
   <screenshots>
     <screenshot type="default">
       <caption>Sora Browser — Zen sidebar, themes, and floating Downloads</caption>
-      <image>https://raw.githubusercontent.com/keqingexe/Sora_Browser/master/screenshots/sora-main.png</image>
+      <image>https://raw.githubusercontent.com/keqingexe/Sora-Browser/master/screenshots/sora-main.png</image>
     </screenshot>
   </screenshots>
   <categories>

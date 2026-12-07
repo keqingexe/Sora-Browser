@@ -22,7 +22,7 @@ Created and maintained by **[Yuheng Keqing (`@keqingexe`)](https://github.com/ke
 
 **Sora Browser** pairs a distraction-free, floating-frame Zen workspace with a fast, GPU-accelerated modern browsing engine and built-in privacy protection. Crafted around the signature **Midnight Ember & Electric Coral** visual language, Sora keeps your tabs cleanly organized, your audio and video uninterrupted, and every blocked tracker visible at a glance.
 
-> **Open-Source (GPL-3.0):** Sora Browser is free and open-source software licensed under the **GNU General Public License v3.0**. Official builds are published directly on **[Releases](https://github.com/keqingexe/Sora_Browser/releases)**.
+> **Open-Source (GPL-3.0):** Sora Browser is free and open-source software licensed under the **GNU General Public License v3.0**. Official builds are published directly on **[Releases](https://github.com/keqingexe/Sora-Browser/releases)**.
 
 ![Sora Browser](./screenshots/sora-main.png)
 
@@ -31,18 +31,18 @@ Created and maintained by **[Yuheng Keqing (`@keqingexe`)](https://github.com/ke
 ## Installation
 
 ### Windows
-1. Download `Sora-Browser-*-Setup.exe` from the [Releases](https://github.com/keqingexe/Sora_Browser/releases) page.
+1. Download `Sora-Browser-*-Setup.exe` from the [Releases](https://github.com/keqingexe/Sora-Browser/releases) page.
 2. Run the installer and set **Sora Browser** as your default browser from **Settings**.
 
 ### Linux (Ubuntu / Debian)
-1. Download `Sora-Browser-*-linux-amd64.deb` from [Releases](https://github.com/keqingexe/Sora_Browser/releases).
+1. Download `Sora-Browser-*-linux-amd64.deb` from [Releases](https://github.com/keqingexe/Sora-Browser/releases).
 2. Install via terminal:
    ```bash
    sudo apt install ./Sora-Browser-*-linux-amd64.deb
    ```
 
 ### Linux (Arch Linux / Other Distros — AppImage)
-1. Download `Sora-Browser-*-x86_64.AppImage` from [Releases](https://github.com/keqingexe/Sora_Browser/releases).
+1. Download `Sora-Browser-*-x86_64.AppImage` from [Releases](https://github.com/keqingexe/Sora-Browser/releases).
 2. Move it to a permanent directory and make it executable:
    ```bash
    mkdir -p ~/Applications
@@ -111,7 +111,7 @@ Copyright © 2026 **Yuheng Keqing (`@keqingexe`)**.
 
 Sora Browser is free, open-source software:
 - You are free to inspect, study, modify, and redistribute the source code under the terms of the **GNU GPL v3.0**.
-- Contributions and issue reports are welcome on **[keqingexe/Sora_Browser](https://github.com/keqingexe/Sora_Browser)**.
-- Official binaries are published automatically via GitHub Actions on **[Releases](https://github.com/keqingexe/Sora_Browser/releases)**.
+- Contributions and issue reports are welcome on **[keqingexe/Sora-Browser](https://github.com/keqingexe/Sora-Browser)**.
+- Official binaries are published automatically via GitHub Actions on **[Releases](https://github.com/keqingexe/Sora-Browser/releases)**.
 
 See the full license text in [LICENSE](./LICENSE).
