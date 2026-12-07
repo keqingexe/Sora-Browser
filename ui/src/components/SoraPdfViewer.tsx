@@ -115,6 +115,8 @@ const PdfPageItem: React.FC<PdfPageItemProps> = ({
         if (cancelled) return;
         const canvas = canvasRef.current;
         if (!canvas) return;
+        const ctx = canvas.getContext('2d', { alpha: false });
+        if (!ctx) return;
 
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const cssViewport = page.getViewport({ scale, rotation });
@@ -129,9 +131,11 @@ const PdfPageItem: React.FC<PdfPageItemProps> = ({
         canvas.style.width = `${cssW}px`;
         canvas.style.height = `${cssH}px`;
 
-        // pdfjs-dist v6 requires `canvas` WITHOUT `canvasContext`!
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
         activeTask = page.render({
-          canvas,
+          canvasContext: ctx,
           viewport: renderViewport,
         });
         await activeTask.promise;
@@ -229,7 +233,6 @@ export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
           cMapUrl: '/pdfjs/cmaps/',
           cMapPacked: true,
           standardFontDataUrl: '/pdfjs/standard_fonts/',
-          wasmUrl: '/pdfjs/wasm/',
           useSystemFonts: true,
         });
         const doc = await loadingTask.promise;
