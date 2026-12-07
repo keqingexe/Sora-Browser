@@ -113,11 +113,13 @@ export interface SoraSettings {
 }
 
 export interface RootCertificateInfo {
+  id?: string;
   subject: string;
   issuer: string;
   validFrom: string;
   validTo: string;
   fingerprint256: string;
+  custom?: boolean;
 }
 
 export interface CertificateSummary {

@@ -179,6 +179,7 @@ struct CefAppState {
     notif_perm_cache: HashMap<String, String>,
     active_tab_id: String,
     overlay_focused: bool,
+    is_fullscreen: bool,
     viewport: ViewportRect,
     runtime: Option<RuntimeHandle>,
     server_port: u16,
@@ -207,6 +208,7 @@ impl Default for CefAppState {
             notif_perm_cache: HashMap::new(),
             active_tab_id: "tab-welcome".to_string(),
             overlay_focused: false,
+            is_fullscreen: false,
             viewport: ViewportRect {
                 x: 246.0,
                 y: 88.0,
@@ -449,6 +451,32 @@ fn sync_cef_layout_and_tabs() {
         });
         let w = if win_bounds.width >= 100 { win_bounds.width } else { 1360 };
         let h = if win_bounds.height >= 100 { win_bounds.height } else { 860 };
+
+        if st.is_fullscreen {
+            if let Some(ref ui_view) = st.ui_view {
+                ui_view.set_visible(0);
+            }
+            if let Some(ref pv) = st.popover_view {
+                pv.set_visible(0);
+            }
+            if let Some(ref win) = st.window {
+                win.set_draggable_regions(None);
+            }
+            let full_rect = Rect {
+                x: 0,
+                y: 0,
+                width: w,
+                height: h,
+            };
+            for (id, bv) in &st.tab_views {
+                let show = id == &st.active_tab_id;
+                if show {
+                    bv.set_bounds(Some(&full_rect));
+                }
+                bv.set_visible(if show { 1 } else { 0 });
+            }
+            return;
+        }
 
         if let Some(ref ui_view) = st.ui_view {
             let full = Rect {
@@ -1016,6 +1044,46 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                             }),
                         },
                     );
+                });
+            }
+            SettingsCommand::GetCertificates => {
+                let active_url = CEF_STATE.with(|c| {
+                    let st = c.borrow();
+                    st.tab_urls.get(&st.active_tab_id).cloned()
+                });
+                std::thread::spawn(move || {
+                    let data = default_browser::list_certificates_summary(active_url.as_deref());
+                    emit_cef_ui_event("ui", json!({ "type": "certificates-data", "data": data }));
+                });
+            }
+            SettingsCommand::ImportCertificate => {
+                let active_url = CEF_STATE.with(|c| {
+                    let st = c.borrow();
+                    st.tab_urls.get(&st.active_tab_id).cloned()
+                });
+                std::thread::spawn(move || {
+                    match default_browser::import_custom_certificate() {
+                        Ok(name) => {
+                            trigger_browser_notification("Sertifika Eklendi", &name);
+                        }
+                        Err(err) if err != "İptal edildi" => {
+                            trigger_browser_notification("Sertifika Eklenemedi", &err);
+                        }
+                        _ => {}
+                    }
+                    let data = default_browser::list_certificates_summary(active_url.as_deref());
+                    emit_cef_ui_event("ui", json!({ "type": "certificates-data", "data": data }));
+                });
+            }
+            SettingsCommand::RemoveCertificate { id } => {
+                let active_url = CEF_STATE.with(|c| {
+                    let st = c.borrow();
+                    st.tab_urls.get(&st.active_tab_id).cloned()
+                });
+                std::thread::spawn(move || {
+                    let _ = default_browser::remove_custom_certificate(&id);
+                    let data = default_browser::list_certificates_summary(active_url.as_deref());
+                    emit_cef_ui_event("ui", json!({ "type": "certificates-data", "data": data }));
                 });
             }
             SettingsCommand::InspectSiteSsl { url } => {
@@ -1943,6 +2011,26 @@ wrap_display_handler! {
     }
 
     impl DisplayHandler {
+        fn on_fullscreen_mode_change(
+            &self,
+            _browser: Option<&mut Browser>,
+            fullscreen: i32,
+        ) {
+            let enter = fullscreen != 0;
+            CEF_STATE.with(|cell| {
+                let mut st = cell.borrow_mut();
+                st.is_fullscreen = enter;
+                if let Some(ref win) = st.window {
+                    win.set_fullscreen(if enter { 1 } else { 0 });
+                }
+            });
+            sync_cef_layout_and_tabs();
+            let mut t1 = CefLayoutSyncTask::new();
+            let _ = cef::post_delayed_task(ThreadId::UI, Some(&mut t1), 60);
+            let mut t2 = CefLayoutSyncTask::new();
+            let _ = cef::post_delayed_task(ThreadId::UI, Some(&mut t2), 180);
+        }
+
         fn on_address_change(
             &self,
             _browser: Option<&mut Browser>,
@@ -2389,7 +2477,7 @@ wrap_load_handler! {
 
                 // Inject cosmetic + YouTube ad-blocker script when Shield is enabled for this site
                 let host = extract_origin_host(&url);
-                if shield_enabled_for_host(&host) {
+                if shield_enabled_for_host(&host) && !is_payment_or_banking_host(&host) {
                     let adblock_js = sora_privacy::content_webview_adblock_script();
                     let adblock_code = CefString::from(adblock_js.as_str());
                     frame.execute_java_script(Some(&adblock_code), Some(&u), 0);
@@ -2689,7 +2777,11 @@ wrap_resource_request_handler! {
                 return ReturnValue::CONTINUE;
             }
             let req_host = extract_origin_host(&req_url);
-            if req_host == "localhost" || req_host == "127.0.0.1" || req_host.is_empty() {
+            if req_host == "localhost"
+                || req_host == "127.0.0.1"
+                || req_host.is_empty()
+                || is_payment_or_banking_host(&req_host)
+            {
                 return ReturnValue::CONTINUE;
             }
 
@@ -2698,7 +2790,7 @@ wrap_resource_request_handler! {
                 .filter(|u| is_external_web_url(u))
                 .unwrap_or_else(|| CefString::from(&req.first_party_for_cookies()).to_string());
             let source_host = extract_origin_host(&source_url);
-            if is_sensitive_auth_url(&source_url) {
+            if is_sensitive_auth_url(&source_url) || is_payment_or_banking_host(&source_host) {
                 return ReturnValue::CONTINUE;
             }
 
@@ -2783,6 +2875,62 @@ fn percent_encode_query(raw: &str) -> String {
     out
 }
 
+fn is_payment_or_banking_host(host: &str) -> bool {
+    let h = host.to_lowercase();
+    const PAYMENT_DOMAINS: &[&str] = &[
+        "iyzico.com",
+        "iyzipay.com",
+        "paytr.com",
+        "stripe.com",
+        "js.stripe.com",
+        "checkout.stripe.com",
+        "paypal.com",
+        "bkm.com.tr",
+        "bkmexpress.com.tr",
+        "troyodeme.com",
+        "3dsecure",
+        "acs.",
+        "garantibbva.com.tr",
+        "garanti.com.tr",
+        "isbank.com.tr",
+        "akbank.com",
+        "yapikredi.com.tr",
+        "ziraatbank.com.tr",
+        "vakifbank.com.tr",
+        "halkbank.com.tr",
+        "qnbfinansbank.com",
+        "denizbank.com",
+        "enpara.com",
+        "papara.com",
+        "shopier.com",
+        "hepsipay.com",
+        "param.com.tr",
+        "craftgate.io",
+        "sipay.com.tr",
+        "mastercard.com",
+        "visa.com",
+    ];
+    PAYMENT_DOMAINS
+        .iter()
+        .any(|d| h == *d || h.ends_with(&format!(".{d}")) || h.contains(d))
+}
+
+fn is_oauth_or_popup_flow(url: &str) -> bool {
+    let lower = url.to_lowercase();
+    let host = extract_origin_host(url);
+    if is_sensitive_auth_url(url) || is_payment_or_banking_host(&host) {
+        return true;
+    }
+    lower.contains("/oauth")
+        || lower.contains("oauth2")
+        || lower.contains("accounts.google.")
+        || lower.contains("appleid.apple.com")
+        || lower.contains("login.microsoftonline.com")
+        || lower.contains("auth0.com")
+        || lower.contains("3ds")
+        || lower.contains("3dsecure")
+}
+
 wrap_life_span_handler! {
     struct SoraTabLifeSpanHandler;
 
@@ -2794,7 +2942,7 @@ wrap_life_span_handler! {
             _popup_id: i32,
             target_url: Option<&CefString>,
             _target_frame_name: Option<&CefString>,
-            _target_disposition: WindowOpenDisposition,
+            target_disposition: WindowOpenDisposition,
             _user_gesture: i32,
             _popup_features: Option<&PopupFeatures>,
             _window_info: Option<&mut WindowInfo>,
@@ -2804,6 +2952,14 @@ wrap_life_span_handler! {
             _no_javascript_access: Option<&mut i32>,
         ) -> i32 {
             let url = target_url.map(|s| s.to_string()).unwrap_or_default();
+            // Keep real CEF popup windows for OAuth (Google Sign-In, Discord, Apple, Microsoft)
+            // and 3D Secure / payment popups so `window.opener` and auto-close work natively!
+            if target_disposition == WindowOpenDisposition::NEW_POPUP
+                || url.is_empty()
+                || is_oauth_or_popup_flow(&url)
+            {
+                return 0;
+            }
             if is_external_web_url(&url) {
                 emit_cef_ui_event(
                     "ui",
@@ -3026,6 +3182,27 @@ wrap_request_handler! {
     }
 
     impl RequestHandler {
+        fn on_certificate_error(
+            &self,
+            _browser: Option<&mut Browser>,
+            cert_error: Errorcode,
+            _request_url: Option<&CefString>,
+            _ssl_info: Option<&mut Sslinfo>,
+            callback: Option<&mut Callback>,
+        ) -> i32 {
+            // If the user explicitly imported a custom Root CA (e.g. MEB / corporate certificate),
+            // allow authority-invalid chains even when Linux `certutil` / NSS wasn't installed.
+            if cert_error == Errorcode::CERT_AUTHORITY_INVALID
+                && default_browser::has_custom_certificates()
+            {
+                if let Some(cb) = callback {
+                    cb.cont();
+                    return 1;
+                }
+            }
+            0
+        }
+
         fn on_open_urlfrom_tab(
             &self,
             _browser: Option<&mut Browser>,

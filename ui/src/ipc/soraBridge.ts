@@ -124,6 +124,8 @@ export type IpcCommand =
   | { domain: 'settings'; payload: { action: 'clearBrowsingData' } }
   | { domain: 'settings'; payload: { action: 'openUserDataFolder' } }
   | { domain: 'settings'; payload: { action: 'getCertificates' } }
+  | { domain: 'settings'; payload: { action: 'importCertificate' } }
+  | { domain: 'settings'; payload: { action: 'removeCertificate'; id: string } }
   | { domain: 'settings'; payload: { action: 'checkDefaultBrowser' } }
   | { domain: 'settings'; payload: { action: 'setDefaultBrowser' } }
   | { domain: 'settings'; payload: { action: 'importCookies' } }

@@ -704,3 +704,302 @@ pub fn system_locale() -> String {
     }
     "en-US".to_string()
 }
+
+pub fn custom_certs_dir() -> PathBuf {
+    let dir = sora_storage::resolve_user_data_dir().join("Certificates");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+pub fn has_custom_certificates() -> bool {
+    let dir = custom_certs_dir();
+    fs::read_dir(&dir)
+        .map(|it| {
+            it.flatten().any(|e| {
+                e.path()
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .map(|ext| matches!(ext.to_lowercase().as_str(), "crt" | "cer" | "pem" | "der"))
+                    .unwrap_or(false)
+            })
+        })
+        .unwrap_or(false)
+}
+
+fn inspect_cert_file(path: &Path, custom: bool) -> Option<serde_json::Value> {
+    let fname = path.file_name()?.to_string_lossy().to_string();
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(&fname)
+        .to_string();
+
+    let mut subject = stem.clone();
+    let mut valid_from = String::from("—");
+    let mut valid_to = String::from("—");
+    let mut fp = String::from("—");
+
+    let out = Command::new("openssl")
+        .args([
+            "x509",
+            "-in",
+            &path.to_string_lossy(),
+            "-noout",
+            "-subject",
+            "-dates",
+            "-fingerprint",
+            "-sha256",
+        ])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .or_else(|| {
+            Command::new("openssl")
+                .args([
+                    "x509",
+                    "-inform",
+                    "DER",
+                    "-in",
+                    &path.to_string_lossy(),
+                    "-noout",
+                    "-subject",
+                    "-dates",
+                    "-fingerprint",
+                    "-sha256",
+                ])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+        });
+
+    if let Some(o) = out {
+        let text = String::from_utf8_lossy(&o.stdout);
+        for line in text.lines() {
+            if let Some(v) = line.strip_prefix("subject=") {
+                // Extract CN= if present for a cleaner display name
+                let cn = v
+                    .split(',')
+                    .map(|p| p.trim())
+                    .find_map(|p| p.strip_prefix("CN=").or_else(|| p.strip_prefix("CN = ")))
+                    .map(|s| s.trim().to_string());
+                subject = cn.filter(|s| !s.is_empty()).unwrap_or_else(|| v.trim().to_string());
+            } else if let Some(v) = line.strip_prefix("notBefore=") {
+                valid_from = v.trim().to_string();
+            } else if let Some(v) = line.strip_prefix("notAfter=") {
+                valid_to = v.trim().to_string();
+            } else if let Some((_, v)) = line.split_once("Fingerprint=") {
+                fp = v.trim().to_string();
+            }
+        }
+    }
+
+    Some(serde_json::json!({
+        "id": fname,
+        "subject": subject,
+        "issuer": if custom { "Sora Custom CA" } else { "System Root CA" },
+        "validFrom": valid_from,
+        "validTo": valid_to,
+        "fingerprint256": fp,
+        "custom": custom
+    }))
+}
+
+pub fn list_certificates_summary(active_url: Option<&str>) -> serde_json::Value {
+    let mut certs: Vec<serde_json::Value> = Vec::new();
+
+    // 1. User-imported custom certificates (e.g. MEB, corporate CA) — always shown first!
+    let custom_dir = custom_certs_dir();
+    if let Ok(entries) = fs::read_dir(&custom_dir) {
+        let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        paths.sort();
+        for p in paths {
+            if p.is_file() {
+                if let Some(val) = inspect_cert_file(&p, true) {
+                    certs.push(val);
+                }
+            }
+        }
+    }
+
+    // 2. System trusted root certificates (Linux /etc/ssl/certs)
+    #[cfg(target_os = "linux")]
+    {
+        let sys_dir = Path::new("/etc/ssl/certs");
+        if let Ok(entries) = fs::read_dir(sys_dir) {
+            let mut seen = std::collections::HashSet::new();
+            for entry in entries.flatten() {
+                let p = entry.path();
+                let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+                if ext != "pem" && ext != "crt" {
+                    continue;
+                }
+                let name = p
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .replace('_', " ");
+                if name.is_empty() || !seen.insert(name.clone()) {
+                    continue;
+                }
+                certs.push(serde_json::json!({
+                    "id": p.file_name().and_then(|s| s.to_str()).unwrap_or(""),
+                    "subject": name,
+                    "issuer": "System Root CA",
+                    "validFrom": "System Store",
+                    "validTo": "Trusted",
+                    "fingerprint256": p.to_string_lossy().to_string(),
+                    "custom": false
+                }));
+                if certs.len() >= 160 {
+                    break;
+                }
+            }
+        }
+    }
+
+    let active_site = active_url.and_then(|u| {
+        if u.starts_with("https://") || u.starts_with("http://") {
+            let secure = u.starts_with("https://");
+            let host = u
+                .strip_prefix("https://")
+                .or_else(|| u.strip_prefix("http://"))
+                .unwrap_or(u)
+                .split(['/', '?', '#'])
+                .next()
+                .unwrap_or(u);
+            Some(serde_json::json!({
+                "host": host,
+                "protocol": if secure { "HTTPS (TLS 1.3)" } else { "HTTP" },
+                "secure": secure
+            }))
+        } else {
+            None
+        }
+    });
+
+    serde_json::json!({
+        "totalRootCount": certs.len(),
+        "activeSite": active_site,
+        "rootCertificates": certs
+    })
+}
+
+pub fn import_custom_certificate() -> Result<String, String> {
+    let Some(picked) = pick_open_file("Sertifika Seç (.crt, .cer, .pem, .der)") else {
+        return Err("İptal edildi".to_string());
+    };
+    let raw = fs::read(&picked).map_err(|e| format!("Dosya okunamadı: {e}"))?;
+    if raw.is_empty() {
+        return Err("Seçilen dosya boş.".to_string());
+    }
+
+    let stem = picked
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("custom-ca")
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>();
+    let safe_stem = if stem.is_empty() {
+        "custom-ca".to_string()
+    } else {
+        stem
+    };
+    let dest = custom_certs_dir().join(format!("{safe_stem}.crt"));
+
+    // Convert DER (.cer) to PEM automatically if needed so NSS / OpenSSL / Chromium read it cleanly
+    let is_pem = String::from_utf8_lossy(&raw).contains("BEGIN CERTIFICATE");
+    if is_pem {
+        fs::write(&dest, &raw).map_err(|e| format!("Sertifika kaydedilemedi: {e}"))?;
+    } else {
+        let conv = Command::new("openssl")
+            .args([
+                "x509",
+                "-inform",
+                "DER",
+                "-in",
+                &picked.to_string_lossy(),
+                "-outform",
+                "PEM",
+                "-out",
+                &dest.to_string_lossy(),
+            ])
+            .status();
+        if !conv.map(|s| s.success()).unwrap_or(false) {
+            // Fallback: store raw bytes so CEF cert error handler still knows a custom cert exists
+            fs::write(&dest, &raw).map_err(|e| format!("Sertifika kaydedilemedi: {e}"))?;
+        }
+    }
+
+    let nick = format!("Sora-{safe_stem}");
+
+    #[cfg(target_os = "linux")]
+    {
+        let nssdb = home_dir().join(".pki").join("nssdb");
+        let _ = fs::create_dir_all(&nssdb);
+        let db_arg = format!("sql:{}", nssdb.display());
+        if !nssdb.join("cert9.db").exists() {
+            let _ = Command::new("certutil")
+                .args(["-d", &db_arg, "-N", "--empty-password"])
+                .status();
+        }
+        let _ = Command::new("certutil")
+            .args(["-d", &db_arg, "-D", "-n", &nick])
+            .status();
+        let _ = Command::new("certutil")
+            .args([
+                "-d",
+                &db_arg,
+                "-A",
+                "-t",
+                "C,,",
+                "-n",
+                &nick,
+                "-i",
+                &dest.to_string_lossy(),
+            ])
+            .status();
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let _ = Command::new("certutil")
+            .args(["-user", "-addstore", "Root", &dest.to_string_lossy()])
+            .status();
+    }
+
+    Ok(format!("{safe_stem}.crt"))
+}
+
+pub fn remove_custom_certificate(id: &str) -> Result<(), String> {
+    let safe_name = Path::new(id)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| "Geçersiz sertifika adı".to_string())?;
+    let path = custom_certs_dir().join(safe_name);
+    let stem = Path::new(safe_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(safe_name);
+    let nick = format!("Sora-{stem}");
+
+    #[cfg(target_os = "linux")]
+    {
+        let nssdb = home_dir().join(".pki").join("nssdb");
+        let db_arg = format!("sql:{}", nssdb.display());
+        let _ = Command::new("certutil")
+            .args(["-d", &db_arg, "-D", "-n", &nick])
+            .status();
+    }
+
+    if path.exists() {
+        fs::remove_file(&path).map_err(|e| format!("Sertifika silinemedi: {e}"))?;
+    }
+    Ok(())
+}

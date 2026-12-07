@@ -536,11 +536,9 @@ impl SoraRuntime {
                     default_browser::open_path_in_os(&resolve_user_data_dir());
                     Ok(json!({ "ok": true }))
                 }
-                SettingsCommand::GetCertificates => Ok(json!({
-                    "totalRootCount": 0,
-                    "activeSite": Value::Null,
-                    "rootCertificates": []
-                })),
+                SettingsCommand::GetCertificates => Ok(default_browser::list_certificates_summary(None)),
+                SettingsCommand::ImportCertificate => Ok(json!({ "ok": true })),
+                SettingsCommand::RemoveCertificate { .. } => Ok(json!({ "ok": true })),
                 SettingsCommand::CheckDefaultBrowser => {
                     let is_default = default_browser::check_is_default_browser();
                     Ok(json!({ "isDefault": is_default }))

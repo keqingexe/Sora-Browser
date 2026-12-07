@@ -26,9 +26,10 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '../i18n/LanguageContext';
 import { SUPPORTED_LANGUAGES, type LanguagePreference } from '../i18n/translations';
-import type {
-  NotificationPermissionEntry,
-  UpdateStatusInfo,
+import {
+  soraIpc,
+  type NotificationPermissionEntry,
+  type UpdateStatusInfo,
 } from '../ipc/soraBridge';
 import type {
   CertificateSummary,
@@ -1252,13 +1253,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setCertModalOpen(false)}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      soraIpc.send({
+                        domain: 'settings',
+                        payload: { action: 'importCertificate' },
+                      })
+                    }
+                    className="sora-accent-gradient inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold shadow-sm transition-opacity hover:opacity-90"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>Sertifika Ekle (.crt / .cer / .pem)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCertModalOpen(false)}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--v-muted)] hover:bg-white/10 hover:text-[var(--v-text)]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
 
               {certificates?.activeSite && (
@@ -1300,16 +1316,43 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 ) : (
                   filteredCerts.map((cert, idx) => (
                     <div
-                      key={`${cert.fingerprint256}-${idx}`}
-                      className="rounded-xl border border-white/10 bg-white/[0.04] p-3"
+                      key={`${cert.id ?? cert.fingerprint256}-${idx}`}
+                      className={`rounded-xl border p-3 ${
+                        cert.custom
+                          ? 'border-[var(--v-accent-border)] bg-[var(--v-accent-soft)]'
+                          : 'border-white/10 bg-white/[0.04]'
+                      }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="truncate text-xs font-semibold text-[var(--v-text)]">
                           {cert.subject}
                         </span>
-                        <span className="shrink-0 rounded-md bg-[#10B981]/15 px-2 py-0.5 font-mono text-[10px] text-[#34D399]">
-                          {t('certTrustedRoot')}
-                        </span>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span
+                            className={`rounded-md px-2 py-0.5 font-mono text-[10px] ${
+                              cert.custom
+                                ? 'bg-[var(--v-accent-solid)]/25 text-[var(--v-accent-to)]'
+                                : 'bg-[#10B981]/15 text-[#34D399]'
+                            }`}
+                          >
+                            {cert.custom ? 'Özel CA (MEB / Kurumsal)' : t('certTrustedRoot')}
+                          </span>
+                          {cert.custom && cert.id && (
+                            <button
+                              type="button"
+                              title="Sil"
+                              onClick={() =>
+                                soraIpc.send({
+                                  domain: 'settings',
+                                  payload: { action: 'removeCertificate', id: cert.id! },
+                                })
+                              }
+                              className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--v-muted)] hover:bg-rose-500/20 hover:text-rose-300"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <div className="mt-1 truncate text-[11px] text-[var(--v-muted)]">
                         {cert.validFrom} — {cert.validTo}

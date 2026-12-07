@@ -170,6 +170,10 @@ pub enum SettingsCommand {
     ClearBrowsingData,
     OpenUserDataFolder,
     GetCertificates,
+    ImportCertificate,
+    RemoveCertificate {
+        id: String,
+    },
     CheckDefaultBrowser,
     SetDefaultBrowser,
     ImportCookies,
