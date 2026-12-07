@@ -1,6 +1,6 @@
 //! Sora Browser Smart GitHub Auto-Updater
 //!
-//! - Checks `https://api.github.com/repos/keqingexe/Sora-Browser/releases/latest` in background
+//! - Checks `https://api.github.com/repos/keqingexe/Sora_Browser/releases/latest` in background
 //! - Compares against `CARGO_PKG_VERSION`
 //! - Auto-detects install type:
 //!   * Linux `APPIMAGE` env var -> `.AppImage`
@@ -17,7 +17,7 @@ use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
 pub const GITHUB_LATEST_RELEASE_API: &str =
-    "https://api.github.com/repos/keqingexe/Sora-Browser/releases/latest";
+    "https://api.github.com/repos/keqingexe/Sora_Browser/releases/latest";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct InstalledAssetMarker {
@@ -254,7 +254,7 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         install_kind,
         asset_name: None,
         download_url: None,
-        release_url: "https://github.com/keqingexe/Sora-Browser/releases".to_string(),
+        release_url: "https://github.com/keqingexe/Sora_Browser/releases".to_string(),
     };
 
     let cached_etag = updater_cache()
@@ -339,7 +339,7 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
     let release_url = json
         .get("html_url")
         .and_then(|v| v.as_str())
-        .unwrap_or("https://github.com/keqingexe/Sora-Browser/releases")
+        .unwrap_or("https://github.com/keqingexe/Sora_Browser/releases")
         .to_string();
 
     let mut asset_name = None;

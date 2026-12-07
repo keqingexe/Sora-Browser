@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.keqingexe.SoraBrowser</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>LicenseRef-proprietary</project_license>
+  <project_license>GPL-3.0-or-later</project_license>
   <name>Sora Browser</name>
   <summary>Privacy-focused Zen desktop web browser powered by Rust and Chromium</summary>
   <developer id="io.github.keqingexe">
@@ -21,8 +21,14 @@
     </ul>
   </description>
   <launchable type="desktop-id">io.github.keqingexe.SoraBrowser.desktop</launchable>
-  <url type="homepage">https://github.com/keqingexe/Sora-Browser</url>
-  <url type="bugtracker">https://github.com/keqingexe/Sora-Browser/issues</url>
+  <url type="homepage">https://github.com/keqingexe/Sora_Browser</url>
+  <url type="bugtracker">https://github.com/keqingexe/Sora_Browser/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Sora Browser — Zen sidebar, themes, and floating Downloads</caption>
+      <image>https://raw.githubusercontent.com/keqingexe/Sora_Browser/master/screenshots/sora-main.png</image>
+    </screenshot>
+  </screenshots>
   <categories>
     <category>Network</category>
     <category>WebBrowser</category>

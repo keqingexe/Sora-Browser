@@ -6,8 +6,8 @@
 
 **A privacy-first, Zen-inspired desktop web browser built for calm focus, effortless tab management, transparent tracker protection, native Chrome extensions, smart automatic updates, and modern web hardware support.**
 
-[![License](https://img.shields.io/badge/License-Proprietary%20%7C%20All%20Rights%20Reserved-FF5E5B?style=for-the-badge)](./LICENSE)
-[![Distribution](https://img.shields.io/badge/Source-Closed--Source-131620?style=for-the-badge)](#license--distribution)
+[![License](https://img.shields.io/badge/License-GPL--3.0-10B981?style=for-the-badge)](./LICENSE)
+[![Source](https://img.shields.io/badge/Source-Open--Source-8B5CF6?style=for-the-badge)](#license--distribution)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux-FF9966?style=for-the-badge)](#installation)
 [![Languages](https://img.shields.io/badge/Languages-24%20Languages%20%2B%20RTL-10B981?style=for-the-badge)](#localization--accessibility)
 [![Hardware](https://img.shields.io/badge/Web%20Drivers-WebHID%20%7C%20WebUSB%20%7C%20WebSerial%20%7C%20WebBT-38BDF8?style=for-the-badge)](#web-hardware-drivers)
@@ -22,25 +22,27 @@ Created and maintained by **[Yuheng Keqing (`@keqingexe`)](https://github.com/ke
 
 **Sora Browser** pairs a distraction-free, floating-frame Zen workspace with a fast, GPU-accelerated modern browsing engine and built-in privacy protection. Crafted around the signature **Midnight Ember & Electric Coral** visual language, Sora keeps your tabs cleanly organized, your audio and video uninterrupted, and every blocked tracker visible at a glance.
 
-> **Proprietary Software Notice:** Sora Browser is **closed-source software** (**All Rights Reserved**). Source code is not public, and external pull requests, forks, or unofficial redistributions are not accepted. Official builds are distributed exclusively through the **[Releases](https://github.com/keqingexe/Sora-Browser/releases)** page.
+> **Open-Source (GPL-3.0):** Sora Browser is free and open-source software licensed under the **GNU General Public License v3.0**. Official builds are published directly on **[Releases](https://github.com/keqingexe/Sora_Browser/releases)**.
+
+![Sora Browser](./screenshots/sora-main.png)
 
 ---
 
 ## Installation
 
 ### Windows
-1. Download `Sora-Browser-*-Setup.exe` from the [Releases](https://github.com/keqingexe/Sora-Browser/releases) page.
+1. Download `Sora-Browser-*-Setup.exe` from the [Releases](https://github.com/keqingexe/Sora_Browser/releases) page.
 2. Run the installer and set **Sora Browser** as your default browser from **Settings**.
 
 ### Linux (Ubuntu / Debian)
-1. Download `Sora-Browser-*-linux-amd64.deb` from [Releases](https://github.com/keqingexe/Sora-Browser/releases).
+1. Download `Sora-Browser-*-linux-amd64.deb` from [Releases](https://github.com/keqingexe/Sora_Browser/releases).
 2. Install via terminal:
    ```bash
    sudo apt install ./Sora-Browser-*-linux-amd64.deb
    ```
 
 ### Linux (Arch Linux / Other Distros — AppImage)
-1. Download `Sora-Browser-*-x86_64.AppImage` from [Releases](https://github.com/keqingexe/Sora-Browser/releases).
+1. Download `Sora-Browser-*-x86_64.AppImage` from [Releases](https://github.com/keqingexe/Sora_Browser/releases).
 2. Move it to a permanent directory and make it executable:
    ```bash
    mkdir -p ~/Applications
@@ -103,13 +105,13 @@ Sora supports browser-based hardware configurators (such as *Wooting Wootility*,
 
 ## License & Distribution
 
-**Proprietary Software — All Rights Reserved.**
+**GNU General Public License v3.0 (GPL-3.0-or-later)**
 
 Copyright © 2026 **Yuheng Keqing (`@keqingexe`)**.
 
-Sora Browser is **closed-source proprietary software**:
-- Unauthorized copying, redistribution, modification, reverse engineering, decompilation, or creation of derivative works is strictly prohibited.
-- External pull requests, community forks, and unofficial repackaged builds are **not accepted**.
-- Official binaries are distributed **exclusively through official [Releases](https://github.com/keqingexe/Sora-Browser/releases)** published by the copyright holder.
+Sora Browser is free, open-source software:
+- You are free to inspect, study, modify, and redistribute the source code under the terms of the **GNU GPL v3.0**.
+- Contributions and issue reports are welcome on **[keqingexe/Sora_Browser](https://github.com/keqingexe/Sora_Browser)**.
+- Official binaries are published automatically via GitHub Actions on **[Releases](https://github.com/keqingexe/Sora_Browser/releases)**.
 
-See the full legal terms in [LICENSE](./LICENSE).
+See the full license text in [LICENSE](./LICENSE).

@@ -6,8 +6,8 @@
 
 **Odaklı gezinme, akıcı sekme yönetimi, şeffaf izleyici koruması, yerel Chrome eklenti desteği, akıllı otomatik güncellemeler ve modern web donanım sürücüleri için tasarlanmış; gizlilik odaklı, Zen felsefesinden ilham alan masaüstü web tarayıcısı.**
 
-[![Lisans](https://img.shields.io/badge/Lisans-Kapal%C4%B1%20Kaynak%20%7C%20T%C3%BCm%20Haklar%C4%B1%20Sakl%C4%B1d%C4%B1r-FF5E5B?style=for-the-badge)](./LICENSE)
-[![Kaynak](https://img.shields.io/badge/Kaynak-Closed--Source-131620?style=for-the-badge)](#lisans--dağıtım)
+[![Lisans](https://img.shields.io/badge/Lisans-GPL--3.0-10B981?style=for-the-badge)](./LICENSE)
+[![Kaynak](https://img.shields.io/badge/Kaynak-A%C3%A7%C4%B1k%20Kaynak-8B5CF6?style=for-the-badge)](#lisans--dağıtım)
 [![Platformlar](https://img.shields.io/badge/Platformlar-Windows%20%7C%20Linux-FF9966?style=for-the-badge)](#kurulum)
 [![Diller](https://img.shields.io/badge/Dil-24%20Dil%20%2B%20RTL-10B981?style=for-the-badge)](#yerelleştirme--erişilebilirlik)
 [![Donanım](https://img.shields.io/badge/Web%20S%C3%BCr%C3%BCc%C3%BCleri-WebHID%20%7C%20WebUSB%20%7C%20WebSerial%20%7C%20WebBT-38BDF8?style=for-the-badge)](#web-donanım-sürücüleri)
@@ -22,25 +22,27 @@ Geliştirici: **[Yuheng Keqing (`@keqingexe`)](https://github.com/keqingexe)**
 
 **Sora Browser**, dikkat dağıtmayan yüzen çerçeveli Zen çalışma alanını GPU hızlandırmalı yüksek hızlı modern bir gezinme motoru ve yerleşik gizlilik korumasıyla birleştirir. İmzası olan **Midnight Ember & Electric Coral** tasarım dili üzerine kurulan Sora; sekmelerinizi düzenli tutar, medya ve video oynatımını kesintisiz sürdürür ve engellenen her izleyiciyi tek bakışta şeffaf biçimde görmenizi sağlar.
 
-> **Kapalı Kaynak Bildirimi:** Sora Browser **kapalı kaynaklı özel (Proprietary — All Rights Reserved)** bir yazılımdır. Kaynak kodu kamuya açık değildir; dışarıdan katkı (PR), fork veya resmi olmayan yeniden dağıtım kabul edilmez. Resmi sürümler yalnızca **[Releases](https://github.com/keqingexe/Sora-Browser/releases)** sayfası üzerinden yayınlanır.
+> **Açık Kaynak (GPL-3.0):** Sora Browser, **GNU General Public License v3.0** ile lisanslanmış özgür ve açık kaynaklı bir yazılımdır. Resmi sürümler doğrudan **[Releases](https://github.com/keqingexe/Sora_Browser/releases)** sayfasında yayınlanır.
+
+![Sora Browser](./screenshots/sora-main.png)
 
 ---
 
 ## Kurulum
 
 ### Windows
-1. [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasından `Sora-Browser-*-Setup.exe` kurulum dosyasını indirin.
+1. [Releases](https://github.com/keqingexe/Sora_Browser/releases) sayfasından `Sora-Browser-*-Setup.exe` kurulum dosyasını indirin.
 2. Kurulumu çalıştırın ve **Ayarlar** bölümünden **Sora Browser**'ı varsayılan tarayıcınız olarak ayarlayın.
 
 ### Linux (Ubuntu / Debian)
-1. [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasından `Sora-Browser-*-linux-amd64.deb` paketini indirin.
+1. [Releases](https://github.com/keqingexe/Sora_Browser/releases) sayfasından `Sora-Browser-*-linux-amd64.deb` paketini indirin.
 2. Terminal üzerinden kurun:
    ```bash
    sudo apt install ./Sora-Browser-*-linux-amd64.deb
    ```
 
 ### Linux (Arch Linux / Diğer Dağıtımlar — AppImage)
-1. [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasından `Sora-Browser-*-x86_64.AppImage` dosyasını indirin.
+1. [Releases](https://github.com/keqingexe/Sora_Browser/releases) sayfasından `Sora-Browser-*-x86_64.AppImage` dosyasını indirin.
 2. Kalıcı bir klasöre taşıyıp çalıştırılabilir hale getirin:
    ```bash
    mkdir -p ~/Applications
@@ -103,13 +105,13 @@ Sora; *Wooting Wootility*, *VIA/QMK*, *Vial*, *Keychron Launcher*, *Lamzu*, *Pul
 
 ## Lisans & Dağıtım
 
-**Proprietary Software — All Rights Reserved.**
+**GNU General Public License v3.0 (GPL-3.0-or-later)**
 
 Telif Hakkı © 2026 **Yuheng Keqing (`@keqingexe`)**.
 
-Sora Browser **kapalı kaynaklı özel bir yazılımdır**:
-- Kaynak kodun veya derlenmiş paketlerin izinsiz kopyalanması, dağıtılması, değiştirilmesi, tersine mühendislik (reverse engineering) yapılması ve türevlerinin oluşturulması kesinlikle yasaktır.
-- Açık kaynak katkı (PR), fork ve resmi olmayan yeniden paketlemeler **kabul edilmez**.
-- Resmi sürümler **yalnızca** hak sahibi tarafından yayınlanan resmi **[Releases](https://github.com/keqingexe/Sora-Browser/releases)** sayfasından dağıtılır.
+Sora Browser özgür ve açık kaynaklı bir yazılımdır:
+- Kaynak kodu inceleyebilir, değiştirebilir ve **GNU GPL v3.0** şartları altında paylaşabilirsiniz.
+- Katkılar ve hata bildirimleri **[keqingexe/Sora_Browser](https://github.com/keqingexe/Sora_Browser)** üzerinden memnuniyetle kabul edilir.
+- Resmi paketler GitHub Actions tarafından otomatik derlenip **[Releases](https://github.com/keqingexe/Sora_Browser/releases)** sayfasında yayınlanır.
 
-Tüm hukuki şartlar için [LICENSE](./LICENSE) dosyasına bakın.
+Tam lisans metni için [LICENSE](./LICENSE) dosyasına bakın.
