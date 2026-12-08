@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Clock, Download, Flame, Globe, Loader2, Lock, MonitorDown, Search, Star, X } from 'lucide-react';
 import type { BrowserTab, HistoryEntry, TopSiteItem } from '../types/browser';
-import type { UpdateStatusInfo } from '../ipc/soraBridge';
+import type { UpdateProgressInfo, UpdateStatusInfo } from '../ipc/soraBridge';
 import { useTranslation } from '../i18n/LanguageContext';
 
 interface TopAddressBarProps {
@@ -11,6 +11,7 @@ interface TopAddressBarProps {
   history: HistoryEntry[];
   topSites: TopSiteItem[];
   updateStatus?: UpdateStatusInfo | null;
+  updateProgress?: UpdateProgressInfo | null;
   onInstallUpdate?: () => void;
   onNavigate: (input: string) => void;
   onStopLoad?: () => void;
@@ -47,6 +48,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
   history,
   topSites,
   updateStatus = null,
+  updateProgress = null,
   onInstallUpdate,
   onNavigate,
   onStopLoad,
@@ -59,7 +61,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
 }) => {
   const { t } = useTranslation();
   const [focused, setFocused] = useState(false);
-  const [updatingNow, setUpdatingNow] = useState(false);
+  const isUpdating = Boolean(updateProgress);
   const [shortcutCreated, setShortcutCreated] = useState(false);
   const [inputValue, setInputValue] = useState('');
   const [isDirty, setIsDirty] = useState(false);
@@ -268,21 +270,30 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
           type="button"
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
-          disabled={updatingNow}
-          onClick={() => {
-            setUpdatingNow(true);
-            onInstallUpdate();
-          }}
+          disabled={isUpdating}
+          onClick={onInstallUpdate}
           title={`${t('updateAvailableLabel')} ${updateStatus.latestVersion}`}
-          className="sora-accent-gradient absolute left-1.5 z-10 inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-semibold shadow-lg transition-opacity hover:opacity-90 disabled:opacity-70"
+          className="sora-accent-gradient relative overflow-hidden absolute left-1.5 z-10 inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-semibold shadow-lg transition-opacity hover:opacity-90 disabled:opacity-90"
         >
-          {updatingNow ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Download className="h-3.5 w-3.5" />
+          {updateProgress && (
+            <span
+              className="pointer-events-none absolute inset-y-0 left-0 bg-white/25 transition-[width] duration-200"
+              style={{ width: `${Math.min(100, Math.max(0, updateProgress.percent))}%` }}
+            />
           )}
-          <span className="hidden sm:inline">
-            {t('updateBtn')} ({updateStatus.latestVersion})
+          <span className="relative z-10 inline-flex items-center gap-1.5">
+            {isUpdating ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            <span className="hidden sm:inline tabular-nums">
+              {updateProgress
+                ? updateProgress.stage === 'installing'
+                  ? `100%`
+                  : `${updateProgress.percent}%`
+                : `${t('updateBtn')} (${updateStatus.latestVersion})`}
+            </span>
           </span>
         </motion.button>
       )}

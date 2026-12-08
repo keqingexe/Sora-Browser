@@ -15,6 +15,7 @@ import {
   Github,
   Globe,
   Headphones,
+  Loader2,
   Pencil,
   Pin,
   PinOff,
@@ -30,7 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import type { BlockedRequestLog, BookmarkItem, BrowserTab, WorkspaceId } from '../types/browser';
-import type { UpdateStatusInfo, WebStoreDetectionEvent } from '../ipc/soraBridge';
+import type { UpdateProgressInfo, UpdateStatusInfo, WebStoreDetectionEvent } from '../ipc/soraBridge';
 import { useTranslation } from '../i18n/LanguageContext';
 import { translateDefaultFolder } from '../i18n/translations';
 
@@ -53,6 +54,7 @@ interface ZenSidebarProps {
   onSetDefaultBrowser?: () => void;
   onDismissDefaultBrowser?: () => void;
   updateStatus?: UpdateStatusInfo | null;
+  updateProgress?: UpdateProgressInfo | null;
   onInstallUpdate?: () => void;
   downloadsOpen: boolean;
   activeDownloadCount?: number;
@@ -131,6 +133,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
   onSetDefaultBrowser,
   onDismissDefaultBrowser,
   updateStatus = null,
+  updateProgress = null,
   onInstallUpdate,
   downloadsOpen,
   activeDownloadCount = 0,
@@ -937,18 +940,33 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
         {updateStatus?.updateAvailable && onInstallUpdate && (
           <button
             type="button"
+            disabled={Boolean(updateProgress)}
             onClick={onInstallUpdate}
             title={`${t('updateBtn')} (${updateStatus.latestVersion})`}
-            className={`sora-accent-gradient flex w-full items-center justify-center gap-1.5 rounded-xl py-1.5 text-[11px] font-semibold shadow-md transition-opacity hover:opacity-90 ${
+            className={`sora-accent-gradient relative overflow-hidden flex w-full items-center justify-center gap-1.5 rounded-xl py-1.5 text-[11px] font-semibold shadow-md transition-opacity hover:opacity-90 disabled:opacity-90 ${
               collapsed ? 'px-0' : 'px-2.5'
             }`}
           >
-            <Download className="h-3.5 w-3.5 shrink-0" />
-            {!collapsed && (
-              <span className="truncate">
-                {t('updateBtn')} ({updateStatus.latestVersion})
-              </span>
+            {updateProgress && (
+              <span
+                className="pointer-events-none absolute inset-y-0 left-0 bg-white/25 transition-[width] duration-200"
+                style={{ width: `${Math.min(100, Math.max(0, updateProgress.percent))}%` }}
+              />
             )}
+            <span className="relative z-10 flex items-center justify-center gap-1.5 truncate">
+              {updateProgress ? (
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5 shrink-0" />
+              )}
+              {!collapsed && (
+                <span className="truncate tabular-nums">
+                  {updateProgress
+                    ? `${updateProgress.percent}%`
+                    : `${t('updateBtn')} (${updateStatus.latestVersion})`}
+                </span>
+              )}
+            </span>
           </button>
         )}
 

@@ -29,6 +29,7 @@ import type {
 import {
   soraIpc,
   type NotificationPermissionEntry,
+  type UpdateProgressInfo,
   type UpdateStatusInfo,
 } from '../ipc/soraBridge';
 import { useTranslation } from '../i18n/LanguageContext';
@@ -83,6 +84,7 @@ interface WebViewportProps {
   onOpenDeveloperGithub: () => void;
   onOpenDeveloperInstagram: () => void;
   updateStatus?: UpdateStatusInfo | null;
+  updateProgress?: UpdateProgressInfo | null;
   backupMessage?: string | null;
   onExportBackup?: (passphrase: string) => void;
   onImportBackup?: (passphrase: string) => void;
@@ -141,6 +143,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
   onOpenDeveloperGithub,
   onOpenDeveloperInstagram,
   updateStatus,
+  updateProgress,
   backupMessage,
   onExportBackup,
   onImportBackup,
@@ -588,6 +591,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
         onOpenDeveloperGithub={onOpenDeveloperGithub}
         onOpenDeveloperInstagram={onOpenDeveloperInstagram}
         updateStatus={updateStatus}
+        updateProgress={updateProgress}
         backupMessage={backupMessage}
         onExportBackup={onExportBackup}
         onImportBackup={onImportBackup}

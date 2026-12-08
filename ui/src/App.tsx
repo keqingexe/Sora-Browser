@@ -22,6 +22,7 @@ import type {
   HidChooserOpenHostEvent,
   NotificationPermissionEntry,
   SiteSslCertInfo,
+  UpdateProgressInfo,
   UpdateStatusInfo,
   WebStoreDetectionEvent,
 } from './ipc/soraBridge';
@@ -321,6 +322,7 @@ export const App: React.FC = () => {
     NotificationPermissionEntry[]
   >([]);
   const [updateStatus, setUpdateStatus] = useState<UpdateStatusInfo | null>(null);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgressInfo | null>(null);
   const [devicePickerOpen, setDevicePickerOpen] = useState(false);
   const [hidChooserRequest, setHidChooserRequest] = useState<HidChooserOpenHostEvent | null>(null);
   const [hardwareDevices, setHardwareDevices] = useState<HardwareDeviceInfo[]>([]);
@@ -534,6 +536,10 @@ export const App: React.FC = () => {
         );
       } else if (ev.type === 'update-status' && ev.status) {
         setUpdateStatus(ev.status);
+      } else if (ev.type === 'update-progress' && ev.progress) {
+        setUpdateProgress(ev.progress);
+      } else if (ev.type === 'update-install-result') {
+        setUpdateProgress(null);
       } else if (ev.type === 'hardware-devices-data' && Array.isArray(ev.devices)) {
         setHardwareDevices(ev.devices);
       } else if (ev.type === 'site-ssl-info' && ev.cert) {
@@ -1285,6 +1291,29 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeTab.id, handleNewTab]);
 
+  const handleInstallUpdate = useCallback(() => {
+    if (updateProgress) return;
+    if (updateStatus?.downloadUrl && updateStatus?.assetName) {
+      setUpdateProgress({
+        percent: 0,
+        stage: 'downloading',
+        downloadedBytes: 0,
+        totalBytes: 0,
+        speedBytesPerSec: 0,
+      });
+      soraIpc.send({
+        domain: 'settings',
+        payload: {
+          action: 'installUpdate',
+          download_url: updateStatus.downloadUrl,
+          asset_name: updateStatus.assetName,
+        },
+      });
+    } else if (updateStatus?.releaseUrl) {
+      handleNewTab(updateStatus.releaseUrl);
+    }
+  }, [handleNewTab, updateProgress, updateStatus]);
+
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--v-bg)] text-[var(--v-text)]">
       {/* Ultra-thin 36px Frameless Window Drag & Control Strip */}
@@ -1382,20 +1411,8 @@ export const App: React.FC = () => {
           onInstallWebStoreExt={(extId) => handleInstallCrx(extId)}
           showDefaultBrowserPrompt={!isDefaultBrowser && !defaultBrowserDismissed}
           updateStatus={updateStatus}
-          onInstallUpdate={() => {
-            if (updateStatus?.downloadUrl && updateStatus?.assetName) {
-              soraIpc.send({
-                domain: 'settings',
-                payload: {
-                  action: 'installUpdate',
-                  download_url: updateStatus.downloadUrl,
-                  asset_name: updateStatus.assetName,
-                },
-              });
-            } else if (updateStatus?.releaseUrl) {
-              handleNewTab(updateStatus.releaseUrl);
-            }
-          }}
+          updateProgress={updateProgress}
+          onInstallUpdate={handleInstallUpdate}
           onSetDefaultBrowser={() => {
             soraIpc.send({ domain: 'settings', payload: { action: 'setDefaultBrowser' } });
           }}
@@ -1475,20 +1492,8 @@ export const App: React.FC = () => {
             history={history}
             topSites={topSites}
             updateStatus={updateStatus}
-            onInstallUpdate={() => {
-              if (updateStatus?.downloadUrl && updateStatus?.assetName) {
-                soraIpc.send({
-                  domain: 'settings',
-                  payload: {
-                    action: 'installUpdate',
-                    download_url: updateStatus.downloadUrl,
-                    asset_name: updateStatus.assetName,
-                  },
-                });
-              } else if (updateStatus?.releaseUrl) {
-                handleNewTab(updateStatus.releaseUrl);
-              }
-            }}
+            updateProgress={updateProgress}
+            onInstallUpdate={handleInstallUpdate}
             onNavigate={handleNavigate}
             onStopLoad={() => {
               soraIpc.send({ domain: 'tab', payload: { action: 'stop', tab_id: activeTab.id } });
@@ -1622,6 +1627,7 @@ export const App: React.FC = () => {
               handleNewTab('https://www.instagram.com/kaiser.der_nacht/')
             }
             updateStatus={updateStatus}
+            updateProgress={updateProgress}
             backupMessage={backupMessage}
             onExportBackup={(passphrase) => {
               setBackupMessage(null);
@@ -1641,20 +1647,7 @@ export const App: React.FC = () => {
             onCheckUpdates={() => {
               soraIpc.send({ domain: 'settings', payload: { action: 'checkUpdates' } });
             }}
-            onInstallUpdate={() => {
-              if (updateStatus?.downloadUrl && updateStatus?.assetName) {
-                soraIpc.send({
-                  domain: 'settings',
-                  payload: {
-                    action: 'installUpdate',
-                    download_url: updateStatus.downloadUrl,
-                    asset_name: updateStatus.assetName,
-                  },
-                });
-              } else if (updateStatus?.releaseUrl) {
-                handleNewTab(updateStatus.releaseUrl);
-              }
-            }}
+            onInstallUpdate={handleInstallUpdate}
             onRemoveHistoryEntry={removeHistoryEntry}
             onClearHistory={clearHistory}
             onLoadUnpackedExtension={() => {

@@ -441,12 +441,67 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
     result
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateProgress {
+    pub percent: u8,
+    pub stage: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub speed_bytes_per_sec: u64,
+}
+
+fn fetch_remote_content_length(url: &str) -> u64 {
+    let Ok(out) = Command::new("curl")
+        .args([
+            "-fsSLI",
+            "--max-time",
+            "8",
+            "-H",
+            "User-Agent: SoraBrowser-Updater",
+            url,
+        ])
+        .output()
+    else {
+        return 0;
+    };
+    if !out.status.success() {
+        return 0;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut len = 0u64;
+    for line in text.lines() {
+        let lower = line.to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix("content-length:") {
+            if let Ok(v) = rest.trim().parse::<u64>() {
+                if v > 0 {
+                    len = v;
+                }
+            }
+        }
+    }
+    len
+}
+
 /// Downloads the target release binary for the detected installation kind and starts the update.
 pub fn download_and_install_update(
     download_url: &str,
     asset_name: &str,
     install_kind: InstallKind,
 ) -> Result<PathBuf, String> {
+    download_and_install_update_with_progress(download_url, asset_name, install_kind, |_| {})
+}
+
+/// Downloads the target release binary while streaming real byte-level `%` progress.
+pub fn download_and_install_update_with_progress<F>(
+    download_url: &str,
+    asset_name: &str,
+    install_kind: InstallKind,
+    mut on_progress: F,
+) -> Result<PathBuf, String>
+where
+    F: FnMut(UpdateProgress),
+{
     let updates_dir = sora_storage::resolve_user_data_dir().join("Updates");
     fs::create_dir_all(&updates_dir).map_err(|e| format!("Güncelleme klasörü oluşturulamadı: {e}"))?;
     let safe_name = Path::new(asset_name)
@@ -454,9 +509,22 @@ pub fn download_and_install_update(
         .and_then(|s| s.to_str())
         .unwrap_or("sora-update");
     let dest_path = updates_dir.join(safe_name);
+    let _ = fs::remove_file(&dest_path);
 
-    updater_log(&format!("İndirme başladı: {asset_name} ({download_url})"));
-    let status = Command::new("curl")
+    let total_bytes = fetch_remote_content_length(download_url);
+    updater_log(&format!(
+        "İndirme başladı: {asset_name} ({:.1} MB) -> {download_url}",
+        total_bytes as f64 / 1_048_576.0
+    ));
+    on_progress(UpdateProgress {
+        percent: 0,
+        stage: "downloading".to_string(),
+        downloaded_bytes: 0,
+        total_bytes,
+        speed_bytes_per_sec: 0,
+    });
+
+    let mut child = Command::new("curl")
         .args([
             "-fsSL",
             "-H",
@@ -465,14 +533,57 @@ pub fn download_and_install_update(
             &dest_path.to_string_lossy(),
             download_url,
         ])
-        .status()
+        .spawn()
         .map_err(|e| format!("Güncelleme indirilemedi: {e}"))?;
+
+    let started = std::time::Instant::now();
+    let mut prev_bytes = 0u64;
+    let mut prev_time = started;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                std::thread::sleep(std::time::Duration::from_millis(220));
+                let cur_bytes = fs::metadata(&dest_path).map(|m| m.len()).unwrap_or(0);
+                let now = std::time::Instant::now();
+                let dt = now.duration_since(prev_time).as_secs_f64();
+                let speed = if dt > 0.05 {
+                    ((cur_bytes.saturating_sub(prev_bytes)) as f64 / dt) as u64
+                } else {
+                    0
+                };
+                prev_bytes = cur_bytes;
+                prev_time = now;
+
+                let pct = if total_bytes > 0 {
+                    ((cur_bytes.saturating_mul(100)) / total_bytes).min(99) as u8
+                } else {
+                    0
+                };
+                on_progress(UpdateProgress {
+                    percent: pct,
+                    stage: "downloading".to_string(),
+                    downloaded_bytes: cur_bytes,
+                    total_bytes,
+                    speed_bytes_per_sec: speed,
+                });
+            }
+            Err(e) => return Err(format!("Güncelleme işlemi izlenemedi: {e}")),
+        }
+    };
 
     if !status.success() {
         updater_log("HATA: GitHub Release dosyası indirilemedi.");
         return Err("GitHub Release dosyası indirilemedi.".to_string());
     }
-    let size = fs::metadata(&dest_path).map(|m| m.len()).unwrap_or(0);
+    let size = fs::metadata(&dest_path).map(|m| m.len()).unwrap_or(total_bytes);
+    on_progress(UpdateProgress {
+        percent: 100,
+        stage: "installing".to_string(),
+        downloaded_bytes: size,
+        total_bytes: total_bytes.max(size),
+        speed_bytes_per_sec: 0,
+    });
     updater_log(&format!(
         "İndirme tamam: {} ({:.1} MB) -> kurulum türü {:?}",
         dest_path.display(),

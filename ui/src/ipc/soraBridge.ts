@@ -357,6 +357,14 @@ export interface TabLoadingStateHostEvent {
   canGoForward: boolean;
 }
 
+export interface UpdateProgressInfo {
+  percent: number;
+  stage: 'downloading' | 'installing';
+  downloadedBytes: number;
+  totalBytes: number;
+  speedBytesPerSec: number;
+}
+
 export type UiHostEvent =
   | ShieldBlockedHostEvent
   | OpenUrlNewTabHostEvent
@@ -371,6 +379,7 @@ export type UiHostEvent =
   | HidChooserOpenHostEvent
   | TabLoadingStateHostEvent
   | { type: 'update-status'; status: UpdateStatusInfo }
+  | { type: 'update-progress'; progress: UpdateProgressInfo }
   | { type: 'update-install-result'; ok: boolean; path?: string; error?: string }
   | { type: 'hardware-devices-data'; devices: HardwareDeviceInfo[] }
   | { type: 'site-ssl-info'; cert: SiteSslCertInfo }

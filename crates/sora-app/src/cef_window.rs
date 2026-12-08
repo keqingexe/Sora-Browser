@@ -1130,10 +1130,19 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
             } => {
                 std::thread::spawn(move || {
                     let kind = sora_updater::detect_install_kind();
-                    let res = sora_updater::download_and_install_update(
+                    let res = sora_updater::download_and_install_update_with_progress(
                         &download_url,
                         &asset_name,
                         kind,
+                        |prog| {
+                            emit_cef_ui_event(
+                                "ui",
+                                json!({
+                                    "type": "update-progress",
+                                    "progress": prog
+                                }),
+                            );
+                        },
                     );
                     if res.is_ok() {
                         sora_updater::mark_latest_asset_installed(env!("CARGO_PKG_VERSION"));

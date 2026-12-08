@@ -29,6 +29,7 @@ import { SUPPORTED_LANGUAGES, type LanguagePreference } from '../i18n/translatio
 import {
   soraIpc,
   type NotificationPermissionEntry,
+  type UpdateProgressInfo,
   type UpdateStatusInfo,
 } from '../ipc/soraBridge';
 import type {
@@ -65,6 +66,7 @@ interface SettingsViewProps {
   onOpenDeveloperGithub: () => void;
   onOpenDeveloperInstagram: () => void;
   updateStatus?: UpdateStatusInfo | null;
+  updateProgress?: UpdateProgressInfo | null;
   backupMessage?: string | null;
   onExportBackup?: (passphrase: string) => void;
   onImportBackup?: (passphrase: string) => void;
@@ -270,6 +272,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenDeveloperGithub,
   onOpenDeveloperInstagram,
   updateStatus = null,
+  updateProgress = null,
   backupMessage = null,
   onExportBackup,
   onImportBackup,
@@ -915,35 +918,55 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             {/* Akıllı GitHub Güncellemeleri */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
-              <div>
-                <div className="text-sm font-medium text-[var(--v-text)]">
-                  {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.0.0'})
+            <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-medium text-[var(--v-text)]">
+                    {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.0.0'})
+                  </div>
+                  <div className="text-xs text-[var(--v-muted)]">
+                    {updateProgress
+                      ? updateProgress.stage === 'installing'
+                        ? `%${updateProgress.percent} — Kurulum hazırlanıyor...`
+                        : updateProgress.totalBytes > 0
+                          ? `%${updateProgress.percent} — ${(updateProgress.downloadedBytes / 1048576).toFixed(1)} / ${(updateProgress.totalBytes / 1048576).toFixed(1)} MB (${(updateProgress.speedBytesPerSec / 1048576).toFixed(1)} MB/s)`
+                          : `${(updateProgress.downloadedBytes / 1048576).toFixed(1)} MB (${(updateProgress.speedBytesPerSec / 1048576).toFixed(1)} MB/s)`
+                      : updateStatus?.updateAvailable
+                        ? `${t('updateAvailableLabel')} ${updateStatus.latestVersion}`
+                        : t('upToDateLabel')}
+                  </div>
                 </div>
-                <div className="text-xs text-[var(--v-muted)]">
-                  {updateStatus?.updateAvailable
-                    ? `${t('updateAvailableLabel')} ${updateStatus.latestVersion}`
-                    : t('upToDateLabel')}
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={onCheckUpdates}
-                  className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-2 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)]"
-                >
-                  {t('checkUpdates')}
-                </button>
-                {updateStatus?.updateAvailable && onInstallUpdate && (
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={onInstallUpdate}
-                    className="sora-accent-gradient rounded-xl px-4 py-2 text-xs font-semibold shadow-md transition-opacity hover:opacity-90"
+                    disabled={Boolean(updateProgress)}
+                    onClick={onCheckUpdates}
+                    className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-2 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] disabled:opacity-50"
                   >
-                    {t('updateBtn')} ({updateStatus.latestVersion})
+                    {t('checkUpdates')}
                   </button>
-                )}
+                  {updateStatus?.updateAvailable && onInstallUpdate && (
+                    <button
+                      type="button"
+                      disabled={Boolean(updateProgress)}
+                      onClick={onInstallUpdate}
+                      className="sora-accent-gradient rounded-xl px-4 py-2 text-xs font-semibold tabular-nums shadow-md transition-opacity hover:opacity-90 disabled:opacity-80"
+                    >
+                      {updateProgress
+                        ? `${updateProgress.percent}%`
+                        : `${t('updateBtn')} (${updateStatus.latestVersion})`}
+                    </button>
+                  )}
+                </div>
               </div>
+              {updateProgress && (
+                <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="sora-accent-gradient h-full rounded-full transition-[width] duration-200"
+                    style={{ width: `${Math.min(100, Math.max(2, updateProgress.percent))}%` }}
+                  />
+                </div>
+              )}
             </div>
           </div>
 
