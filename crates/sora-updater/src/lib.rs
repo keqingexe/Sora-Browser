@@ -162,6 +162,7 @@ pub fn mark_latest_asset_installed(version: &str) {
 pub enum InstallKind {
     LinuxAppImage,
     LinuxDeb,
+    LinuxRpm,
     WindowsSetup,
     PortableOrSource,
 }
@@ -194,6 +195,14 @@ pub fn detect_install_kind() -> InstallKind {
         if Path::new("/usr/bin/sora-browser").exists()
             || Path::new("/opt/sora-browser").exists()
         {
+            let is_rpm = Command::new("rpm")
+                .args(["-q", "sora-browser"])
+                .output()
+                .map(|o| o.status.success())
+                .unwrap_or(false);
+            if is_rpm {
+                return InstallKind::LinuxRpm;
+            }
             return InstallKind::LinuxDeb;
         }
         InstallKind::PortableOrSource
@@ -234,12 +243,13 @@ fn asset_matches_kind(name: &str, kind: InstallKind) -> bool {
     match kind {
         InstallKind::LinuxAppImage => lower.ends_with(".appimage"),
         InstallKind::LinuxDeb => lower.ends_with(".deb"),
+        InstallKind::LinuxRpm => lower.ends_with(".rpm"),
         InstallKind::WindowsSetup => lower.contains("setup") && lower.ends_with(".exe"),
         InstallKind::PortableOrSource => {
             if cfg!(target_os = "windows") {
                 lower.ends_with(".exe")
             } else {
-                lower.ends_with(".appimage") || lower.ends_with(".deb")
+                lower.ends_with(".appimage") || lower.ends_with(".deb") || lower.ends_with(".rpm")
             }
         }
     }
@@ -626,6 +636,32 @@ where
                     .map(|s| s.success())
                     .unwrap_or(false);
                 updater_log(&format!("apt-get install sonucu: {}", if installed { "BAŞARILI" } else { "BAŞARISIZ (dosya açılıyor)" }));
+                if installed {
+                    let _ = Command::new("sora-browser").spawn();
+                    std::process::exit(0);
+                } else {
+                    let _ = Command::new("xdg-open").arg(&dest_path).spawn();
+                }
+            }
+        }
+        InstallKind::LinuxRpm => {
+            #[cfg(target_os = "linux")]
+            {
+                let path_str = dest_path.to_string_lossy().to_string();
+                let installed = Command::new("pkexec")
+                    .args(["dnf", "install", "-y", &path_str])
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false)
+                    || Command::new("pkexec")
+                        .args(["rpm", "-Uvh", "--force", &path_str])
+                        .status()
+                        .map(|s| s.success())
+                        .unwrap_or(false);
+                updater_log(&format!(
+                    "rpm/dnf install sonucu: {}",
+                    if installed { "BAŞARILI" } else { "BAŞARISIZ (dosya açılıyor)" }
+                ));
                 if installed {
                     let _ = Command::new("sora-browser").spawn();
                     std::process::exit(0);

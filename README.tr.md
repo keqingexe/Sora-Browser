@@ -33,12 +33,20 @@ Geliştirici: **[Yuheng Keqing (`@keqingexe`)](https://github.com/keqingexe)**
 ### Windows
 1. [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasından `Sora-Browser-*-Setup.exe` kurulum dosyasını indirin.
 2. Kurulumu çalıştırın ve **Ayarlar** bölümünden **Sora Browser**'ı varsayılan tarayıcınız olarak ayarlayın.
+   > **Windows SmartScreen Notu:** Sora Browser bağımsız ve açık kaynaklı bir proje olduğu için ücretli EV kod imzası sertifikası bulunmaz; ilk çalıştırmada Windows *"Bilgisayarınız korundu"* uyarısı gösterebilir. **Ek bilgi → Yine de çalıştır** seçeneğiyle güvenle kurabilirsiniz (tüm sürümler doğrudan bu repodan GitHub Actions ile şeffaf biçimde derlenir).
 
-### Linux (Ubuntu / Debian)
+### Linux (Ubuntu / Debian — `.deb`)
 1. [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasından `Sora-Browser-*-linux-amd64.deb` paketini indirin.
 2. Terminal üzerinden kurun:
    ```bash
    sudo apt install ./Sora-Browser-*-linux-amd64.deb
+   ```
+
+### Linux (Fedora / RHEL / openSUSE — `.rpm`)
+1. [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasından `Sora-Browser-*-linux-x86_64.rpm` paketini indirin.
+2. Terminal üzerinden kurun:
+   ```bash
+   sudo dnf install ./Sora-Browser-*-linux-x86_64.rpm
    ```
 
 ### Linux (Arch Linux / Diğer Dağıtımlar — AppImage)

@@ -61,6 +61,11 @@ pub enum WindowCommand {
         sidebar_width: f64,
     },
     CloseDownloadsPopover,
+    ClosePasswordPopover,
+    NewWindow {
+        #[serde(default)]
+        incognito: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,6 +212,27 @@ pub enum SettingsCommand {
         url: String,
         title: String,
     },
+    CheckWidevine,
+    InstallWidevine,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum PasswordCommand {
+    List,
+    Save {
+        origin: String,
+        username: String,
+        password: String,
+    },
+    Delete {
+        id: String,
+    },
+    Fill {
+        tab_id: String,
+        username: String,
+        password: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -268,6 +294,7 @@ pub enum IpcCommand {
     Media(MediaCommand),
     Settings(SettingsCommand),
     Device(DeviceCommand),
+    Password(PasswordCommand),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

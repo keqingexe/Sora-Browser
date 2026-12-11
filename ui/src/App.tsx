@@ -1275,6 +1275,12 @@ export const App: React.FC = () => {
       } else if (key === 't') {
         e.preventDefault();
         handleNewTab();
+      } else if (key === 'n') {
+        e.preventDefault();
+        soraIpc.send({
+          domain: 'window',
+          payload: { action: 'newWindow', incognito: e.shiftKey },
+        });
       } else if (key === 'b') {
         e.preventDefault();
         setSidebarCollapsed((c) => !c);

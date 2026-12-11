@@ -241,7 +241,9 @@ impl SoraRuntime {
                 WindowCommand::SetMediaPopover { .. }
                 | WindowCommand::CloseMediaPopover
                 | WindowCommand::SetDownloadsPopover { .. }
-                | WindowCommand::CloseDownloadsPopover => Ok(json!({ "ok": true })),
+                | WindowCommand::CloseDownloadsPopover
+                | WindowCommand::ClosePasswordPopover
+                | WindowCommand::NewWindow { .. } => Ok(json!({ "ok": true })),
             },
 
             IpcCommand::Tab(tab_cmd) => match tab_cmd {
@@ -632,6 +634,33 @@ impl SoraRuntime {
                     let cert = sora_cef::inspect_site_ssl(&url);
                     Ok(json!(cert))
                 }
+                SettingsCommand::CheckWidevine => Ok(check_widevine_status()),
+                SettingsCommand::InstallWidevine => Ok(install_widevine_from_system()),
+            },
+
+            IpcCommand::Password(pw_cmd) => match pw_cmd {
+                sora_ipc::PasswordCommand::List => {
+                    let items = self.storage.list_passwords().unwrap_or_default();
+                    Ok(json!({ "passwords": items }))
+                }
+                sora_ipc::PasswordCommand::Save {
+                    origin,
+                    username,
+                    password,
+                } => {
+                    let saved = self
+                        .storage
+                        .save_password(&origin, &username, &password)
+                        .map_err(|e| format!("Şifre kaydedilemedi: {e}"))?;
+                    let items = self.storage.list_passwords().unwrap_or_default();
+                    Ok(json!({ "ok": true, "saved": saved, "passwords": items }))
+                }
+                sora_ipc::PasswordCommand::Delete { id } => {
+                    let _ = self.storage.delete_password(&id);
+                    let items = self.storage.list_passwords().unwrap_or_default();
+                    Ok(json!({ "ok": true, "passwords": items }))
+                }
+                sora_ipc::PasswordCommand::Fill { .. } => Ok(json!({ "ok": true })),
             },
 
             IpcCommand::Media(media_cmd) => match media_cmd {
@@ -718,5 +747,100 @@ fn extract_hostname(url: &str) -> Option<String> {
         None
     } else {
         Some(host)
+    }
+}
+
+fn find_system_widevine_dir() -> Option<std::path::PathBuf> {
+    let candidates: Vec<std::path::PathBuf> = if cfg!(target_os = "windows") {
+        vec![
+            std::path::PathBuf::from(r"C:\Program Files\Google\Chrome\Application"),
+            std::path::PathBuf::from(r"C:\Program Files (x86)\Google\Chrome\Application"),
+            std::path::PathBuf::from(r"C:\Program Files\BraveSoftware\Brave-Browser\Application"),
+            std::path::PathBuf::from(r"C:\Program Files (x86)\Microsoft\Edge\Application"),
+        ]
+    } else {
+        vec![
+            std::path::PathBuf::from("/opt/google/chrome/WidevineCdm"),
+            std::path::PathBuf::from("/opt/brave.com/brave/WidevineCdm"),
+            std::path::PathBuf::from("/opt/vivaldi/WidevineCdm"),
+            std::path::PathBuf::from("/usr/lib/chromium/WidevineCdm"),
+            std::path::PathBuf::from("/usr/lib/chromium-browser/WidevineCdm"),
+            std::path::PathBuf::from("/usr/lib64/chromium-browser/WidevineCdm"),
+        ]
+    };
+
+    for path in candidates {
+        if path.join("manifest.json").exists() {
+            return Some(path);
+        }
+        if let Ok(entries) = std::fs::read_dir(&path) {
+            for entry in entries.flatten() {
+                let sub = entry.path().join("WidevineCdm");
+                if sub.join("manifest.json").exists() {
+                    return Some(sub);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let target = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_recursive(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+fn check_widevine_status() -> Value {
+    let target_dir = resolve_user_data_dir().join("WidevineCdm");
+    let installed = target_dir.join("manifest.json").exists();
+    let system_source = find_system_widevine_dir();
+    json!({
+        "installed": installed,
+        "targetDir": target_dir.display().to_string(),
+        "systemAvailable": system_source.is_some(),
+        "systemSource": system_source.map(|p| p.display().to_string()),
+    })
+}
+
+fn install_widevine_from_system() -> Value {
+    let target_dir = resolve_user_data_dir().join("WidevineCdm");
+    if target_dir.join("manifest.json").exists() {
+        return json!({
+            "ok": true,
+            "installed": true,
+            "message": "Widevine CDM zaten kurulu (Netflix, Spotify, Disney+ hazır)."
+        });
+    }
+    if let Some(src) = find_system_widevine_dir() {
+        match copy_dir_recursive(&src, &target_dir) {
+            Ok(()) => json!({
+                "ok": true,
+                "installed": true,
+                "message": "Widevine CDM sistemden kopyalandı! Değişikliğin aktif olması için Sora Browser'ı yeniden başlatın."
+            }),
+            Err(e) => json!({
+                "ok": false,
+                "installed": false,
+                "message": format!("Widevine kopyalanamadı: {e}")
+            }),
+        }
+    } else {
+        let _ = std::fs::create_dir_all(&target_dir);
+        default_browser::open_path_in_os(&target_dir);
+        json!({
+            "ok": false,
+            "installed": false,
+            "message": "Sistemde Chrome/Brave/Chromium WidevineCdm bulunamadı. WidevineCdm klasörü açıldı; dosyaları buraya kopyalayabilirsiniz."
+        })
     }
 }

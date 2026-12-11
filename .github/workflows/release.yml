@@ -57,6 +57,14 @@ jobs:
           cargo build --release --bin sora-app --no-default-features --features cef-native
           echo "=== Dynamic libraries linked into sora-app ==="
           LD_LIBRARY_PATH="$CEF_PATH" ldd target/release/sora-app
+          if LD_LIBRARY_PATH="$CEF_PATH" ldd target/release/sora-app | grep -qE "not found|libwebkit2gtk|libsqlite3"; then
+            echo "ERROR: Unexpected or missing shared library linkage!"
+            exit 1
+          fi
+          echo "=== Running headless CI smoke test ==="
+          mkdir -p /tmp/sora-ci-smoke
+          XDG_DATA_HOME=/tmp/sora-ci-smoke HOME=/tmp/sora-ci-smoke LD_LIBRARY_PATH="$CEF_PATH" ./target/release/sora-app --headless
+          rm -rf /tmp/sora-ci-smoke
 
       - name: Package Linux .AppImage, .deb & .rpm
         run: |
@@ -80,6 +88,10 @@ jobs:
           cat > "$DEB_ROOT/usr/bin/sora-browser" << 'EOF'
           #!/usr/bin/env sh
           export LD_LIBRARY_PATH="/opt/sora-browser:$LD_LIBRARY_PATH"
+          if [ -u "/opt/sora-browser/chrome-sandbox" ] && [ "${SORA_NO_SANDBOX:-0}" != "1" ]; then
+            export SORA_ENABLE_SANDBOX=1
+            exec "/opt/sora-browser/sora-app" "$@"
+          fi
           exec "/opt/sora-browser/sora-app" --no-sandbox --no-zygote "$@"
           EOF
           chmod 755 "$DEB_ROOT/usr/bin/sora-browser"
@@ -89,6 +101,10 @@ jobs:
           cat > "$DEB_ROOT/DEBIAN/postinst" << 'EOF'
           #!/usr/bin/env sh
           set -e
+          if [ -f /opt/sora-browser/chrome-sandbox ]; then
+            chown root:root /opt/sora-browser/chrome-sandbox 2>/dev/null || true
+            chmod 4755 /opt/sora-browser/chrome-sandbox 2>/dev/null || true
+          fi
           gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
           update-desktop-database /usr/share/applications 2>/dev/null || true
           EOF
@@ -155,6 +171,10 @@ jobs:
           cp -f "$PWD/$DEB_ROOT/usr/share/icons/hicolor/scalable/apps/sora-browser.svg" %{buildroot}/usr/share/icons/hicolor/scalable/apps/sora-browser.svg
 
           %post
+          if [ -f /opt/sora-browser/chrome-sandbox ]; then
+            chown root:root /opt/sora-browser/chrome-sandbox 2>/dev/null || true
+            chmod 4755 /opt/sora-browser/chrome-sandbox 2>/dev/null || true
+          fi
           gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
           update-desktop-database /usr/share/applications 2>/dev/null || true
 

@@ -8,7 +8,10 @@ import './styles/index.css';
 
 const popoverParam = new URLSearchParams(window.location.search).get('popover');
 const popoverKind =
-  popoverParam === 'media' || popoverParam === 'downloads' || popoverParam === 'hid'
+  popoverParam === 'media' ||
+  popoverParam === 'downloads' ||
+  popoverParam === 'hid' ||
+  popoverParam === 'password'
     ? popoverParam
     : null;
 

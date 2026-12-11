@@ -54,6 +54,14 @@ CREATE TABLE IF NOT EXISTS permissions (
     PRIMARY KEY (origin, permission_kind)
 );
 
+CREATE TABLE IF NOT EXISTS passwords (
+    id TEXT PRIMARY KEY,
+    origin TEXT NOT NULL,
+    username TEXT NOT NULL,
+    password_enc TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_history_frecency
     ON history(pinned DESC, visit_count DESC, last_visited_at DESC);
 CREATE INDEX IF NOT EXISTS idx_bookmarks_folder
@@ -97,6 +105,112 @@ pub struct PermissionRecord {
     pub permission_kind: String,
     pub allowed: bool,
     pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasswordRecord {
+    pub id: String,
+    pub origin: String,
+    pub username: String,
+    pub password: String,
+    pub updated_at: i64,
+}
+
+pub fn extract_root_domain(raw: &str) -> String {
+    let trimmed = raw.trim().to_lowercase();
+    let without_scheme = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .unwrap_or(&trimmed);
+    let host = without_scheme
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .split('?')
+        .next()
+        .unwrap_or("")
+        .split('#')
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .trim_start_matches("www.");
+
+    if host.is_empty() || host == "localhost" || host.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return host.to_string();
+    }
+
+    let parts: Vec<&str> = host.split('.').filter(|p| !p.is_empty()).collect();
+    if parts.len() <= 2 {
+        return parts.join(".");
+    }
+
+    let last_two = format!("{}.{}", parts[parts.len() - 2], parts[parts.len() - 1]);
+    let multi_tlds = [
+        "com.tr", "net.tr", "org.tr", "gov.tr", "edu.tr", "gen.tr", "web.tr",
+        "co.uk", "org.uk", "ac.uk", "gov.uk",
+        "com.br", "com.au", "co.jp", "co.kr", "co.in", "com.mx", "com.cn", "com.tw",
+        "co.nz", "co.za", "com.sg", "com.my", "com.ar", "com.pl", "com.ua", "com.ru",
+    ];
+    if multi_tlds.contains(&last_two.as_str()) && parts.len() >= 3 {
+        format!("{}.{}.{}", parts[parts.len() - 3], parts[parts.len() - 2], parts[parts.len() - 1])
+    } else {
+        last_two
+    }
+}
+
+pub fn vault_keystream_byte(seed: u64, idx: usize) -> u8 {
+    let mut x = seed ^ ((idx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    x ^= x >> 30;
+    x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x ^= x >> 27;
+    x = x.wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^= x >> 31;
+    (x & 0xFF) as u8
+}
+
+fn vault_machine_seed() -> u64 {
+    let mut h: u64 = 0x5052_4156_4155_4C54; // "SORA_VAULT"
+    for s in [
+        std::env::var("USER").unwrap_or_default(),
+        std::env::var("USERNAME").unwrap_or_default(),
+        resolve_user_data_dir().to_string_lossy().to_string(),
+    ] {
+        for b in s.as_bytes() {
+            h = h.wrapping_mul(0x100000001b3) ^ (*b as u64);
+        }
+    }
+    h
+}
+
+fn encrypt_vault_secret(plain: &str) -> String {
+    let seed = vault_machine_seed();
+    let mut out = String::with_capacity(plain.len() * 2 + 3);
+    out.push_str("v1:");
+    for (i, b) in plain.as_bytes().iter().enumerate() {
+        let enc = b ^ vault_keystream_byte(seed, i);
+        out.push_str(&format!("{enc:02x}"));
+    }
+    out
+}
+
+fn decrypt_vault_secret(stored: &str) -> String {
+    let Some(hex) = stored.strip_prefix("v1:") else {
+        return stored.to_string();
+    };
+    let seed = vault_machine_seed();
+    let bytes = hex.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        let pair = &hex[i..i + 2];
+        if let Ok(b) = u8::from_str_radix(pair, 16) {
+            out.push(b ^ vault_keystream_byte(seed, i / 2));
+        }
+        i += 2;
+    }
+    String::from_utf8(out).unwrap_or_default()
 }
 
 fn unix_timestamp_ms() -> i64 {
@@ -392,6 +506,78 @@ impl SqliteStorage {
             let _ = self.save_permission(&p.origin, &p.permission_kind, p.allowed);
         }
         Ok((bm_count, hist_count))
+    }
+
+    pub fn list_passwords(&self) -> SqlResult<Vec<PasswordRecord>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, origin, username, password_enc, updated_at FROM passwords ORDER BY updated_at DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let enc: String = row.get(3)?;
+            Ok(PasswordRecord {
+                id: row.get(0)?,
+                origin: row.get(1)?,
+                username: row.get(2)?,
+                password: decrypt_vault_secret(&enc),
+                updated_at: row.get(4)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn save_password(
+        &self,
+        origin: &str,
+        username: &str,
+        password: &str,
+    ) -> SqlResult<PasswordRecord> {
+        let now = unix_timestamp_ms();
+        let root = extract_root_domain(origin);
+        let clean_origin = if root.is_empty() {
+            origin.trim().to_string()
+        } else {
+            root
+        };
+        let clean_user = username.trim().to_string();
+        let id = format!(
+            "pw-{:x}",
+            fnv1a_64(format!("{clean_origin}|{clean_user}").as_bytes(), 0x534F5241)
+        );
+        let enc = encrypt_vault_secret(password);
+        self.conn.execute(
+            "INSERT INTO passwords (id, origin, username, password_enc, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(id) DO UPDATE SET password_enc = excluded.password_enc, updated_at = excluded.updated_at",
+            params![id, clean_origin, clean_user, enc, now],
+        )?;
+        Ok(PasswordRecord {
+            id,
+            origin: clean_origin,
+            username: clean_user,
+            password: password.to_string(),
+            updated_at: now,
+        })
+    }
+
+    pub fn find_passwords_for_domain(&self, raw_url_or_domain: &str) -> SqlResult<Vec<PasswordRecord>> {
+        let target = extract_root_domain(raw_url_or_domain);
+        if target.is_empty() {
+            return Ok(Vec::new());
+        }
+        let all = self.list_passwords()?;
+        Ok(all
+            .into_iter()
+            .filter(|r| extract_root_domain(&r.origin) == target)
+            .collect())
+    }
+
+    pub fn delete_password(&self, id: &str) -> SqlResult<usize> {
+        self.conn
+            .execute("DELETE FROM passwords WHERE id = ?1", params![id])
     }
 }
 

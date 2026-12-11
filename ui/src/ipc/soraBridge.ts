@@ -64,6 +64,14 @@ export type IpcCommand =
       };
     }
   | { domain: 'window'; payload: { action: 'closeDownloadsPopover' } }
+  | { domain: 'window'; payload: { action: 'closePasswordPopover' } }
+  | { domain: 'window'; payload: { action: 'newWindow'; incognito: boolean } }
+  | { domain: 'settings'; payload: { action: 'checkWidevine' } }
+  | { domain: 'settings'; payload: { action: 'installWidevine' } }
+  | { domain: 'password'; payload: { action: 'list' } }
+  | { domain: 'password'; payload: { action: 'save'; origin: string; username: string; password: string } }
+  | { domain: 'password'; payload: { action: 'delete'; id: string } }
+  | { domain: 'password'; payload: { action: 'fill'; tab_id: string; username: string; password: string } }
   | { domain: 'tab'; payload: { action: 'create'; tab_id?: string; url: string; activate: boolean } }
   | { domain: 'tab'; payload: { action: 'close'; tab_id: string } }
   | { domain: 'tab'; payload: { action: 'activate'; tab_id: string; url?: string } }
@@ -527,6 +535,21 @@ class SoraIpcBridge {
       }).catch(() => {
         // Ignore offline/embedded transport errors
       });
+    }
+  }
+
+  public async request<T = Record<string, unknown>>(command: IpcCommand): Promise<T | null> {
+    if (typeof window === 'undefined' || import.meta.env.DEV) return null;
+    try {
+      const res = await fetch('/api/ipc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(command),
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as T;
+    } catch {
+      return null;
     }
   }
 }

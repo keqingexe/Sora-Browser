@@ -33,12 +33,20 @@ Created and maintained by **[Yuheng Keqing (`@keqingexe`)](https://github.com/ke
 ### Windows
 1. Download `Sora-Browser-*-Setup.exe` from the [Releases](https://github.com/keqingexe/Sora-Browser/releases) page.
 2. Run the installer and set **Sora Browser** as your default browser from **Settings**.
+   > **Note on Windows SmartScreen:** Because Sora Browser is an independent open-source project without a paid EV code-signing certificate, Windows Defender SmartScreen may show *"Windows protected your PC"* on first launch. Click **More info → Run anyway** (all builds are compiled transparently from this repository via GitHub Actions).
 
-### Linux (Ubuntu / Debian)
+### Linux (Ubuntu / Debian — `.deb`)
 1. Download `Sora-Browser-*-linux-amd64.deb` from [Releases](https://github.com/keqingexe/Sora-Browser/releases).
 2. Install via terminal:
    ```bash
    sudo apt install ./Sora-Browser-*-linux-amd64.deb
+   ```
+
+### Linux (Fedora / RHEL / openSUSE — `.rpm`)
+1. Download `Sora-Browser-*-linux-x86_64.rpm` from [Releases](https://github.com/keqingexe/Sora-Browser/releases).
+2. Install via terminal:
+   ```bash
+   sudo dnf install ./Sora-Browser-*-linux-x86_64.rpm
    ```
 
 ### Linux (Arch Linux / Other Distros — AppImage)

@@ -290,6 +290,81 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [emailCopied, setEmailCopied] = useState(false);
   const wallpaperInputRef = useRef<HTMLInputElement>(null);
 
+  // Widevine DRM status & Password Vault state
+  const [widevineInstalled, setWidevineInstalled] = useState<boolean | null>(null);
+  const [widevineMessage, setWidevineMessage] = useState<string>('');
+  const [vaultItems, setVaultItems] = useState<
+    Array<{ id: string; origin: string; username: string; password: string }>
+  >([]);
+  const [vaultOrigin, setVaultOrigin] = useState('');
+  const [vaultUser, setVaultUser] = useState('');
+  const [vaultPass, setVaultPass] = useState('');
+  const [revealedPwId, setRevealedPwId] = useState<string | null>(null);
+  const [copiedPwId, setCopiedPwId] = useState<string | null>(null);
+
+  useEffect(() => {
+    soraIpc
+      .request<{ installed?: boolean }>({ domain: 'settings', payload: { action: 'checkWidevine' } })
+      .then((res) => {
+        if (res && typeof res.installed === 'boolean') {
+          setWidevineInstalled(res.installed);
+        }
+      });
+    soraIpc
+      .request<{
+        passwords?: Array<{ id: string; origin: string; username: string; password: string }>;
+      }>({ domain: 'password', payload: { action: 'list' } })
+      .then((res) => {
+        if (res && Array.isArray(res.passwords)) {
+          setVaultItems(res.passwords);
+        }
+      });
+  }, []);
+
+  const handleInstallWidevine = async () => {
+    const res = await soraIpc.request<{ installed?: boolean; message?: string }>({
+      domain: 'settings',
+      payload: { action: 'installWidevine' },
+    });
+    if (res) {
+      if (typeof res.installed === 'boolean') setWidevineInstalled(res.installed);
+      if (res.message) setWidevineMessage(res.message);
+    }
+  };
+
+  const handleSavePassword = async () => {
+    if (!vaultOrigin.trim() || !vaultUser.trim() || !vaultPass) return;
+    const res = await soraIpc.request<{
+      passwords?: Array<{ id: string; origin: string; username: string; password: string }>;
+    }>({
+      domain: 'password',
+      payload: {
+        action: 'save',
+        origin: vaultOrigin.trim(),
+        username: vaultUser.trim(),
+        password: vaultPass,
+      },
+    });
+    if (res && Array.isArray(res.passwords)) {
+      setVaultItems(res.passwords);
+      setVaultOrigin('');
+      setVaultUser('');
+      setVaultPass('');
+    }
+  };
+
+  const handleDeletePassword = async (id: string) => {
+    const res = await soraIpc.request<{
+      passwords?: Array<{ id: string; origin: string; username: string; password: string }>;
+    }>({
+      domain: 'password',
+      payload: { action: 'delete', id },
+    });
+    if (res && Array.isArray(res.passwords)) {
+      setVaultItems(res.passwords);
+    }
+  };
+
   const handleWallpaperSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -917,12 +992,179 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
 
+            {/* Çoklu Pencere, Gizli Pencere & Anında RAM Tasarrufu */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="text-sm font-medium text-[var(--v-text)]">
+                  Çoklu Pencere &amp; Gizli Mod (Incognito)
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  Yeni Pencere (Ctrl+N), geçmiş/çerez kaydetmeyen Gizli Pencere (Ctrl+Shift+N) veya boşta sekmeleri hemen uyut.
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    soraIpc.send({ domain: 'window', payload: { action: 'newWindow', incognito: false } })
+                  }
+                  className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
+                >
+                  Yeni Pencere
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    soraIpc.send({ domain: 'window', payload: { action: 'newWindow', incognito: true } })
+                  }
+                  className="rounded-xl border border-purple-400/30 bg-purple-500/15 px-3 py-1.5 text-xs font-medium text-purple-200 hover:border-purple-400/60 hover:bg-purple-500/25"
+                >
+                  Gizli Pencere
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    soraIpc.send({ domain: 'tab', payload: { action: 'sleepInactive' } })
+                  }
+                  className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
+                >
+                  Sekmeleri Uyut
+                </button>
+              </div>
+            </div>
+
+            {/* Widevine DRM (Netflix / Spotify / Disney+) */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="flex items-center gap-2 text-sm font-medium text-[var(--v-text)]">
+                  <span>Widevine DRM (Netflix / Spotify / Disney+)</span>
+                  {widevineInstalled !== null && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        widevineInstalled
+                          ? 'bg-[#10B981]/20 text-[#34D399]'
+                          : 'bg-amber-500/20 text-amber-300'
+                      }`}
+                    >
+                      {widevineInstalled ? 'Kurulu' : 'Kurulu Değil'}
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  {widevineMessage ||
+                    'DRM korumalı yayın platformları için sistemdeki Widevine CDM bileşenini otomatik algılar ve kurar.'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleInstallWidevine}
+                className="rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
+              >
+                {widevineInstalled ? 'Yeniden Kontrol Et' : 'Widevine Kur / Algıla'}
+              </button>
+            </div>
+
+            {/* Yerel Şifreli Şifre Kasası */}
+            <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div>
+                <div className="flex items-center gap-2 text-sm font-medium text-[var(--v-text)]">
+                  <Lock className="h-4 w-4 text-[var(--v-accent-to)]" />
+                  <span>Şifre Kasası (Şifreli Yerel Depolama)</span>
+                </div>
+                <div className="text-xs text-[var(--v-muted)]">
+                  Site giriş bilgilerinizi cihazınıza özel anahtarla şifrelenmiş yerel SQLite kasasında güvenle saklayın.
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={vaultOrigin}
+                  onChange={(e) => setVaultOrigin(e.target.value)}
+                  placeholder="Site (ör. github.com)"
+                  className="min-w-[140px] flex-1 rounded-xl border border-white/10 bg-[var(--v-input-bg)] px-3 py-1.5 text-xs text-[var(--v-text)] placeholder-[var(--v-muted)]/70 outline-none focus:border-[var(--v-accent-solid)]"
+                />
+                <input
+                  type="text"
+                  value={vaultUser}
+                  onChange={(e) => setVaultUser(e.target.value)}
+                  placeholder="Kullanıcı adı / E-posta"
+                  className="min-w-[140px] flex-1 rounded-xl border border-white/10 bg-[var(--v-input-bg)] px-3 py-1.5 text-xs text-[var(--v-text)] placeholder-[var(--v-muted)]/70 outline-none focus:border-[var(--v-accent-solid)]"
+                />
+                <input
+                  type="password"
+                  value={vaultPass}
+                  onChange={(e) => setVaultPass(e.target.value)}
+                  placeholder="Şifre"
+                  className="min-w-[120px] flex-1 rounded-xl border border-white/10 bg-[var(--v-input-bg)] px-3 py-1.5 text-xs text-[var(--v-text)] placeholder-[var(--v-muted)]/70 outline-none focus:border-[var(--v-accent-solid)]"
+                />
+                <button
+                  type="button"
+                  onClick={handleSavePassword}
+                  className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/[0.08] px-3 py-1.5 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Kaydet
+                </button>
+              </div>
+              {vaultItems.length > 0 && (
+                <div className="max-h-48 space-y-1.5 overflow-y-auto pt-1">
+                  {vaultItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium text-[var(--v-text)]">{item.origin}</div>
+                        <div className="truncate text-[11px] text-[var(--v-muted)]">
+                          {item.username} ·{' '}
+                          <span className="font-mono">
+                            {revealedPwId === item.id ? item.password : '••••••••••'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRevealedPwId((cur) => (cur === item.id ? null : item.id))
+                          }
+                          className="rounded-lg border border-white/10 px-2 py-1 text-[11px] text-[var(--v-muted)] hover:text-[var(--v-text)]"
+                        >
+                          {revealedPwId === item.id ? 'Gizle' : 'Göster'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(item.password);
+                            setCopiedPwId(item.id);
+                            setTimeout(() => setCopiedPwId(null), 1500);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[11px] text-[var(--v-muted)] hover:text-[var(--v-text)]"
+                        >
+                          <Copy className="h-3 w-3" />
+                          {copiedPwId === item.id ? 'Kopyalandı' : 'Kopyala'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePassword(item.id)}
+                          className="rounded-lg border border-rose-500/20 p-1 text-rose-400 hover:bg-rose-500/15"
+                          title="Sil"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Akıllı GitHub Güncellemeleri */}
             <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="text-sm font-medium text-[var(--v-text)]">
-                    {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.0.0'})
+                    {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.1.1'})
                   </div>
                   <div className="text-xs text-[var(--v-muted)]">
                     {updateProgress

@@ -11,6 +11,7 @@ import {
   FileVideo,
   FolderOpen,
   Headphones,
+  KeyRound,
   Package,
   Pause,
   PictureInPicture2,
@@ -29,7 +30,60 @@ import { soraIpc, type HidChooserOpenHostEvent } from '../ipc/soraBridge';
 import type { DownloadEntry } from '../types/browser';
 import { HidChooserPopover } from './HidChooserPopover';
 
-type PopoverKind = 'media' | 'downloads' | 'hid';
+type PopoverKind = 'media' | 'downloads' | 'hid' | 'password';
+
+interface PasswordPromptState {
+  mode: 'save' | 'autofill';
+  tabId: string;
+  domain: string;
+  username?: string;
+  password?: string;
+  items?: Array<{ id: string; origin: string; username: string; password: string }>;
+}
+
+/** Animated opening/closing eye icon for password reveal toggle. */
+const AnimatedEyeToggle: React.FC<{ visible: boolean; onClick: () => void }> = ({
+  visible,
+  onClick,
+}) => (
+  <button
+    type="button"
+    onClick={onClick}
+    title={visible ? 'Şifreyi gizle' : 'Şifreyi göster'}
+    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)]"
+  >
+    <motion.svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      animate={{ scaleY: visible ? 1 : 0.88 }}
+      transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+    >
+      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+      <motion.circle
+        cx="12"
+        cy="12"
+        r="3"
+        animate={{ scale: visible ? 1 : 0.65, opacity: visible ? 1 : 0.45 }}
+        transition={{ duration: 0.18 }}
+      />
+      <motion.line
+        x1="3"
+        y1="3"
+        x2="21"
+        y2="21"
+        initial={false}
+        animate={{ pathLength: visible ? 0 : 1, opacity: visible ? 0 : 1 }}
+        transition={{ duration: 0.22, ease: 'easeInOut' }}
+      />
+    </motion.svg>
+  </button>
+);
 
 interface FloatingPopoverAppProps {
   kind: PopoverKind;
@@ -118,6 +172,12 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
   const [mediaTabId, setMediaTabId] = useState<string>('tab-welcome');
   const [mediaUrl, setMediaUrl] = useState<string>('');
   const [volumeBoost, setVolumeBoost] = useState<number>(100);
+  const [pwPrompt, setPwPrompt] = useState<PasswordPromptState | null>(null);
+  const [pwUserInput, setPwUserInput] = useState<string>('');
+  const [pwPassInput, setPwPassInput] = useState<string>('');
+  const [pwVisible, setPwVisible] = useState<boolean>(false);
+  const [pwSavedDone, setPwSavedDone] = useState<boolean>(false);
+  const [selectedPwIdx, setSelectedPwIdx] = useState<number>(0);
   const [bassBoost, setBassBoost] = useState<boolean>(false);
   const [muted, setMuted] = useState<boolean>(false);
   const [audioOnly, setAudioOnly] = useState<boolean>(false);
@@ -156,6 +216,25 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
         if (typeof json.media.muted === 'boolean') setMuted(json.media.muted);
         if (typeof json.media.audioOnly === 'boolean') setAudioOnly(json.media.audioOnly);
       }
+      if (json.password && typeof json.password === 'object') {
+        const p = json.password as PasswordPromptState;
+        setPwPrompt((prev) => {
+          const changed =
+            !prev ||
+            prev.mode !== p.mode ||
+            prev.domain !== p.domain ||
+            prev.username !== p.username ||
+            prev.password !== p.password;
+          if (changed) {
+            setPwUserInput(p.username || '');
+            setPwPassInput(p.password || '');
+            setPwVisible(false);
+            setPwSavedDone(false);
+            setSelectedPwIdx(0);
+          }
+          return p;
+        });
+      }
     } catch {
       // ignore transient poll errors
     }
@@ -183,6 +262,8 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
       soraIpc.send({ domain: 'device', payload: { action: 'cancel', request_id: hidRequest.requestId } });
     } else if (kind === 'media') {
       soraIpc.send({ domain: 'window', payload: { action: 'closeMediaPopover' } });
+    } else if (kind === 'password') {
+      soraIpc.send({ domain: 'window', payload: { action: 'closePasswordPopover' } });
     } else {
       soraIpc.send({ domain: 'window', payload: { action: 'closeDownloadsPopover' } });
     }
@@ -198,6 +279,180 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
 
   const shellClass =
     'sora-pop flex h-screen w-screen flex-col overflow-hidden rounded-[14px] text-[var(--v-text)]';
+
+  /* ------------------------------ PASSWORD --------------------------------- */
+  if (kind === 'password') {
+    const mode = pwPrompt?.mode || 'save';
+    const domain = pwPrompt?.domain || '';
+    const items = pwPrompt?.items || [];
+
+    if (mode === 'autofill') {
+      const chosen = items[selectedPwIdx] || items[0];
+      return (
+        <motion.div
+          key={`pw-autofill-${animKey}`}
+          initial={{ opacity: 0, scale: 0.96, y: -12 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={spring}
+          className={shellClass}
+        >
+          <PopHeader
+            icon={<KeyRound className="h-4 w-4 text-white" />}
+            title="Otomatik Doldurulsun mu?"
+            subtitle={domain}
+            onClose={closeCurrent}
+            closeLabel="Daha Sonra"
+          />
+          <div className="h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
+          <div className="flex flex-1 flex-col justify-between px-4 py-3">
+            <div className="space-y-1.5 overflow-y-auto">
+              {items.slice(0, 3).map((item, idx) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSelectedPwIdx(idx)}
+                  className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition-all ${
+                    idx === selectedPwIdx
+                      ? 'border-[var(--v-accent-solid)] bg-white/[0.08]'
+                      : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-medium text-[var(--v-text)]">
+                      {item.username || domain}
+                    </div>
+                    <div className="truncate font-mono text-[10px] text-[var(--v-muted)]">
+                      ••••••••••
+                    </div>
+                  </div>
+                  {idx === selectedPwIdx && (
+                    <Check className="h-3.5 w-3.5 shrink-0 text-[var(--v-accent-to)]" />
+                  )}
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeCurrent}
+                className="rounded-xl border border-white/12 bg-white/[0.05] px-3.5 py-1.5 text-xs font-medium text-[var(--v-muted)] transition-colors hover:bg-white/[0.1] hover:text-[var(--v-text)]"
+              >
+                Daha Sonra
+              </button>
+              <button
+                type="button"
+                disabled={!chosen}
+                onClick={() => {
+                  if (!chosen || !pwPrompt) return;
+                  soraIpc.send({
+                    domain: 'password',
+                    payload: {
+                      action: 'fill',
+                      tab_id: pwPrompt.tabId,
+                      username: chosen.username,
+                      password: chosen.password,
+                    },
+                  });
+                }}
+                className="sora-accent-gradient rounded-xl px-4 py-1.5 text-xs font-semibold text-white shadow-md transition-opacity hover:opacity-90 disabled:opacity-40"
+              >
+                Doldur
+              </button>
+            </div>
+          </div>
+        </motion.div>
+      );
+    }
+
+    return (
+      <motion.div
+        key={`pw-save-${animKey}`}
+        initial={{ opacity: 0, scale: 0.96, y: -12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={spring}
+        className={shellClass}
+      >
+        <PopHeader
+          icon={<KeyRound className="h-4 w-4 text-white" />}
+          title="Şifre Kaydedilsin mi?"
+          subtitle={domain}
+          onClose={closeCurrent}
+          closeLabel="Daha Sonra"
+        />
+        <div className="h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
+        <div className="flex flex-1 flex-col justify-between gap-2.5 px-4 py-3">
+          <div className="space-y-2">
+            <div>
+              <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-[var(--v-muted)]">
+                Kullanıcı Adı
+              </label>
+              <input
+                type="text"
+                value={pwUserInput}
+                onChange={(e) => setPwUserInput(e.target.value)}
+                placeholder="Kullanıcı adı veya e-posta"
+                className="w-full rounded-xl border border-white/12 bg-black/25 px-3 py-1.5 text-xs text-[var(--v-text)] outline-none focus:border-[var(--v-accent-solid)]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-[var(--v-muted)]">
+                Şifre
+              </label>
+              <div className="flex items-center gap-1 rounded-xl border border-white/12 bg-black/25 px-2 py-1 focus-within:border-[var(--v-accent-solid)]">
+                <input
+                  type={pwVisible ? 'text' : 'password'}
+                  value={pwPassInput}
+                  onChange={(e) => setPwPassInput(e.target.value)}
+                  className="min-w-0 flex-1 bg-transparent px-1 text-xs text-[var(--v-text)] outline-none"
+                />
+                <AnimatedEyeToggle
+                  visible={pwVisible}
+                  onClick={() => setPwVisible((v) => !v)}
+                />
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={closeCurrent}
+              className="rounded-xl border border-white/12 bg-white/[0.05] px-3.5 py-1.5 text-xs font-medium text-[var(--v-muted)] transition-colors hover:bg-white/[0.1] hover:text-[var(--v-text)]"
+            >
+              Daha Sonra
+            </button>
+            <button
+              type="button"
+              disabled={!pwPassInput || !domain}
+              onClick={async () => {
+                if (!pwPassInput || !domain) return;
+                await soraIpc.request({
+                  domain: 'password',
+                  payload: {
+                    action: 'save',
+                    origin: domain,
+                    username: pwUserInput.trim(),
+                    password: pwPassInput,
+                  },
+                });
+                setPwSavedDone(true);
+                setTimeout(() => closeCurrent(), 350);
+              }}
+              className="sora-accent-gradient inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-semibold text-white shadow-md transition-opacity hover:opacity-90 disabled:opacity-40"
+            >
+              {pwSavedDone ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  Kaydedildi
+                </>
+              ) : (
+                'Kaydet'
+              )}
+            </button>
+          </div>
+        </div>
+      </motion.div>
+    );
+  }
 
   /* ---------------------------------- HID ---------------------------------- */
   if (kind === 'hid') {
