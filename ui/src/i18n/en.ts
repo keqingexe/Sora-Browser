@@ -105,7 +105,7 @@ export const EN_TRANSLATIONS = {
   memorySaver: 'Smart Tab Sleeping (Memory Saver)',
   memorySaverDesc: 'Put idle background tabs to sleep to reduce memory usage.',
   gpuAcceleration: 'Hardware Acceleration (GPU)',
-  gpuAccelerationDesc: 'Chromium GPU rasterization and 4K/60fps video decoding enabled.',
+  gpuAccelerationDesc: 'Chromium GPU hardware acceleration and native monitor refresh rate (Hz) enabled.',
   gpuActive: 'GPU Active',
   userProfileData: 'User Profile & Data',
   userProfileDataDesc: 'Open the local profile folder storing cookies, extensions, and settings.',

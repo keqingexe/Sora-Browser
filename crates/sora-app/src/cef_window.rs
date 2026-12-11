@@ -1495,9 +1495,14 @@ wrap_app! {
                 ("enable-smooth-scrolling", None),
                 ("autoplay-policy", Some("no-user-gesture-required")),
                 ("disable-blink-features", Some("AutomationControlled")),
+                ("ignore-gpu-blocklist", None),
+                ("enable-gpu-rasterization", None),
+                ("enable-zero-copy", None),
+                ("enable-webgl", None),
+                ("enable-accelerated-2d-canvas", None),
                 (
                     "disable-features",
-                    Some("Vulkan,GlicActor,ActorUi,VaapiVideoDecodeLinuxGL,ThirdPartyStoragePartitioning,TrackingProtection3pcd"),
+                    Some("Vulkan,WaylandColorManagement,GlicActor,ActorUi,ThirdPartyStoragePartitioning,TrackingProtection3pcd"),
                 ),
                 ("disable-background-mode", None),
             ];
@@ -1507,16 +1512,26 @@ wrap_app! {
                 switches.push(("no-sandbox", None));
                 switches.push(("no-zygote", None));
                 switches.push(("disable-gpu-sandbox", None));
-                switches.push(("disable-gpu-vsync", None));
                 switches.push(("disable-dev-shm-usage", None));
-                switches.push(("enable-unsafe-swiftshader", None));
-                if std::env::var_os("DISPLAY").is_some() {
+                switches.push(("use-gl", Some("angle")));
+                switches.push(("use-angle", Some("gl")));
+                switches.push((
+                    "enable-features",
+                    Some("CanvasOopRasterization,AcceleratedVideoDecodeLinuxGL"),
+                ));
+                if let Ok(custom_ozone) = std::env::var("SORA_OZONE_PLATFORM") {
+                    if !custom_ozone.trim().is_empty() {
+                        let k = CefString::from("ozone-platform");
+                        let v = CefString::from(custom_ozone.trim());
+                        cmd.append_switch_with_value(Some(&k), Some(&v));
+                    }
+                } else if std::env::var_os("DISPLAY").is_some() {
+                    // Use XWayland/X11 for rock-solid CEF Views fullscreen (Hyprland Super+F)
+                    // without Wayland color-management bit-depth warnings or input freeze.
                     switches.push(("ozone-platform", Some("x11")));
                 } else {
                     switches.push(("ozone-platform-hint", Some("auto")));
                 }
-                switches.push(("disable-accelerated-video-decode", None));
-                switches.push(("disable-gpu-memory-buffer-video-frames", None));
             }
             for (name, val) in switches {
                 let k = CefString::from(name);

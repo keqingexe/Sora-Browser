@@ -168,7 +168,7 @@ const TR_TRANSLATIONS: TranslationDict = {
   memorySaver: 'Akıllı Sekme Uyutma (Bellek Tasarrufu)',
   memorySaverDesc: 'Arka planda boşta kalan sekmeleri uyutarak bellek kullanımını düşürür.',
   gpuAcceleration: 'Donanım Hızlandırma (GPU)',
-  gpuAccelerationDesc: 'Chromium GPU hızlandırma ve 4K/60fps video çözme aktif.',
+  gpuAccelerationDesc: 'Chromium GPU donanım hızlandırma ve ekran yenileme hızı (Native Hz) aktif.',
   gpuActive: 'GPU Aktif',
   userProfileData: 'Kullanıcı Profili ve Veriler',
   userProfileDataDesc: 'Çerezlerin, eklentilerin ve ayarların tutulduğu yerel profil klasörünü açın.',
