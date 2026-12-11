@@ -262,7 +262,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
       initial={{ opacity: 0, y: -8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-      className="relative z-40 flex h-[44px] w-full shrink-0 items-center justify-center px-1"
+      className="relative z-40 flex h-[44px] w-full shrink-0 items-center justify-center gap-2.5 px-2"
     >
       {/* Dynamic Update Button between Headphones icon & Address Bar — ONLY visible when an update exists */}
       {updateStatus?.updateAvailable && onInstallUpdate && (
@@ -273,7 +273,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
           disabled={isUpdating}
           onClick={onInstallUpdate}
           title={`${t('updateAvailableLabel')} ${updateStatus.latestVersion}`}
-          className="sora-accent-gradient relative overflow-hidden absolute left-1.5 z-10 inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-semibold shadow-lg transition-opacity hover:opacity-90 disabled:opacity-90"
+          className="sora-accent-gradient relative z-10 inline-flex h-8 shrink-0 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-xl px-2.5 text-[11px] font-semibold shadow-lg transition-opacity hover:opacity-90 disabled:opacity-90"
         >
           {updateProgress && (
             <span
@@ -298,7 +298,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
         </motion.button>
       )}
 
-      <div className="relative w-full max-w-3xl">
+      <div className="relative min-w-0 flex-1 max-w-3xl">
         <motion.form
           onSubmit={handleSubmit}
           animate={{

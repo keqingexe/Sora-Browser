@@ -15,7 +15,6 @@ import {
   Github,
   Globe,
   Headphones,
-  Loader2,
   Pencil,
   Pin,
   PinOff,
@@ -132,9 +131,9 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
   showDefaultBrowserPrompt = false,
   onSetDefaultBrowser,
   onDismissDefaultBrowser,
-  updateStatus = null,
-  updateProgress = null,
-  onInstallUpdate,
+  updateStatus: _updateStatus = null,
+  updateProgress: _updateProgress = null,
+  onInstallUpdate: _onInstallUpdate,
   downloadsOpen,
   activeDownloadCount = 0,
   mediaOpen,
@@ -935,40 +934,6 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
             </span>
           )}
         </button>
-
-        {/* Dynamic Auto-Updater Button: ONLY visible when a newer GitHub Release exists */}
-        {updateStatus?.updateAvailable && onInstallUpdate && (
-          <button
-            type="button"
-            disabled={Boolean(updateProgress)}
-            onClick={onInstallUpdate}
-            title={`${t('updateBtn')} (${updateStatus.latestVersion})`}
-            className={`sora-accent-gradient relative overflow-hidden flex w-full items-center justify-center gap-1.5 rounded-xl py-1.5 text-[11px] font-semibold shadow-md transition-opacity hover:opacity-90 disabled:opacity-90 ${
-              collapsed ? 'px-0' : 'px-2.5'
-            }`}
-          >
-            {updateProgress && (
-              <span
-                className="pointer-events-none absolute inset-y-0 left-0 bg-white/25 transition-[width] duration-200"
-                style={{ width: `${Math.min(100, Math.max(0, updateProgress.percent))}%` }}
-              />
-            )}
-            <span className="relative z-10 flex items-center justify-center gap-1.5 truncate">
-              {updateProgress ? (
-                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-              ) : (
-                <Download className="h-3.5 w-3.5 shrink-0" />
-              )}
-              {!collapsed && (
-                <span className="truncate tabular-nums">
-                  {updateProgress
-                    ? `${updateProgress.percent}%`
-                    : `${t('updateBtn')} (${updateStatus.latestVersion})`}
-                </span>
-              )}
-            </span>
-          </button>
-        )}
 
         <div
           className={`flex items-center ${
