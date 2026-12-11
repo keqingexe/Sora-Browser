@@ -42,14 +42,16 @@ interface PasswordPromptState {
 }
 
 /** Animated opening/closing eye icon for password reveal toggle. */
-const AnimatedEyeToggle: React.FC<{ visible: boolean; onClick: () => void }> = ({
-  visible,
-  onClick,
-}) => (
+const AnimatedEyeToggle: React.FC<{
+  visible: boolean;
+  showLabel: string;
+  hideLabel: string;
+  onClick: () => void;
+}> = ({ visible, showLabel, hideLabel, onClick }) => (
   <button
     type="button"
     onClick={onClick}
-    title={visible ? 'Şifreyi gizle' : 'Şifreyi göster'}
+    title={visible ? hideLabel : showLabel}
     className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)]"
   >
     <motion.svg
@@ -298,10 +300,10 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
         >
           <PopHeader
             icon={<KeyRound className="h-4 w-4 text-white" />}
-            title="Otomatik Doldurulsun mu?"
+            title={t('autofillPromptTitle')}
             subtitle={domain}
             onClose={closeCurrent}
-            closeLabel="Daha Sonra"
+            closeLabel={t('laterBtn')}
           />
           <div className="h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
           <div className="flex flex-1 flex-col justify-between px-4 py-3">
@@ -337,7 +339,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                 onClick={closeCurrent}
                 className="rounded-xl border border-white/12 bg-white/[0.05] px-3.5 py-1.5 text-xs font-medium text-[var(--v-muted)] transition-colors hover:bg-white/[0.1] hover:text-[var(--v-text)]"
               >
-                Daha Sonra
+                {t('laterBtn')}
               </button>
               <button
                 type="button"
@@ -356,7 +358,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                 }}
                 className="sora-accent-gradient rounded-xl px-4 py-1.5 text-xs font-semibold text-white shadow-md transition-opacity hover:opacity-90 disabled:opacity-40"
               >
-                Doldur
+                {t('autofillBtn')}
               </button>
             </div>
           </div>
@@ -374,29 +376,29 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
       >
         <PopHeader
           icon={<KeyRound className="h-4 w-4 text-white" />}
-          title="Şifre Kaydedilsin mi?"
+          title={t('savePasswordPromptTitle')}
           subtitle={domain}
           onClose={closeCurrent}
-          closeLabel="Daha Sonra"
+          closeLabel={t('laterBtn')}
         />
         <div className="h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
         <div className="flex flex-1 flex-col justify-between gap-2.5 px-4 py-3">
           <div className="space-y-2">
             <div>
               <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-[var(--v-muted)]">
-                Kullanıcı Adı
+                {t('usernameLabel')}
               </label>
               <input
                 type="text"
                 value={pwUserInput}
                 onChange={(e) => setPwUserInput(e.target.value)}
-                placeholder="Kullanıcı adı veya e-posta"
+                placeholder={t('vaultUserPlaceholder')}
                 className="w-full rounded-xl border border-white/12 bg-black/25 px-3 py-1.5 text-xs text-[var(--v-text)] outline-none focus:border-[var(--v-accent-solid)]"
               />
             </div>
             <div>
               <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-[var(--v-muted)]">
-                Şifre
+                {t('passwordLabel')}
               </label>
               <div className="flex items-center gap-1 rounded-xl border border-white/12 bg-black/25 px-2 py-1 focus-within:border-[var(--v-accent-solid)]">
                 <input
@@ -407,6 +409,8 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                 />
                 <AnimatedEyeToggle
                   visible={pwVisible}
+                  showLabel={t('showPasswordTooltip')}
+                  hideLabel={t('hidePasswordTooltip')}
                   onClick={() => setPwVisible((v) => !v)}
                 />
               </div>
@@ -418,7 +422,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
               onClick={closeCurrent}
               className="rounded-xl border border-white/12 bg-white/[0.05] px-3.5 py-1.5 text-xs font-medium text-[var(--v-muted)] transition-colors hover:bg-white/[0.1] hover:text-[var(--v-text)]"
             >
-              Daha Sonra
+              {t('laterBtn')}
             </button>
             <button
               type="button"
@@ -442,10 +446,10 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
               {pwSavedDone ? (
                 <>
                   <Check className="h-3.5 w-3.5" />
-                  Kaydedildi
+                  {t('savedBtn')}
                 </>
               ) : (
-                'Kaydet'
+                t('saveBtn')
               )}
             </button>
           </div>

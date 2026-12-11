@@ -996,10 +996,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
               <div>
                 <div className="text-sm font-medium text-[var(--v-text)]">
-                  Çoklu Pencere &amp; Gizli Mod (Incognito)
+                  {t('multiWindowTitle')}
                 </div>
                 <div className="text-xs text-[var(--v-muted)]">
-                  Yeni Pencere (Ctrl+N), geçmiş/çerez kaydetmeyen Gizli Pencere (Ctrl+Shift+N) veya boşta sekmeleri hemen uyut.
+                  {t('multiWindowDesc')}
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1010,7 +1010,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }
                   className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
                 >
-                  Yeni Pencere
+                  {t('newWindowBtn')}
                 </button>
                 <button
                   type="button"
@@ -1019,7 +1019,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }
                   className="rounded-xl border border-purple-400/30 bg-purple-500/15 px-3 py-1.5 text-xs font-medium text-purple-200 hover:border-purple-400/60 hover:bg-purple-500/25"
                 >
-                  Gizli Pencere
+                  {t('incognitoWindowBtn')}
                 </button>
                 <button
                   type="button"
@@ -1028,7 +1028,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }
                   className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
                 >
-                  Sekmeleri Uyut
+                  {t('sleepTabsBtn')}
                 </button>
               </div>
             </div>
@@ -1037,7 +1037,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
               <div>
                 <div className="flex items-center gap-2 text-sm font-medium text-[var(--v-text)]">
-                  <span>Widevine DRM (Netflix / Spotify / Disney+)</span>
+                  <span>{t('widevineTitle')}</span>
                   {widevineInstalled !== null && (
                     <span
                       className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
@@ -1046,13 +1046,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           : 'bg-amber-500/20 text-amber-300'
                       }`}
                     >
-                      {widevineInstalled ? 'Kurulu' : 'Kurulu Değil'}
+                      {widevineInstalled ? t('widevineInstalled') : t('widevineNotInstalled')}
                     </span>
                   )}
                 </div>
                 <div className="text-xs text-[var(--v-muted)]">
-                  {widevineMessage ||
-                    'DRM korumalı yayın platformları için sistemdeki Widevine CDM bileşenini otomatik algılar ve kurar.'}
+                  {widevineMessage || t('widevineDesc')}
                 </div>
               </div>
               <button
@@ -1060,7 +1059,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={handleInstallWidevine}
                 className="rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
               >
-                {widevineInstalled ? 'Yeniden Kontrol Et' : 'Widevine Kur / Algıla'}
+                {widevineInstalled ? t('widevineRecheckBtn') : t('widevineInstallBtn')}
               </button>
             </div>
 
@@ -1069,10 +1068,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div>
                 <div className="flex items-center gap-2 text-sm font-medium text-[var(--v-text)]">
                   <Lock className="h-4 w-4 text-[var(--v-accent-to)]" />
-                  <span>Şifre Kasası (Şifreli Yerel Depolama)</span>
+                  <span>{t('passwordVaultTitle')}</span>
                 </div>
                 <div className="text-xs text-[var(--v-muted)]">
-                  Site giriş bilgilerinizi cihazınıza özel anahtarla şifrelenmiş yerel SQLite kasasında güvenle saklayın.
+                  {t('passwordVaultDesc')}
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1080,21 +1079,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="text"
                   value={vaultOrigin}
                   onChange={(e) => setVaultOrigin(e.target.value)}
-                  placeholder="Site (ör. github.com)"
+                  placeholder={t('vaultSitePlaceholder')}
                   className="min-w-[140px] flex-1 rounded-xl border border-white/10 bg-[var(--v-input-bg)] px-3 py-1.5 text-xs text-[var(--v-text)] placeholder-[var(--v-muted)]/70 outline-none focus:border-[var(--v-accent-solid)]"
                 />
                 <input
                   type="text"
                   value={vaultUser}
                   onChange={(e) => setVaultUser(e.target.value)}
-                  placeholder="Kullanıcı adı / E-posta"
+                  placeholder={t('vaultUserPlaceholder')}
                   className="min-w-[140px] flex-1 rounded-xl border border-white/10 bg-[var(--v-input-bg)] px-3 py-1.5 text-xs text-[var(--v-text)] placeholder-[var(--v-muted)]/70 outline-none focus:border-[var(--v-accent-solid)]"
                 />
                 <input
                   type="password"
                   value={vaultPass}
                   onChange={(e) => setVaultPass(e.target.value)}
-                  placeholder="Şifre"
+                  placeholder={t('vaultPassPlaceholder')}
                   className="min-w-[120px] flex-1 rounded-xl border border-white/10 bg-[var(--v-input-bg)] px-3 py-1.5 text-xs text-[var(--v-text)] placeholder-[var(--v-muted)]/70 outline-none focus:border-[var(--v-accent-solid)]"
                 />
                 <button
@@ -1103,7 +1102,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/[0.08] px-3 py-1.5 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)]"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Kaydet
+                  {t('saveBtn')}
                 </button>
               </div>
               {vaultItems.length > 0 && (
@@ -1130,7 +1129,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           }
                           className="rounded-lg border border-white/10 px-2 py-1 text-[11px] text-[var(--v-muted)] hover:text-[var(--v-text)]"
                         >
-                          {revealedPwId === item.id ? 'Gizle' : 'Göster'}
+                          {revealedPwId === item.id ? t('hideBtn') : t('showBtn')}
                         </button>
                         <button
                           type="button"
@@ -1142,13 +1141,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[11px] text-[var(--v-muted)] hover:text-[var(--v-text)]"
                         >
                           <Copy className="h-3 w-3" />
-                          {copiedPwId === item.id ? 'Kopyalandı' : 'Kopyala'}
+                          {copiedPwId === item.id ? t('copiedBtn') : t('copyBtn')}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDeletePassword(item.id)}
                           className="rounded-lg border border-rose-500/20 p-1 text-rose-400 hover:bg-rose-500/15"
-                          title="Sil"
+                          title={t('remove')}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -1169,7 +1168,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div className="text-xs text-[var(--v-muted)]">
                     {updateProgress
                       ? updateProgress.stage === 'installing'
-                        ? `%${updateProgress.percent} — Kurulum hazırlanıyor...`
+                        ? `${updateProgress.percent}% — ${t('updatePreparingLabel')}`
                         : updateProgress.totalBytes > 0
                           ? `%${updateProgress.percent} — ${(updateProgress.downloadedBytes / 1048576).toFixed(1)} / ${(updateProgress.totalBytes / 1048576).toFixed(1)} MB (${(updateProgress.speedBytesPerSec / 1048576).toFixed(1)} MB/s)`
                           : `${(updateProgress.downloadedBytes / 1048576).toFixed(1)} MB (${(updateProgress.speedBytesPerSec / 1048576).toFixed(1)} MB/s)`
