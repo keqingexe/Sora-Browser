@@ -384,6 +384,13 @@ pub fn send_os_notification(title: &str, body: &str) {
 pub fn open_path_in_os(path: &Path) {
     #[cfg(target_os = "linux")]
     {
+        if path.is_dir() {
+            for fm in ["dolphin", "thunar", "nautilus", "nemo", "pcmanfm", "pcmanfm-qt", "caja"] {
+                if Command::new(fm).arg(path).spawn().is_ok() {
+                    return;
+                }
+            }
+        }
         let _ = Command::new("xdg-open").arg(path).spawn();
     }
     #[cfg(target_os = "windows")]

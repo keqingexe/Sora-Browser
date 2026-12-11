@@ -681,7 +681,16 @@ where
         InstallKind::PortableOrSource => {
             #[cfg(target_os = "linux")]
             {
-                let _ = Command::new("xdg-open").arg(&updates_dir).spawn();
+                let mut opened = false;
+                for fm in ["dolphin", "thunar", "nautilus", "nemo", "pcmanfm", "pcmanfm-qt", "caja"] {
+                    if Command::new(fm).arg(&updates_dir).spawn().is_ok() {
+                        opened = true;
+                        break;
+                    }
+                }
+                if !opened {
+                    let _ = Command::new("xdg-open").arg(&updates_dir).spawn();
+                }
             }
         }
     }

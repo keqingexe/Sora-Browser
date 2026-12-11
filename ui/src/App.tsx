@@ -992,6 +992,7 @@ export const App: React.FC = () => {
 
   const handleCloseTab = useCallback(
     (tabId: string) => {
+      const target = tabs.find((t) => t.id === tabId);
       soraIpc.send({ domain: 'tab', payload: { action: 'close', tab_id: tabId } });
       setBlockedLogsByTab((prev) => {
         if (!(tabId in prev)) return prev;
@@ -1000,10 +1001,48 @@ export const App: React.FC = () => {
         return copy;
       });
 
-      // Atomic replacement when closing the last remaining tab -> guarantees exactly 1 "Yeni Sekme"
-      if (tabs.length <= 1) {
+      // Pinned tabs behave like persistent tab-shortcuts: closing them unloads their webview
+      // to save RAM, without deleting the pinned entry (use Unpin to remove).
+      if (target?.pinned) {
+        const regularTabs = tabs.filter((t) => !t.pinned);
+        if (regularTabs.length === 0) {
+          const freshTab = createFreshNewTab(activeWorkspace);
+          setTabs([...tabs.map((t) => (t.id === tabId ? { ...t, lifecycle: 'sleeping' as const } : t)), freshTab]);
+          setActiveTabId(freshTab.id);
+          setActiveWorkspace(freshTab.workspace);
+          soraIpc.send({
+            domain: 'tab',
+            payload: { action: 'activate', tab_id: freshTab.id, url: freshTab.url },
+          });
+        } else {
+          const fallback =
+            regularTabs.find((t) => t.workspace === activeWorkspace) ?? regularTabs[0];
+          setTabs((prev) =>
+            prev.map((t) => {
+              if (t.id === tabId) return { ...t, lifecycle: 'sleeping' as const };
+              if (t.id === fallback.id) return { ...t, lifecycle: 'active' as const };
+              return t;
+            })
+          );
+          if (tabId === activeTabId) {
+            setActiveTabId(fallback.id);
+            setActiveWorkspace(fallback.workspace);
+            soraIpc.send({
+              domain: 'tab',
+              payload: { action: 'activate', tab_id: fallback.id, url: fallback.url },
+            });
+          }
+        }
+        return;
+      }
+
+      const remaining = tabs.filter((t) => t.id !== tabId);
+      const remainingRegular = remaining.filter((t) => !t.pinned);
+
+      // Closing the last regular tab keeps ALL pinned tabs intact and creates 1 fresh "Yeni Sekme"
+      if (remainingRegular.length === 0) {
         const freshTab = createFreshNewTab(activeWorkspace);
-        setTabs([freshTab]);
+        setTabs([...remaining, freshTab]);
         setActiveTabId(freshTab.id);
         setActiveWorkspace(freshTab.workspace);
         soraIpc.send({
@@ -1014,13 +1053,13 @@ export const App: React.FC = () => {
       }
 
       const idx = tabs.findIndex((t) => t.id === tabId);
-      const nextTabs = tabs.filter((t) => t.id !== tabId);
 
       if (tabId === activeTabId) {
-        const sameWs = nextTabs.filter((t) => t.workspace === activeWorkspace);
-        const fallback = sameWs[0] ?? nextTabs[Math.max(0, idx - 1)] ?? nextTabs[0];
+        const sameWsRegular = remainingRegular.filter((t) => t.workspace === activeWorkspace);
+        const fallback =
+          sameWsRegular[0] ?? remaining[Math.max(0, idx - 1)] ?? remainingRegular[0];
         setTabs(
-          nextTabs.map((t) => (t.id === fallback.id ? { ...t, lifecycle: 'active' } : t))
+          remaining.map((t) => (t.id === fallback.id ? { ...t, lifecycle: 'active' } : t))
         );
         setActiveTabId(fallback.id);
         setActiveWorkspace(fallback.workspace);
@@ -1029,7 +1068,7 @@ export const App: React.FC = () => {
           payload: { action: 'activate', tab_id: fallback.id, url: fallback.url },
         });
       } else {
-        setTabs(nextTabs);
+        setTabs(remaining);
       }
     },
     [tabs, activeTabId, activeWorkspace]
