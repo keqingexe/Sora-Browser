@@ -21,3 +21,10 @@ build/
 *.log
 UserData/
 ui/public/pdfjs/
+
+# Secrets & environment files
+.env
+.env.*
+*.pem
+*.key
+*credentials*.json
