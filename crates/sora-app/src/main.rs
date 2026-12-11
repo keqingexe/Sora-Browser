@@ -1,3 +1,5 @@
+#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
+
 //! Sora Browser Desktop Host Entrypoint (Rust + CEF Core)
 //!
 //! Boots:
@@ -15,6 +17,7 @@ mod hid_bridge;
 mod media;
 mod runtime;
 mod server;
+#[cfg(feature = "webview-fallback")]
 mod window;
 
 use runtime::RuntimeHandle;
@@ -41,7 +44,11 @@ fn main() {
     {
         if !env::args().any(|a| a == "--headless" || a == "--check") {
             if let Err(err) = cef_window::run_cef_main() {
-                eprintln!("Sora Browser Native CEF failed: {err}");
+                let msg = format!("Sora Browser Native CEF failed: {err}\n");
+                eprint!("{msg}");
+                let log_dir = sora_storage::resolve_user_data_dir();
+                let _ = std::fs::create_dir_all(&log_dir);
+                let _ = std::fs::write(log_dir.join("startup.log"), &msg);
                 std::process::exit(1);
             }
             return;
@@ -108,8 +115,16 @@ fn main() {
         return;
     }
 
+    #[cfg(feature = "webview-fallback")]
     if let Err(err) = window::run_frameless_window(runtime_handle, embedded_url) {
         eprintln!("Window host error: {err}");
+        std::process::exit(1);
+    }
+
+    #[cfg(not(feature = "webview-fallback"))]
+    {
+        let _ = (runtime_handle, embedded_url);
+        eprintln!("Built without webview-fallback; run without --headless to launch Native CEF.");
         std::process::exit(1);
     }
 }

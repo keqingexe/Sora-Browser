@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-test/
 dist-release/
 ui/dist/
 electron/dist/
@@ -10,6 +11,7 @@ out/
 build/
 *.AppImage
 *.deb
+*.rpm
 *.asar
 *.pak
 *.dat

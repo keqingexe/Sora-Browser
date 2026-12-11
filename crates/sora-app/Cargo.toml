@@ -9,16 +9,17 @@ name = "sora-app"
 path = "src/main.rs"
 
 [features]
-default = []
+default = ["webview-fallback"]
 cef-native = ["dep:cef"]
+webview-fallback = ["dep:tao", "dep:wry", "dep:gtk"]
 
 [dependencies]
 cef = { version = "144", optional = true }
 rust-embed = "8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tao = "0.30"
-wry = { version = "0.47", features = ["devtools"] }
+tao = { version = "0.30", optional = true }
+wry = { version = "0.47", features = ["devtools"], optional = true }
 sora-ipc = { path = "../sora-ipc" }
 sora-tabs = { path = "../sora-tabs" }
 sora-storage = { path = "../sora-storage" }
@@ -28,4 +29,4 @@ sora-extensions = { path = "../sora-extensions" }
 sora-updater = { path = "../sora-updater" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-gtk = "0.18"
+gtk = { version = "0.18", optional = true }
