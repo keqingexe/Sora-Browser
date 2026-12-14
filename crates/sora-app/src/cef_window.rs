@@ -3908,6 +3908,21 @@ wrap_window_delegate! {
             RuntimeStyle::ALLOY
         }
 
+        fn linux_window_properties(
+            &self,
+            _window: Option<&mut Window>,
+            properties: Option<&mut LinuxWindowProperties>,
+        ) -> std::os::raw::c_int {
+            if let Some(props) = properties {
+                props.wayland_app_id = CefString::from("sora-browser");
+                props.wm_class_class = CefString::from("sora-browser");
+                props.wm_class_name = CefString::from("sora-browser");
+                props.wm_role_name = CefString::from("browser");
+                return 1;
+            }
+            0
+        }
+
         fn on_window_created(&self, window: Option<&mut Window>) {
             let Some(window) = window else {
                 return;
