@@ -3978,6 +3978,13 @@ wrap_window_delegate! {
                     });
                 }
             }
+            #[cfg(target_os = "linux")]
+            {
+                let xid = window.window_handle() as u64;
+                if xid != 0 {
+                    set_linux_x11_wm_class(xid);
+                }
+            }
             window.show();
             window.layout();
             sync_cef_layout_and_tabs();
@@ -4018,6 +4025,68 @@ wrap_window_delegate! {
         fn can_close(&self, _window: Option<&mut Window>) -> i32 {
             1
         }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn set_linux_x11_wm_class(xid: u64) {
+    use std::ffi::c_void;
+    use std::os::raw::{c_char, c_int, c_uchar, c_ulong};
+
+    extern "C" {
+        fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    }
+
+    type XOpenDisplayFn = unsafe extern "C" fn(*const c_char) -> *mut c_void;
+    type XChangePropertyFn = unsafe extern "C" fn(
+        *mut c_void,
+        c_ulong,
+        c_ulong,
+        c_ulong,
+        c_int,
+        c_int,
+        *const c_uchar,
+        c_int,
+    ) -> c_int;
+    type XFlushFn = unsafe extern "C" fn(*mut c_void) -> c_int;
+    type XCloseDisplayFn = unsafe extern "C" fn(*mut c_void) -> c_int;
+
+    unsafe {
+        let lib = dlopen(b"libX11.so.6\0".as_ptr() as *const c_char, 1 /* RTLD_LAZY */);
+        if lib.is_null() {
+            return;
+        }
+        let open_sym = dlsym(lib, b"XOpenDisplay\0".as_ptr() as *const c_char);
+        let prop_sym = dlsym(lib, b"XChangeProperty\0".as_ptr() as *const c_char);
+        let flush_sym = dlsym(lib, b"XFlush\0".as_ptr() as *const c_char);
+        let close_sym = dlsym(lib, b"XCloseDisplay\0".as_ptr() as *const c_char);
+        if open_sym.is_null() || prop_sym.is_null() || flush_sym.is_null() || close_sym.is_null() {
+            return;
+        }
+        let x_open: XOpenDisplayFn = std::mem::transmute(open_sym);
+        let x_change_prop: XChangePropertyFn = std::mem::transmute(prop_sym);
+        let x_flush: XFlushFn = std::mem::transmute(flush_sym);
+        let x_close: XCloseDisplayFn = std::mem::transmute(close_sym);
+
+        let dpy = x_open(std::ptr::null());
+        if dpy.is_null() {
+            return;
+        }
+        let wm_class: &[u8] = b"sora-browser\0sora-browser\0";
+        // XA_WM_CLASS = 67, XA_STRING = 31, PropModeReplace = 0
+        x_change_prop(
+            dpy,
+            xid as c_ulong,
+            67,
+            31,
+            8,
+            0,
+            wm_class.as_ptr(),
+            wm_class.len() as c_int,
+        );
+        x_flush(dpy);
+        x_close(dpy);
     }
 }
 
