@@ -1192,12 +1192,13 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     }
                     if let Some(bv) = st.tab_views.remove(&tab_id) {
                         bv.set_visible(0);
+                        if let Some(frame) = bv.browser().and_then(|b| b.main_frame()) {
+                            let blank = CefString::from("about:blank");
+                            frame.load_url(Some(&blank));
+                        }
                         if let Some(ref w) = st.window {
                             let mut view: View = (&bv).into();
                             w.remove_child_view(Some(&mut view));
-                        }
-                        if let Some(host) = bv.browser().and_then(|b| b.host()) {
-                            host.close_browser(1);
                         }
                     }
                 });
@@ -1228,12 +1229,13 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     for id in candidates {
                         if let Some(bv) = st.tab_views.remove(&id) {
                             bv.set_visible(0);
+                            if let Some(frame) = bv.browser().and_then(|b| b.main_frame()) {
+                                let blank = CefString::from("about:blank");
+                                frame.load_url(Some(&blank));
+                            }
                             if let Some(ref w) = st.window {
                                 let mut view: View = (&bv).into();
                                 w.remove_child_view(Some(&mut view));
-                            }
-                            if let Some(host) = bv.browser().and_then(|b| b.host()) {
-                                host.close_browser(1);
                             }
                             slept.push(id);
                         }
@@ -3330,6 +3332,9 @@ wrap_resource_request_handler! {
                 return ReturnValue::CONTINUE;
             };
             let req_url = CefString::from(&req.url()).to_string();
+            if req.resource_type() == ResourceType::MAIN_FRAME {
+                return ReturnValue::CONTINUE;
+            }
             if !is_external_web_url(&req_url) || is_sensitive_auth_url(&req_url) {
                 return ReturnValue::CONTINUE;
             }

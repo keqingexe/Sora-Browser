@@ -258,86 +258,14 @@ impl PrivacyEngine {
     }
 }
 
-/// Generates a lightweight runtime content-script blocker synchronized with `BLOCKED_AD_DOMAINS`
-/// for blocking sub-resource ad/tracker requests and YouTube/display ad slots inside tabs.
+/// Generates a lightweight runtime cosmetic ad-blocker & YouTube ad-skipper script.
+/// Network-level blocking is handled natively in CEF `on_before_resource_load` (`adblock-rust`)
+/// so we intentionally do NOT monkey-patch `window.fetch` or `XMLHttpRequest` (which would
+/// trigger Akamai/Cloudflare anti-bot checks on e-commerce SPAs like MediaMarkt).
 pub fn content_webview_adblock_script() -> String {
-    let domains_json = BLOCKED_AD_DOMAINS
-        .iter()
-        .map(|d| format!("\"{d}\""))
-        .collect::<Vec<_>>()
-        .join(",");
-
-    format!(
-        r#"(function() {{
+    r#"(function() {
   if (window.__SORA_ADBLOCK_ACTIVE__) return;
   window.__SORA_ADBLOCK_ACTIVE__ = true;
-
-  const BLOCKED_HOSTS = [{domains_json}];
-  const BLOCKED_PATH_FRAGMENTS = [
-    '/pagead/',
-    '/api/stats/ads',
-    '/ptracking',
-    '/get_midroll_info',
-    '/ads/banner',
-    '/tracking/pixel'
-  ];
-
-  function isBlockedUrl(input) {{
-    try {{
-      const raw = String(input);
-      const lower = raw.toLowerCase();
-      if (
-        lower.includes('googlevideo.com') ||
-        lower.includes('ytimg.com') ||
-        lower.includes('accounts.google.com') ||
-        lower.includes('mime=video') ||
-        lower.includes('mime=audio') ||
-        lower.includes('/videoplayback')
-      ) {{
-        return false;
-      }}
-      const u = new URL(raw, window.location.href);
-      const h = u.hostname.toLowerCase();
-      if (BLOCKED_HOSTS.some((d) => h === d || h.endsWith('.' + d))) return true;
-      const p = u.pathname.toLowerCase();
-      if (BLOCKED_PATH_FRAGMENTS.some((frag) => p.includes(frag))) return true;
-    }} catch (_) {{}}
-    return false;
-  }}
-
-  const origFetch = window.fetch;
-  if (typeof origFetch === 'function') {{
-    window.fetch = function(input, init) {{
-      const url = typeof input === 'string' ? input : (input && input.url);
-      if (url && isBlockedUrl(url)) {{
-        return Promise.resolve(new Response('', {{ status: 204, statusText: 'Blocked by Sora Shield' }}));
-      }}
-      return origFetch.apply(this, arguments);
-    }};
-  }}
-
-  const origOpen = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function(method, url) {{
-    if (url && isBlockedUrl(url)) {{
-      this.__soraBlocked = true;
-      return origOpen.call(this, method, 'about:blank');
-    }}
-    this.__soraBlocked = false;
-    return origOpen.apply(this, arguments);
-  }};
-  const origSend = XMLHttpRequest.prototype.send;
-  XMLHttpRequest.prototype.send = function() {{
-    if (this.__soraBlocked) return;
-    return origSend.apply(this, arguments);
-  }};
-
-  if (navigator.sendBeacon) {{
-    const origBeacon = navigator.sendBeacon.bind(navigator);
-    navigator.sendBeacon = function(url, data) {{
-      if (url && isBlockedUrl(url)) return true;
-      return origBeacon(url, data);
-    }};
-  }}
 
   const style = document.createElement('style');
   style.textContent = `
@@ -353,26 +281,26 @@ pub fn content_webview_adblock_script() -> String {
     #masthead-ad,
     #player-ads,
     ins.adsbygoogle,
-    [id^="google_ads_iframe"] {{
+    [id^="google_ads_iframe"] {
       display: none !important;
       visibility: hidden !important;
       height: 0 !important;
       min-height: 0 !important;
-    }}
+    }
   `;
   (document.head || document.documentElement).appendChild(style);
 
-  if (/(^|\.)youtube\.com$/i.test(window.location.hostname)) {{
-    setInterval(function() {{
+  if (/(^|\.)youtube\.com$/i.test(window.location.hostname)) {
+    setInterval(function() {
       const skipBtn = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern');
       if (skipBtn) skipBtn.click();
       const adShowing = document.querySelector('.ad-showing video');
-      if (adShowing && isFinite(adShowing.duration) && adShowing.duration > 0) {{
+      if (adShowing && isFinite(adShowing.duration) && adShowing.duration > 0) {
         adShowing.muted = true;
         adShowing.currentTime = adShowing.duration;
-      }}
-    }}, 500);
-  }}
-}})();"#
-    )
+      }
+    }, 500);
+  }
+})();"#
+        .to_string()
 }
