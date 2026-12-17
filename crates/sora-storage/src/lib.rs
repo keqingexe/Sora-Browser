@@ -6,6 +6,8 @@
 //! - Open tab session restoration (including hibernation thumbnails)
 //! - Per-origin site permission decisions (Camera, Microphone, Geolocation, Notifications)
 
+pub mod browser_import;
+
 use directories::ProjectDirs;
 use rusqlite::{params, Connection, Result as SqlResult};
 use serde::{Deserialize, Serialize};

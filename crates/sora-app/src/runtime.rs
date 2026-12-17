@@ -342,6 +342,8 @@ impl SoraRuntime {
                 }
                 TabCommand::Stop { .. } => Ok(json!({ "ok": true })),
                 TabCommand::Zoom { .. } => Ok(json!({ "ok": true })),
+                TabCommand::ToggleReaderMode { .. } => Ok(json!({ "ok": true })),
+                TabCommand::ToggleForceDark { .. } => Ok(json!({ "ok": true })),
             },
 
             IpcCommand::Bookmark(bm_cmd) => match bm_cmd {
@@ -636,6 +638,16 @@ impl SoraRuntime {
                 }
                 SettingsCommand::CheckWidevine => Ok(check_widevine_status()),
                 SettingsCommand::InstallWidevine => Ok(install_widevine_from_system()),
+                SettingsCommand::GetSystemStats => Ok(collect_system_memory_stats()),
+                SettingsCommand::DetectBrowsers => Ok(json!({
+                    "browsers": sora_storage::browser_import::detect_installed_browsers()
+                })),
+                SettingsCommand::ImportFromBrowser { browser_id } => {
+                    match sora_storage::browser_import::import_from_browser(&self.storage, &browser_id) {
+                        Ok(report) => Ok(json!(report)),
+                        Err(err) => Err(err),
+                    }
+                }
             },
 
             IpcCommand::Password(pw_cmd) => match pw_cmd {
@@ -841,6 +853,105 @@ fn install_widevine_from_system() -> Value {
             "ok": false,
             "installed": false,
             "message": "Sistemde Chrome/Brave/Chromium WidevineCdm bulunamadı. WidevineCdm klasörü açıldı; dosyaları buraya kopyalayabilirsiniz."
+        })
+    }
+}
+
+fn collect_system_memory_stats() -> Value {
+    #[cfg(target_os = "linux")]
+    {
+        let mut total_pss_kb: u64 = 0;
+        let mut total_rss_kb: u64 = 0;
+        let mut renderer_pss_kb: u64 = 0;
+        let mut renderer_count: u64 = 0;
+        let mut process_count: u64 = 0;
+        let mut processes: Vec<Value> = Vec::new();
+        if let Ok(entries) = std::fs::read_dir("/proc") {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let pid_str = name.to_string_lossy();
+                if !pid_str.chars().all(|c| c.is_ascii_digit()) {
+                    continue;
+                }
+                let comm_path = entry.path().join("comm");
+                let Ok(comm) = std::fs::read_to_string(&comm_path) else {
+                    continue;
+                };
+                if comm.trim() != "sora-app" {
+                    continue;
+                }
+                process_count += 1;
+                let cmdline = std::fs::read(entry.path().join("cmdline"))
+                    .map(|b| String::from_utf8_lossy(&b).replace('\0', " "))
+                    .unwrap_or_default();
+                let kind = if cmdline.contains("--type=renderer") {
+                    renderer_count += 1;
+                    "renderer"
+                } else if cmdline.contains("--type=gpu-process") {
+                    "gpu"
+                } else if cmdline.contains("--type=utility") {
+                    "utility"
+                } else {
+                    "browser"
+                };
+                let mut proc_pss_kb: u64 = 0;
+                let mut proc_rss_kb: u64 = 0;
+                if let Ok(rollup) = std::fs::read_to_string(entry.path().join("smaps_rollup")) {
+                    for line in rollup.lines() {
+                        if let Some(rest) = line.strip_prefix("Pss:") {
+                            if let Some(val) = rest.split_whitespace().next().and_then(|v| v.parse::<u64>().ok()) {
+                                proc_pss_kb = val;
+                            }
+                        } else if let Some(rest) = line.strip_prefix("Rss:") {
+                            if let Some(val) = rest.split_whitespace().next().and_then(|v| v.parse::<u64>().ok()) {
+                                proc_rss_kb = val;
+                            }
+                        }
+                    }
+                }
+                total_pss_kb += proc_pss_kb;
+                total_rss_kb += proc_rss_kb;
+                if kind == "renderer" {
+                    renderer_pss_kb += proc_pss_kb;
+                }
+                let proc_pss_mb = (proc_pss_kb as f64 / 1024.0 * 10.0).round() / 10.0;
+                processes.push(json!({
+                    "pid": pid_str.parse::<u32>().unwrap_or(0),
+                    "kind": kind,
+                    "pssMb": proc_pss_mb
+                }));
+            }
+        }
+        processes.sort_by(|a, b| {
+            let pa = a.get("pssMb").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let pb = b.get("pssMb").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            pb.partial_cmp(&pa).unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let pss_mb = (total_pss_kb as f64 / 1024.0 * 10.0).round() / 10.0;
+        let rss_mb = (total_rss_kb as f64 / 1024.0 * 10.0).round() / 10.0;
+        let renderer_pss_mb = (renderer_pss_kb as f64 / 1024.0 * 10.0).round() / 10.0;
+        json!({
+            "ok": true,
+            "pssMb": pss_mb,
+            "rssMb": rss_mb,
+            "rendererPssMb": renderer_pss_mb,
+            "rendererCount": renderer_count,
+            "processCount": process_count,
+            "processes": processes,
+            "platform": "linux"
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        json!({
+            "ok": true,
+            "pssMb": 0.0,
+            "rssMb": 0.0,
+            "rendererPssMb": 0.0,
+            "rendererCount": 1,
+            "processCount": 1,
+            "processes": [],
+            "platform": std::env::consts::OS
         })
     }
 }

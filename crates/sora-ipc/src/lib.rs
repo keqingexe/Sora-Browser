@@ -103,6 +103,8 @@ pub enum TabCommand {
     StopFinding { tab_id: String },
     OpenDevTools { tab_id: String },
     Print { tab_id: String },
+    ToggleReaderMode { tab_id: String },
+    ToggleForceDark { tab_id: String, enabled: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -214,6 +216,11 @@ pub enum SettingsCommand {
     },
     CheckWidevine,
     InstallWidevine,
+    GetSystemStats,
+    DetectBrowsers,
+    ImportFromBrowser {
+        browser_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

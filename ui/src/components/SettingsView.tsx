@@ -18,7 +18,6 @@ import {
   Plus,
   Search,
   Shield,
-  ShieldCheck,
   Trash2,
   Upload,
   Volume2,
@@ -257,11 +256,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   certificates,
   notificationPermissions,
   browsingDataClearedAt,
-  cookieImportResult,
   onUpdateSettings,
   onSetDefaultBrowser,
-  onImportCookies,
-  onRequestNotificationPermissions,
   onSetNotificationPermission,
   onRemoveNotificationPermission,
   onTestNotification,
@@ -273,9 +269,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenDeveloperInstagram,
   updateStatus = null,
   updateProgress = null,
-  backupMessage = null,
-  onExportBackup,
-  onImportBackup,
   onOpenDevicePicker,
   onCheckUpdates,
   onInstallUpdate,
@@ -285,12 +278,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [certSearch, setCertSearch] = useState('');
   const [notifModalOpen, setNotifModalOpen] = useState(false);
   const [newNotifSite, setNewNotifSite] = useState('');
-  const [backupPassphrase, setBackupPassphrase] = useState('');
+  const [browserImportMsg, setBrowserImportMsg] = useState<string | null>(null);
+  const [detectedBrowsers, setDetectedBrowsers] = useState<
+    Array<{
+      id: string;
+      name: string;
+      kind: string;
+      hasBookmarks: boolean;
+      hasHistory: boolean;
+      hasCookies: boolean;
+      hasPasswords: boolean;
+    }>
+  >([]);
+  const [selectedBrowserId, setSelectedBrowserId] = useState<string>('');
+  const [importingBrowser, setImportingBrowser] = useState(false);
+  const bookmarkFileRef = useRef<HTMLInputElement | null>(null);
+  const passwordCsvFileRef = useRef<HTMLInputElement | null>(null);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [emailCopied, setEmailCopied] = useState(false);
   const wallpaperInputRef = useRef<HTMLInputElement>(null);
 
-  // Widevine DRM status & Password Vault state
+  // Widevine DRM & Password Vault state
   const [widevineInstalled, setWidevineInstalled] = useState<boolean | null>(null);
   const [widevineMessage, setWidevineMessage] = useState<string>('');
   const [vaultItems, setVaultItems] = useState<
@@ -319,7 +327,73 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           setVaultItems(res.passwords);
         }
       });
+    soraIpc
+      .request<{
+        browsers?: Array<{
+          id: string;
+          name: string;
+          kind: string;
+          hasBookmarks: boolean;
+          hasHistory: boolean;
+          hasCookies: boolean;
+          hasPasswords: boolean;
+        }>;
+      }>({ domain: 'settings', payload: { action: 'detectBrowsers' } })
+      .then((res) => {
+        if (res && Array.isArray(res.browsers) && res.browsers.length > 0) {
+          setDetectedBrowsers(res.browsers);
+          setSelectedBrowserId(res.browsers[0].id);
+        }
+      });
   }, []);
+
+  const handleOneClickBrowserImport = async () => {
+    if (!selectedBrowserId || importingBrowser) return;
+    setImportingBrowser(true);
+    setBrowserImportMsg(null);
+    try {
+      const res = await soraIpc.request<{
+        browserName?: string;
+        bookmarksImported?: number;
+        historyImported?: number;
+        cookiesImported?: number;
+        passwordsImported?: number;
+        bookmarks?: Array<{ title: string; url: string; folder: string }>;
+      }>({
+        domain: 'settings',
+        payload: { action: 'importFromBrowser', browser_id: selectedBrowserId },
+      });
+      if (res) {
+        if (Array.isArray(res.bookmarks) && res.bookmarks.length > 0) {
+          window.dispatchEvent(
+            new CustomEvent('sora-bookmarks-imported', { detail: res.bookmarks })
+          );
+        }
+        const pwRes = await soraIpc.request<{
+          passwords?: Array<{ id: string; origin: string; username: string; password: string }>;
+        }>({ domain: 'password', payload: { action: 'list' } });
+        if (pwRes && Array.isArray(pwRes.passwords)) {
+          setVaultItems(pwRes.passwords);
+        }
+        const parts: string[] = [];
+        if (res.bookmarksImported) parts.push(`${res.bookmarksImported} yer imi`);
+        if (res.historyImported) parts.push(`${res.historyImported} geçmiş`);
+        if (res.cookiesImported) parts.push(`${res.cookiesImported} çerez`);
+        if (res.passwordsImported) parts.push(`${res.passwordsImported} şifre`);
+        setBrowserImportMsg(
+          parts.length > 0
+            ? `✓ ${res.browserName || selectedBrowserId}: ${parts.join(' · ')}`
+            : t('importEmptyError')
+        );
+      } else {
+        setBrowserImportMsg(t('importEmptyError'));
+      }
+    } catch {
+      setBrowserImportMsg(t('importEmptyError'));
+    } finally {
+      setImportingBrowser(false);
+    }
+  };
 
   const handleInstallWidevine = async () => {
     const res = await soraIpc.request<{ installed?: boolean; message?: string }>({
@@ -766,67 +840,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
               <div>
                 <div className="text-sm font-medium text-[var(--v-text)]">
-                  {t('notificationsTitle')}
-                </div>
-                <div className="text-xs text-[var(--v-muted)]">
-                  {t('notificationsDesc')}
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                {notificationPermissions.filter((s) => s.permission === 'granted').length > 0 && (
-                  <span className="rounded-full border border-[#10B981]/35 bg-[#10B981]/15 px-2.5 py-0.5 font-mono text-[11px] text-[#34D399]">
-                    {notificationPermissions.filter((s) => s.permission === 'granted').length}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    onRequestNotificationPermissions();
-                    setNotifModalOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--v-text)] transition-colors hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
-                >
-                  <Bell className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />
-                  {t('manageNotifications')}
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
-              <div>
-                <div className="text-sm font-medium text-[var(--v-text)]">
-                  {t('importCookiesTitle')}
-                </div>
-                <div className="text-xs text-[var(--v-muted)]">
-                  {t('importCookiesDesc')}
-                </div>
-              </div>
-              <div className="flex items-center gap-2.5">
-                {cookieImportResult && (
-                  <span
-                    className={`text-[11px] font-medium ${
-                      cookieImportResult.error ? 'text-[#FF9966]' : 'text-[#34D399]'
-                    }`}
-                  >
-                    {cookieImportResult.error
-                      ? cookieImportResult.error
-                      : `${cookieImportResult.imported} ${t('importCookiesSuccess')}`}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={onImportCookies}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--v-text)] transition-colors hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
-                >
-                  <Upload className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />
-                  {t('importCookiesBtn')}
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
-              <div>
-                <div className="text-sm font-medium text-[var(--v-text)]">
                   {t('clearBrowsingData')}
                 </div>
                 <div className="text-xs text-[var(--v-muted)]">
@@ -902,21 +915,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
               <div>
                 <div className="text-sm font-medium text-[var(--v-text)]">
-                  {t('gpuAcceleration')}
-                </div>
-                <div className="text-xs text-[var(--v-muted)]">
-                  {t('gpuAccelerationDesc')}
-                </div>
-              </div>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/35 bg-[#10B981]/15 px-3 py-1 font-mono text-[11px] font-medium text-[#34D399]">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                {t('gpuActive')}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
-              <div>
-                <div className="text-sm font-medium text-[var(--v-text)]">
                   {t('userProfileData')}
                 </div>
                 <div className="text-xs text-[var(--v-muted)]">
@@ -933,43 +931,203 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
 
-            {/* Şifreli Yer İmleri & Geçmiş Yedekleme / Eşitleme */}
+            {/* Chrome / Firefox / Brave Veri İçe Aktarma & Görev Yöneticisi */}
             <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-sm font-medium text-[var(--v-text)]">
-                    {t('backupSyncTitle')}
+                    {t('browserImportTitle')}
                   </div>
                   <div className="text-xs text-[var(--v-muted)]">
-                    {t('backupSyncDesc')}
+                    {t('browserImportDesc')}
                   </div>
                 </div>
-                {backupMessage && (
-                  <span className="text-[11px] font-medium text-[#34D399]">{backupMessage}</span>
+                {browserImportMsg && (
+                  <span className="text-[11px] font-medium text-[#34D399]">{browserImportMsg}</span>
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="password"
-                  value={backupPassphrase}
-                  onChange={(e) => setBackupPassphrase(e.target.value)}
-                  placeholder={t('backupPassphrasePlaceholder')}
-                  className="min-w-[200px] flex-1 rounded-xl border border-white/10 bg-[var(--v-input-bg)] px-3 py-1.5 text-xs text-[var(--v-text)] placeholder-[var(--v-muted)]/70 outline-none focus:border-[var(--v-accent-solid)]"
-                />
+              <input
+                ref={bookmarkFileRef}
+                type="file"
+                accept=".html,.htm"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  try {
+                    const html = await file.text();
+                    const doc = new DOMParser().parseFromString(html, 'text/html');
+                    const links = Array.from(doc.querySelectorAll('a[href]'));
+                    const items: Array<{ title: string; url: string; folder: string }> = [];
+                    for (const a of links) {
+                      const href = (a.getAttribute('href') || '').trim();
+                      if (href.startsWith('http://') || href.startsWith('https://')) {
+                        items.push({
+                          title: (a.textContent || href).trim().slice(0, 120),
+                          url: href,
+                          folder: t('importedFolder'),
+                        });
+                      }
+                    }
+                    if (items.length > 0) {
+                      window.dispatchEvent(
+                        new CustomEvent('sora-bookmarks-imported', { detail: items })
+                      );
+                      setBrowserImportMsg(`${items.length} ${t('bookmarksImportedDone')}`);
+                    } else {
+                      setBrowserImportMsg(t('importEmptyError'));
+                    }
+                  } catch {
+                    setBrowserImportMsg(t('importEmptyError'));
+                  }
+                }}
+              />
+              <input
+                ref={passwordCsvFileRef}
+                type="file"
+                accept=".csv"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  try {
+                    const text = await file.text();
+                    const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+                    if (lines.length < 2) {
+                      setBrowserImportMsg(t('importEmptyError'));
+                      return;
+                    }
+                    const parseCsvLine = (line: string): string[] => {
+                      const out: string[] = [];
+                      let cur = '';
+                      let inQuotes = false;
+                      for (let i = 0; i < line.length; i += 1) {
+                        const ch = line[i];
+                        if (ch === '"') {
+                          if (inQuotes && line[i + 1] === '"') {
+                            cur += '"';
+                            i += 1;
+                          } else {
+                            inQuotes = !inQuotes;
+                          }
+                        } else if (ch === ',' && !inQuotes) {
+                          out.push(cur);
+                          cur = '';
+                        } else {
+                          cur += ch;
+                        }
+                      }
+                      out.push(cur);
+                      return out.map((s) => s.trim());
+                    };
+                    const header = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
+                    const urlIdx = header.findIndex((h) => h === 'url' || h === 'origin' || h === 'hostname');
+                    const userIdx = header.findIndex((h) => h === 'username' || h === 'user' || h === 'login');
+                    const passIdx = header.findIndex((h) => h === 'password' || h === 'pass');
+                    if (urlIdx < 0 || userIdx < 0 || passIdx < 0) {
+                      setBrowserImportMsg(t('importEmptyError'));
+                      return;
+                    }
+                    let count = 0;
+                    for (let i = 1; i < lines.length; i += 1) {
+                      const cols = parseCsvLine(lines[i]);
+                      const url = cols[urlIdx] || '';
+                      const username = cols[userIdx] || '';
+                      const password = cols[passIdx] || '';
+                      if (!url || !password) continue;
+                      const res = await soraIpc.request<{
+                        passwords?: Array<{ id: string; origin: string; username: string; password: string }>;
+                      }>({
+                        domain: 'password',
+                        payload: { action: 'save', origin: url, username, password },
+                      });
+                      if (res && Array.isArray(res.passwords)) {
+                        setVaultItems(res.passwords);
+                      }
+                      count += 1;
+                    }
+                    setBrowserImportMsg(
+                      count > 0 ? `${count} ${t('passwordsImportedDone')}` : t('importEmptyError')
+                    );
+                  } catch {
+                    setBrowserImportMsg(t('importEmptyError'));
+                  }
+                }}
+              />
+              {/* 1-Click Installed Browser Picker */}
+              {detectedBrowsers.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {detectedBrowsers.map((b) => {
+                      const active = b.id === selectedBrowserId;
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => setSelectedBrowserId(b.id)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                            active
+                              ? 'border-[var(--v-accent-solid)] bg-[var(--v-accent-soft)] text-[var(--v-text)]'
+                              : 'border-white/10 bg-white/[0.04] text-[var(--v-muted)] hover:border-white/25 hover:text-[var(--v-text)]'
+                          }`}
+                        >
+                          <Globe className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />
+                          <span>{b.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={importingBrowser || !selectedBrowserId}
+                      onClick={handleOneClickBrowserImport}
+                      className="sora-accent-gradient inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold shadow-md transition-opacity hover:opacity-90 disabled:opacity-50"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      {importingBrowser ? '...' : t('importBackup')} (Yer İmleri · Geçmiş · Çerezler · Şifreler)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.dispatchEvent(new CustomEvent('sora-open-task-manager'))}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3 py-2 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
+                    >
+                      <Cpu className="h-3.5 w-3.5 text-[#34D399]" />
+                      {t('taskManagerTitle')} (Shift+Esc)
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/[0.06]">
                 <button
                   type="button"
-                  onClick={() => onExportBackup?.(backupPassphrase)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
+                  onClick={() => bookmarkFileRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-[var(--v-muted)] hover:border-[var(--v-accent-solid)] hover:text-[var(--v-text)]"
                 >
-                  {t('exportBackup')}
+                  <Upload className="h-3 w-3" />
+                  {t('importBookmarksHtml')}
                 </button>
                 <button
                   type="button"
-                  onClick={() => onImportBackup?.(backupPassphrase)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
+                  onClick={() => passwordCsvFileRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-[var(--v-muted)] hover:border-[var(--v-accent-solid)] hover:text-[var(--v-text)]"
                 >
-                  {t('importBackup')}
+                  <Lock className="h-3 w-3" />
+                  {t('importPasswordsCsv')}
                 </button>
+                {detectedBrowsers.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new CustomEvent('sora-open-task-manager'))}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
+                  >
+                    <Cpu className="h-3.5 w-3.5 text-[#34D399]" />
+                    {t('taskManagerTitle')} (Shift+Esc)
+                  </button>
+                )}
               </div>
             </div>
 
@@ -990,47 +1148,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               >
                 {t('selectAndConnectDevice')}
               </button>
-            </div>
-
-            {/* Çoklu Pencere, Gizli Pencere & Anında RAM Tasarrufu */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
-              <div>
-                <div className="text-sm font-medium text-[var(--v-text)]">
-                  {t('multiWindowTitle')}
-                </div>
-                <div className="text-xs text-[var(--v-muted)]">
-                  {t('multiWindowDesc')}
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    soraIpc.send({ domain: 'window', payload: { action: 'newWindow', incognito: false } })
-                  }
-                  className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
-                >
-                  {t('newWindowBtn')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    soraIpc.send({ domain: 'window', payload: { action: 'newWindow', incognito: true } })
-                  }
-                  className="rounded-xl border border-purple-400/30 bg-purple-500/15 px-3 py-1.5 text-xs font-medium text-purple-200 hover:border-purple-400/60 hover:bg-purple-500/25"
-                >
-                  {t('incognitoWindowBtn')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    soraIpc.send({ domain: 'tab', payload: { action: 'sleepInactive' } })
-                  }
-                  className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
-                >
-                  {t('sleepTabsBtn')}
-                </button>
-              </div>
             </div>
 
             {/* Widevine DRM (Netflix / Spotify / Disney+) */}
@@ -1163,7 +1280,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="text-sm font-medium text-[var(--v-text)]">
-                    {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.1.5'})
+                    {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.2.2'})
                   </div>
                   <div className="text-xs text-[var(--v-muted)]">
                     {updateProgress

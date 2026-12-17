@@ -9,6 +9,7 @@ import { FindInPageBar } from './components/FindInPageBar';
 import { HidChooserPopover } from './components/HidChooserPopover';
 import { MediaControlPopover } from './components/MediaControlPopover';
 import { PermissionBanner } from './components/PermissionBanner';
+import { TaskManagerModal } from './components/TaskManagerModal';
 import { TopAddressBar } from './components/TopAddressBar';
 import { WebViewport } from './components/WebViewport';
 import { INITIAL_BOOKMARKS, INITIAL_TABS } from './data/defaults';
@@ -295,6 +296,23 @@ export const App: React.FC = () => {
   const [downloadsOpen, setDownloadsOpen] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [taskManagerOpen, setTaskManagerOpen] = useState(false);
+  const [pausedShieldHosts, setPausedShieldHosts] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('sora_paused_shield_hosts');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [forceDarkHosts, setForceDarkHosts] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('sora_force_dark_hosts');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [addressDropdownOpen, setAddressDropdownOpen] = useState(false);
   const [shieldEnabled, setShieldEnabled] = useState(true);
   const [shieldPanelOpen, setShieldPanelOpen] = useState(false);
@@ -700,6 +718,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     const anyOverlayOpen =
       commandPaletteOpen ||
+      taskManagerOpen ||
       addressDropdownOpen ||
       bookmarksOpen ||
       findOpen ||
@@ -714,6 +733,7 @@ export const App: React.FC = () => {
     });
   }, [
     commandPaletteOpen,
+    taskManagerOpen,
     addressDropdownOpen,
     bookmarksOpen,
     findOpen,
@@ -1304,6 +1324,12 @@ export const App: React.FC = () => {
         return;
       }
 
+      if (e.shiftKey && e.key === 'Escape') {
+        e.preventDefault();
+        setTaskManagerOpen((open) => !open);
+        return;
+      }
+
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
 
@@ -1333,8 +1359,55 @@ export const App: React.FC = () => {
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTab.id, handleNewTab]);
+    const onOpenTm = () => setTaskManagerOpen(true);
+    const onBookmarksImported = (ev: Event) => {
+      const items = (ev as CustomEvent<Array<{ title: string; url: string; folder?: string }>>).detail;
+      if (!Array.isArray(items) || items.length === 0) return;
+      for (const item of items) {
+        if (item.url && (item.url.startsWith('http://') || item.url.startsWith('https://'))) {
+          handleSaveBookmark(item.url, item.title || item.url, item.folder || 'İçe Aktarılanlar');
+        }
+      }
+    };
+    window.addEventListener('sora-open-task-manager', onOpenTm);
+    window.addEventListener('sora-bookmarks-imported', onBookmarksImported);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('sora-open-task-manager', onOpenTm);
+      window.removeEventListener('sora-bookmarks-imported', onBookmarksImported);
+    };
+  }, [activeTab.id, handleNewTab, handleSaveBookmark]);
+
+  // Sync persisted paused shield hosts to CEF on mount
+  useEffect(() => {
+    for (const host of pausedShieldHosts) {
+      soraIpc.send({
+        domain: 'shield',
+        payload: { action: 'setSiteEnabled', site: `https://${host}`, enabled: false },
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Re-apply Force Dark Mode when active tab finishes loading on a Force-Dark host
+  const activeHost = useMemo(() => {
+    try {
+      const u = new URL(activeTab.url);
+      return u.hostname.replace(/^www\./, '').toLowerCase();
+    } catch {
+      return '';
+    }
+  }, [activeTab.url]);
+
+  useEffect(() => {
+    if (!activeHost || activeTab.isLoading) return;
+    if (forceDarkHosts.includes(activeHost)) {
+      soraIpc.send({
+        domain: 'tab',
+        payload: { action: 'toggleForceDark', tab_id: activeTab.id, enabled: true },
+      });
+    }
+  }, [activeHost, activeTab.id, activeTab.isLoading, forceDarkHosts]);
 
   const handleInstallUpdate = useCallback(() => {
     if (updateProgress) return;
@@ -1581,6 +1654,59 @@ export const App: React.FC = () => {
               });
             }}
             onDropdownOpenChange={setAddressDropdownOpen}
+            siteShieldPaused={Boolean(activeHost && pausedShieldHosts.includes(activeHost))}
+            onToggleSiteShield={() => {
+              if (!activeHost) return;
+              const currentlyPaused = pausedShieldHosts.includes(activeHost);
+              const nextList = currentlyPaused
+                ? pausedShieldHosts.filter((h) => h !== activeHost)
+                : [...pausedShieldHosts, activeHost];
+              setPausedShieldHosts(nextList);
+              try {
+                localStorage.setItem('sora_paused_shield_hosts', JSON.stringify(nextList));
+              } catch {}
+              soraIpc.send({
+                domain: 'shield',
+                payload: {
+                  action: 'setSiteEnabled',
+                  site: activeTab.url,
+                  enabled: currentlyPaused,
+                },
+              });
+              soraIpc.send({
+                domain: 'tab',
+                payload: { action: 'reload', tab_id: activeTab.id, ignore_cache: false },
+              });
+            }}
+            forceDarkEnabled={Boolean(activeHost && forceDarkHosts.includes(activeHost))}
+            onToggleForceDark={() => {
+              if (!activeHost) return;
+              const currentlyEnabled = forceDarkHosts.includes(activeHost);
+              const nextEnabled = !currentlyEnabled;
+              const nextList = nextEnabled
+                ? [...forceDarkHosts, activeHost]
+                : forceDarkHosts.filter((h) => h !== activeHost);
+              setForceDarkHosts(nextList);
+              try {
+                localStorage.setItem('sora_force_dark_hosts', JSON.stringify(nextList));
+              } catch {}
+              soraIpc.send({
+                domain: 'tab',
+                payload: { action: 'toggleForceDark', tab_id: activeTab.id, enabled: nextEnabled },
+              });
+            }}
+            onToggleReaderMode={() => {
+              soraIpc.send({
+                domain: 'tab',
+                payload: { action: 'toggleReaderMode', tab_id: activeTab.id },
+              });
+            }}
+            onTogglePip={() => {
+              soraIpc.send({
+                domain: 'media',
+                payload: { action: 'togglePip', tab_id: activeTab.id },
+              });
+            }}
           />
 
           <main
@@ -1955,6 +2081,32 @@ export const App: React.FC = () => {
         onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
         onToggleBookmarks={() => setBookmarksOpen((v) => !v)}
         onSleepInactiveTabs={handleSleepInactiveTabs}
+      />
+
+      <TaskManagerModal
+        isOpen={taskManagerOpen}
+        tabs={tabs}
+        activeTabId={activeTab.id}
+        onClose={() => setTaskManagerOpen(false)}
+        onSelectTab={handleSelectTab}
+        onToggleMuteTab={handleToggleMuteTab}
+        onSleepTab={(tabId) => {
+          soraIpc.send({
+            domain: 'tab',
+            payload: { action: 'sleep', tab_id: tabId, thumbnail_data_url: null },
+          });
+          setTabs((prev) =>
+            prev.map((tab) => (tab.id === tabId ? { ...tab, lifecycle: 'sleeping' } : tab))
+          );
+        }}
+        onWakeTab={(tabId) => {
+          soraIpc.send({ domain: 'tab', payload: { action: 'wake', tab_id: tabId } });
+          setTabs((prev) =>
+            prev.map((tab) => (tab.id === tabId ? { ...tab, lifecycle: 'background' } : tab))
+          );
+        }}
+        onCloseTab={handleCloseTab}
+        onSleepInactive={handleSleepInactiveTabs}
       />
     </div>
   );

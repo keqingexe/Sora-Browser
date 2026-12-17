@@ -102,6 +102,8 @@ export type IpcCommand =
   | { domain: 'tab'; payload: { action: 'stopFinding'; tab_id: string } }
   | { domain: 'tab'; payload: { action: 'openDevTools'; tab_id: string } }
   | { domain: 'tab'; payload: { action: 'print'; tab_id: string } }
+  | { domain: 'tab'; payload: { action: 'toggleReaderMode'; tab_id: string } }
+  | { domain: 'tab'; payload: { action: 'toggleForceDark'; tab_id: string; enabled: boolean } }
   | { domain: 'history'; payload: { action: 'recordVisit'; url: string; title: string } }
   | { domain: 'history'; payload: { action: 'togglePinSite'; site_id: string } }
   | { domain: 'history'; payload: { action: 'removeSite'; site_id: string } }
@@ -161,6 +163,9 @@ export type IpcCommand =
       domain: 'settings';
       payload: { action: 'createDesktopShortcut'; url: string; title: string };
     }
+  | { domain: 'settings'; payload: { action: 'getSystemStats' } }
+  | { domain: 'settings'; payload: { action: 'detectBrowsers' } }
+  | { domain: 'settings'; payload: { action: 'importFromBrowser'; browser_id: string } }
   | { domain: 'device'; payload: { action: 'scan'; kind: string } }
   | { domain: 'device'; payload: { action: 'select'; request_id: string; device_id: string } }
   | { domain: 'device'; payload: { action: 'cancel'; request_id: string } }
@@ -547,7 +552,8 @@ class SoraIpcBridge {
         body: JSON.stringify(command),
       });
       if (!res.ok) return null;
-      return (await res.json()) as T;
+      const json = (await res.json()) as { ok?: boolean; data?: T } & T;
+      return (json && typeof json === 'object' && 'data' in json ? json.data : json) as T;
     } catch {
       return null;
     }

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, Clock, Download, Flame, Globe, Loader2, Lock, MonitorDown, Search, Star, X } from 'lucide-react';
+import { BookOpen, Check, Clock, Download, Flame, Globe, Loader2, Lock, MonitorDown, Moon, PictureInPicture2, Search, Shield, ShieldOff, Star, X } from 'lucide-react';
 import type { BrowserTab, HistoryEntry, TopSiteItem } from '../types/browser';
 import type { UpdateProgressInfo, UpdateStatusInfo } from '../ipc/soraBridge';
 import { useTranslation } from '../i18n/LanguageContext';
@@ -21,6 +21,12 @@ interface TopAddressBarProps {
   onOpenCommandPalette: () => void;
   onInspectSsl?: () => void;
   onDropdownOpenChange?: (open: boolean) => void;
+  siteShieldPaused?: boolean;
+  onToggleSiteShield?: () => void;
+  forceDarkEnabled?: boolean;
+  onToggleForceDark?: () => void;
+  onToggleReaderMode?: () => void;
+  onTogglePip?: () => void;
 }
 
 interface OmniboxSuggestion {
@@ -58,6 +64,12 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
   onOpenCommandPalette,
   onInspectSsl,
   onDropdownOpenChange,
+  siteShieldPaused = false,
+  onToggleSiteShield,
+  forceDarkEnabled = false,
+  onToggleForceDark,
+  onToggleReaderMode,
+  onTogglePip,
 }) => {
   const { t } = useTranslation();
   const [focused, setFocused] = useState(false);
@@ -471,6 +483,64 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
                   className="flex h-6 w-6 items-center justify-center rounded-lg bg-[var(--v-accent-soft)] text-[var(--v-accent-to)] transition-colors hover:bg-[var(--v-accent-solid)] hover:text-white"
                 >
                   <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Per-site Shield Whitelist, Reader Mode, Force Dark, PiP (visible on http/https pages) */}
+          {canBookmark && !focused && (
+            <div className="hidden md:flex shrink-0 items-center gap-0.5">
+              {onToggleSiteShield && (
+                <button
+                  type="button"
+                  onClick={onToggleSiteShield}
+                  title={siteShieldPaused ? t('siteShieldResume') : t('siteShieldPause')}
+                  className={`flex h-6 w-6 items-center justify-center rounded-lg transition-colors ${
+                    siteShieldPaused
+                      ? 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/25'
+                      : 'text-emerald-400/80 hover:bg-white/[0.08] hover:text-emerald-300'
+                  }`}
+                >
+                  {siteShieldPaused ? (
+                    <ShieldOff className="h-3.5 w-3.5" />
+                  ) : (
+                    <Shield className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              )}
+              {onToggleReaderMode && (
+                <button
+                  type="button"
+                  onClick={onToggleReaderMode}
+                  title={t('readerMode')}
+                  className="flex h-6 w-6 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)]"
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                </button>
+              )}
+              {onToggleForceDark && (
+                <button
+                  type="button"
+                  onClick={onToggleForceDark}
+                  title={t('forceDarkMode')}
+                  className={`flex h-6 w-6 items-center justify-center rounded-lg transition-colors ${
+                    forceDarkEnabled
+                      ? 'bg-[var(--v-accent-soft)] text-[var(--v-accent-to)]'
+                      : 'text-[var(--v-muted)] hover:bg-white/[0.08] hover:text-[var(--v-text)]'
+                  }`}
+                >
+                  <Moon className="h-3.5 w-3.5" />
+                </button>
+              )}
+              {onTogglePip && (
+                <button
+                  type="button"
+                  onClick={onTogglePip}
+                  title={t('pictureInPicture')}
+                  className="flex h-6 w-6 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)]"
+                >
+                  <PictureInPicture2 className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>

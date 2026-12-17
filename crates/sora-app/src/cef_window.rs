@@ -1265,6 +1265,40 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 }
                 sync_cef_layout_and_tabs();
             }
+            TabCommand::ToggleReaderMode { tab_id } => {
+                let js = sora_reader_mode_script();
+                CEF_STATE.with(|c| {
+                    let st = c.borrow();
+                    let target = st
+                        .tab_views
+                        .get(&tab_id)
+                        .or_else(|| st.tab_views.get(&st.active_tab_id));
+                    if let Some(bv) = target {
+                        if let Some(frame) = bv.browser().and_then(|b| b.main_frame()) {
+                            let code = CefString::from(js);
+                            let u = CefString::from("");
+                            frame.execute_java_script(Some(&code), Some(&u), 0);
+                        }
+                    }
+                });
+            }
+            TabCommand::ToggleForceDark { tab_id, enabled } => {
+                let js = sora_force_dark_script(enabled);
+                CEF_STATE.with(|c| {
+                    let st = c.borrow();
+                    let target = st
+                        .tab_views
+                        .get(&tab_id)
+                        .or_else(|| st.tab_views.get(&st.active_tab_id));
+                    if let Some(bv) = target {
+                        if let Some(frame) = bv.browser().and_then(|b| b.main_frame()) {
+                            let code = CefString::from(js.as_str());
+                            let u = CefString::from("");
+                            frame.execute_java_script(Some(&code), Some(&u), 0);
+                        }
+                    }
+                });
+            }
             _ => {}
         },
             IpcCommand::Password(pw_cmd) => match pw_cmd {
@@ -1298,6 +1332,10 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 _ => {}
             },
             IpcCommand::Media(media_cmd) => {
+            let native_mute: Option<(String, bool)> = match &media_cmd {
+                MediaCommand::SetMuted { tab_id, muted } => Some((tab_id.clone(), *muted)),
+                _ => None,
+            };
             let (tab_id, js) = match media_cmd {
                 MediaCommand::SetVolumeBoost {
                     tab_id,
@@ -1328,6 +1366,20 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 }
                 _ => (None, String::new()),
             };
+            if let Some((mute_tab_id, muted)) = native_mute {
+                CEF_STATE.with(|c| {
+                    let st = c.borrow();
+                    let target = st
+                        .tab_views
+                        .get(&mute_tab_id)
+                        .or_else(|| st.tab_views.get(&st.active_tab_id));
+                    if let Some(bv) = target {
+                        if let Some(host) = bv.browser().and_then(|b| b.host()) {
+                            host.set_audio_muted(if muted { 1 } else { 0 });
+                        }
+                    }
+                });
+            }
             if !js.is_empty() {
                 CEF_STATE.with(|c| {
                     let st = c.borrow();
@@ -1502,6 +1554,38 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 std::thread::spawn(move || {
                     let cert = sora_cef::inspect_site_ssl(&url);
                     emit_cef_ui_event("ui", json!({ "type": "site-ssl-info", "cert": cert }));
+                });
+            }
+            SettingsCommand::ImportFromBrowser { browser_id } => {
+                // Inject readable cookies from the chosen browser into CEF's live CookieManager
+                std::thread::spawn(move || {
+                    if let Ok(storage) = sora_storage::SqliteStorage::open_in_memory() {
+                        if let Ok(report) =
+                            sora_storage::browser_import::import_from_browser(&storage, &browser_id)
+                        {
+                            if let Some(manager) = cef::cookie_manager_get_global_manager(None) {
+                                for c in report.cookies {
+                                    let host_clean = c.host.trim_start_matches('.');
+                                    if host_clean.is_empty() {
+                                        continue;
+                                    }
+                                    let scheme = if c.is_secure { "https" } else { "http" };
+                                    let url_str = format!("{scheme}://{host_clean}{}", c.path);
+                                    let url_cef = CefString::from(url_str.as_str());
+                                    let cookie = Cookie {
+                                        name: CefString::from(c.name.as_str()),
+                                        value: CefString::from(c.value.as_str()),
+                                        domain: CefString::from(c.host.as_str()),
+                                        path: CefString::from(c.path.as_str()),
+                                        secure: if c.is_secure { 1 } else { 0 },
+                                        httponly: if c.is_http_only { 1 } else { 0 },
+                                        ..Default::default()
+                                    };
+                                    let _ = manager.set_cookie(Some(&url_cef), Some(&cookie), None);
+                                }
+                            }
+                        }
+                    }
                 });
             }
             SettingsCommand::GetNotificationPermissions => {
@@ -1789,17 +1873,38 @@ wrap_app! {
                 ("enable-smooth-scrolling", None),
                 ("autoplay-policy", Some("no-user-gesture-required")),
                 ("disable-blink-features", Some("AutomationControlled")),
-                ("ignore-gpu-blocklist", None),
-                ("enable-gpu-rasterization", None),
-                ("enable-zero-copy", None),
-                ("enable-webgl", None),
-                ("enable-accelerated-2d-canvas", None),
                 (
                     "disable-features",
                     Some("Vulkan,WaylandColorManagement,GlicActor,ActorUi,ThirdPartyStoragePartitioning,TrackingProtection3pcd"),
                 ),
                 ("disable-background-mode", None),
             ];
+            // Auto-detect Widevine CDM (UserData/WidevineCdm or system Chrome/Brave/Edge)
+            let widevine_dir = resolve_user_data_dir().join("WidevineCdm");
+            let widevine_bin = if cfg!(target_os = "windows") {
+                widevine_dir.join("widevinecdm.dll")
+            } else {
+                widevine_dir.join("libwidevinecdm.so")
+            };
+            let widevine_nested = if cfg!(target_os = "windows") {
+                widevine_dir.join("_platform_specific").join("win_x64").join("widevinecdm.dll")
+            } else {
+                widevine_dir.join("_platform_specific").join("linux_x64").join("libwidevinecdm.so")
+            };
+            let active_widevine_path = if widevine_bin.exists() {
+                Some(widevine_bin)
+            } else if widevine_nested.exists() {
+                Some(widevine_nested)
+            } else {
+                None
+            };
+            let widevine_path_str = active_widevine_path
+                .as_ref()
+                .map(|p| p.display().to_string());
+            if let Some(ref wv) = widevine_path_str {
+                switches.push(("enable-widevine-cdm", None));
+                switches.push(("widevine-cdm-path", Some(wv.as_str())));
+            }
             #[cfg(target_os = "linux")]
             {
                 let sandbox_enabled = std::env::var("SORA_ENABLE_SANDBOX").as_deref() == Ok("1");
@@ -1810,12 +1915,11 @@ wrap_app! {
                 }
                 switches.push(("disable-gpu-sandbox", None));
                 switches.push(("disable-dev-shm-usage", None));
-                switches.push(("use-gl", Some("angle")));
-                switches.push(("use-angle", Some("gl")));
-                switches.push((
-                    "enable-features",
-                    Some("CanvasOopRasterization,AcceleratedVideoDecodeLinuxGL"),
-                ));
+                // Universal Linux video stability across NVIDIA, AMD, and Intel GPUs:
+                // avoids blank/white VAAPI & DMA-BUF video textures on YouTube while keeping
+                // Chromium's native hardware GPU compositing & WebGL active.
+                switches.push(("disable-accelerated-video-decode", None));
+                switches.push(("disable-gpu-memory-buffer-video-frames", None));
                 if let Ok(custom_ozone) = std::env::var("SORA_OZONE_PLATFORM") {
                     if !custom_ozone.trim().is_empty() {
                         let k = CefString::from("ozone-platform");
@@ -4230,4 +4334,108 @@ pub fn run_cef_main() -> Result<(), String> {
         let _ = std::fs::remove_dir_all(&cache_dir);
     }
     std::process::exit(0);
+}
+
+fn sora_force_dark_script(enabled: bool) -> String {
+    if enabled {
+        r#"(function(){
+  var id = '__sora_force_dark__';
+  if (document.getElementById(id)) return;
+  var st = document.createElement('style');
+  st.id = id;
+  st.textContent = 'html { filter: invert(0.92) hue-rotate(180deg) !important; background: #111 !important; } img, video, picture, canvas, svg, iframe, [style*="background-image"] { filter: invert(1) hue-rotate(180deg) !important; }';
+  (document.head || document.documentElement).appendChild(st);
+})();"#.to_string()
+    } else {
+        r#"(function(){
+  var el = document.getElementById('__sora_force_dark__');
+  if (el) el.remove();
+})();"#.to_string()
+    }
+}
+
+fn sora_reader_mode_script() -> &'static str {
+    r#"(function(){
+  var id = '__sora_reader_overlay__';
+  var existing = document.getElementById(id);
+  if (existing) {
+    existing.remove();
+    document.documentElement.style.overflow = '';
+    return;
+  }
+  var title = (document.querySelector('h1') && document.querySelector('h1').innerText.trim()) || document.title || location.hostname;
+  var source = document.querySelector('article') || document.querySelector('main') || document.querySelector('[role="main"]') || document.body;
+  var clone = source.cloneNode(true);
+  clone.querySelectorAll('script,style,noscript,iframe,nav,aside,footer,header,form,button,input,select,textarea,[aria-hidden="true"],.ad,.ads,.advertisement,.cookie,.banner,.popup,.modal').forEach(function(n){ n.remove(); });
+  var blocks = [];
+  clone.querySelectorAll('h1,h2,h3,h4,p,blockquote,pre,ul,ol,figure,img').forEach(function(el){
+    if (el.tagName === 'IMG') {
+      if (el.src && (el.naturalWidth === 0 || el.naturalWidth > 220)) {
+        blocks.push('<img src="' + el.src.replace(/"/g,'&quot;') + '" style="max-width:100%;height:auto;border-radius:12px;margin:20px auto;display:block;" />');
+      }
+      return;
+    }
+    var txt = (el.innerText || '').trim();
+    if (txt.length < 25 && !/^H[1-4]$/.test(el.tagName)) return;
+    if (el.tagName === 'PRE') {
+      blocks.push('<pre style="padding:14px;border-radius:10px;overflow:auto;background:rgba(128,128,128,0.14);font-size:0.88em;line-height:1.5;">' + txt.replace(/</g,'&lt;') + '</pre>');
+    } else if (/^H[1-4]$/.test(el.tagName)) {
+      blocks.push('<' + el.tagName.toLowerCase() + ' style="margin:1.3em 0 0.5em;line-height:1.3;font-weight:700;">' + txt.replace(/</g,'&lt;') + '</' + el.tagName.toLowerCase() + '>');
+    } else if (el.tagName === 'BLOCKQUOTE') {
+      blocks.push('<blockquote style="border-left:3px solid #a855f7;margin:1.2em 0;padding:4px 16px;opacity:0.88;font-style:italic;">' + txt.replace(/</g,'&lt;') + '</blockquote>');
+    } else {
+      blocks.push('<p style="margin:0 0 1.05em;">' + txt.replace(/</g,'&lt;') + '</p>');
+    }
+  });
+  if (blocks.length === 0) {
+    var fallback = (clone.innerText || '').split(/\n{2,}/).map(function(p){ return p.trim(); }).filter(function(p){ return p.length > 20; });
+    blocks = fallback.map(function(p){ return '<p style="margin:0 0 1.05em;">' + p.replace(/</g,'&lt;') + '</p>'; });
+  }
+  var words = blocks.join(' ').replace(/<[^>]+>/g,' ').split(/\s+/).filter(Boolean).length;
+  var mins = Math.max(1, Math.round(words / 220));
+  var overlay = document.createElement('div');
+  overlay.id = id;
+  overlay.setAttribute('data-theme', 'dark');
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;overflow-y:auto;background:#111019;color:#e8e6f0;font-family:Georgia,serif;transition:background .2s,color .2s;padding:0 20px 80px;';
+  var fontSize = 19;
+  var bar = document.createElement('div');
+  bar.style.cssText = 'position:sticky;top:0;z-index:2;max-width:740px;margin:0 auto 28px;padding:14px 0;display:flex;align-items:center;justify-content:space-between;gap:8px;backdrop-filter:blur(12px);border-bottom:1px solid rgba(168,85,247,0.22);font-family:system-ui,-apple-system,sans-serif;';
+  bar.innerHTML = '<div style="font-size:12px;opacity:.75;font-weight:600;letter-spacing:.03em;">SORA READER · ~' + mins + ' dk</div>' +
+    '<div style="display:flex;align-items:center;gap:6px;">' +
+    '<button data-act="dec" style="padding:5px 10px;border-radius:8px;border:1px solid rgba(168,85,247,.3);background:rgba(168,85,247,.12);color:inherit;cursor:pointer;font-size:13px;">A-</button>' +
+    '<button data-act="inc" style="padding:5px 10px;border-radius:8px;border:1px solid rgba(168,85,247,.3);background:rgba(168,85,247,.12);color:inherit;cursor:pointer;font-size:13px;">A+</button>' +
+    '<button data-act="dark" style="padding:5px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:#1a1826;color:#eee;cursor:pointer;font-size:12px;">Dark</button>' +
+    '<button data-act="sepia" style="padding:5px 9px;border-radius:8px;border:1px solid rgba(120,90,40,.3);background:#f4ecd8;color:#3d2f1d;cursor:pointer;font-size:12px;">Sepia</button>' +
+    '<button data-act="light" style="padding:5px 9px;border-radius:8px;border:1px solid rgba(0,0,0,.15);background:#ffffff;color:#18181b;cursor:pointer;font-size:12px;">Light</button>' +
+    '<button data-act="close" style="padding:5px 11px;border-radius:8px;border:none;background:#a855f7;color:#fff;cursor:pointer;font-size:12px;font-weight:600;">✕</button>' +
+    '</div>';
+  var art = document.createElement('article');
+  art.style.cssText = 'max-width:740px;margin:0 auto;font-size:' + fontSize + 'px;line-height:1.78;';
+  art.innerHTML = '<h1 style="font-size:1.9em;line-height:1.25;margin:0 0 12px;font-weight:800;">' + title.replace(/</g,'&lt;') + '</h1>' +
+    '<div style="font-size:13px;opacity:.6;margin-bottom:28px;font-family:system-ui,sans-serif;">' + location.hostname + '</div>' +
+    blocks.join('');
+  overlay.appendChild(bar);
+  overlay.appendChild(art);
+  bar.addEventListener('click', function(e){
+    var btn = e.target.closest('button');
+    if (!btn) return;
+    var act = btn.getAttribute('data-act');
+    if (act === 'close') { overlay.remove(); document.documentElement.style.overflow = ''; }
+    else if (act === 'inc') { fontSize = Math.min(30, fontSize + 2); art.style.fontSize = fontSize + 'px'; }
+    else if (act === 'dec') { fontSize = Math.max(13, fontSize - 2); art.style.fontSize = fontSize + 'px'; }
+    else if (act === 'dark') { overlay.style.background = '#111019'; overlay.style.color = '#e8e6f0'; }
+    else if (act === 'sepia') { overlay.style.background = '#f4ecd8'; overlay.style.color = '#3b2e1e'; }
+    else if (act === 'light') { overlay.style.background = '#fafafa'; overlay.style.color = '#18181b'; }
+  });
+  var onKey = function(e){
+    if (e.key === 'Escape') {
+      overlay.remove();
+      document.documentElement.style.overflow = '';
+      window.removeEventListener('keydown', onKey);
+    }
+  };
+  window.addEventListener('keydown', onKey);
+  document.documentElement.style.overflow = 'hidden';
+  document.documentElement.appendChild(overlay);
+})();"#
 }

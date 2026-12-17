@@ -33,12 +33,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y librsvg2-bin libssl-dev pkg-config dpkg-dev rpm bzip2
 
-      - name: Download CEF 144 Linux Minimal
+      - name: Download CEF 144 Linux Minimal (Codec-enabled if available, else Spotify CDN)
         run: |
           mkdir -p "$RUNNER_TEMP/cef" "$RUNNER_TEMP/cef-dl"
           ARCHIVE="cef_binary_${CEF_VERSION_FULL}_linux64_minimal.tar.bz2"
           ENCODED="${ARCHIVE//+/%2B}"
-          curl -fL "https://cef-builds.spotifycdn.com/${ENCODED}" -o "$RUNNER_TEMP/cef-dl/cef.tar.bz2"
+          CODEC_URL="https://github.com/${{ github.repository }}/releases/download/cef-144-codecs/${ENCODED}"
+          SPOTIFY_URL="https://cef-builds.spotifycdn.com/${ENCODED}"
+          if curl -fL "$CODEC_URL" -o "$RUNNER_TEMP/cef-dl/cef.tar.bz2"; then
+            echo "Using codec-enabled CEF 144 build (H.264/AAC/Widevine)!"
+          else
+            echo "Codec-enabled CEF release not found yet; falling back to Spotify CDN."
+            curl -fL "$SPOTIFY_URL" -o "$RUNNER_TEMP/cef-dl/cef.tar.bz2"
+          fi
           tar -xjf "$RUNNER_TEMP/cef-dl/cef.tar.bz2" -C "$RUNNER_TEMP/cef-dl" --strip-components=1
           cp -rf "$RUNNER_TEMP/cef-dl/Release/"* "$RUNNER_TEMP/cef-dl/Resources/"* "$RUNNER_TEMP/cef/"
           printf '{"type":"minimal","name":"%s","sha1":"0000000000000000000000000000000000000000"}\n' "$ARCHIVE" > "$RUNNER_TEMP/cef/archive.json"
@@ -250,7 +257,7 @@ jobs:
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Download CEF 144 Windows Minimal
+      - name: Download CEF 144 Windows Minimal (Codec-enabled if available, else Spotify CDN)
         shell: pwsh
         run: |
           $cefDir = "$env:RUNNER_TEMP\cef"
@@ -258,7 +265,15 @@ jobs:
           New-Item -ItemType Directory -Force -Path $cefDir, $dlDir | Out-Null
           $archive = "cef_binary_$($env:CEF_VERSION_FULL)_windows64_minimal.tar.bz2"
           $encoded = $archive.Replace('+', '%2B')
-          curl.exe -fL "https://cef-builds.spotifycdn.com/$encoded" -o "$dlDir\cef.tar.bz2"
+          $codecUrl = "https://github.com/${{ github.repository }}/releases/download/cef-144-codecs/$encoded"
+          $spotifyUrl = "https://cef-builds.spotifycdn.com/$encoded"
+          curl.exe -fL "$codecUrl" -o "$dlDir\cef.tar.bz2"
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "Codec-enabled CEF release not found yet; falling back to Spotify CDN."
+            curl.exe -fL "$spotifyUrl" -o "$dlDir\cef.tar.bz2"
+          } else {
+            Write-Host "Using codec-enabled CEF 144 build (H.264/AAC/Widevine)!"
+          }
           tar.exe -xjf "$dlDir\cef.tar.bz2" -C "$dlDir" --strip-components=1
           Copy-Item -Recurse -Force "$dlDir\*" "$cefDir\"
           Copy-Item -Recurse -Force "$dlDir\Release\*" "$cefDir\"
