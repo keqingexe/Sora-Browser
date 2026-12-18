@@ -8,7 +8,7 @@
 
 [![Lisans](https://img.shields.io/badge/Lisans-GPL--3.0-10B981?style=for-the-badge)](./LICENSE)
 [![Kaynak](https://img.shields.io/badge/Kaynak-A%C3%A7%C4%B1k%20Kaynak-8B5CF6?style=for-the-badge)](#lisans--dağıtım)
-[![Platformlar](https://img.shields.io/badge/Platformlar-Windows%20%7C%20Linux-FF9966?style=for-the-badge)](#kurulum)
+[![Platform](https://img.shields.io/badge/Platform-Linux-FF9966?style=for-the-badge)](#kurulum)
 [![Diller](https://img.shields.io/badge/Dil-24%20Dil%20%2B%20RTL-10B981?style=for-the-badge)](#yerelleştirme--erişilebilirlik)
 [![Donanım](https://img.shields.io/badge/Web%20S%C3%BCr%C3%BCc%C3%BCleri-WebHID%20%7C%20WebUSB%20%7C%20WebSerial%20%7C%20WebBT-38BDF8?style=for-the-badge)](#web-donanım-sürücüleri)
 
@@ -30,26 +30,23 @@ Geliştirici: **[Yuheng Keqing (`@keqingexe`)](https://github.com/keqingexe)**
 
 ## Kurulum
 
-### Windows
-1. [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasından `Sora-Browser-*-Setup.exe` kurulum dosyasını indirin.
-2. Kurulumu çalıştırın ve **Ayarlar** bölümünden **Sora Browser**'ı varsayılan tarayıcınız olarak ayarlayın.
-   > **Windows SmartScreen Notu:** Sora Browser bağımsız ve açık kaynaklı bir proje olduğu için ücretli EV kod imzası sertifikası bulunmaz; ilk çalıştırmada Windows *"Bilgisayarınız korundu"* uyarısı gösterebilir. **Ek bilgi → Yine de çalıştır** seçeneğiyle güvenle kurabilirsiniz (tüm sürümler doğrudan bu repodan GitHub Actions ile şeffaf biçimde derlenir).
+Resmi Linux paketleri doğrudan [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasında yayınlanır.
 
-### Linux (Ubuntu / Debian — `.deb`)
+### Ubuntu / Debian (`.deb`)
 1. [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasından `Sora-Browser-*-linux-amd64.deb` paketini indirin.
 2. Terminal üzerinden kurun:
    ```bash
    sudo apt install ./Sora-Browser-*-linux-amd64.deb
    ```
 
-### Linux (Fedora / RHEL / openSUSE — `.rpm`)
+### Fedora / RHEL / openSUSE (`.rpm`)
 1. [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasından `Sora-Browser-*-linux-x86_64.rpm` paketini indirin.
 2. Terminal üzerinden kurun:
    ```bash
    sudo dnf install ./Sora-Browser-*-linux-x86_64.rpm
    ```
 
-### Linux (Arch Linux / Diğer Dağıtımlar — AppImage)
+### Arch Linux ve Diğer Dağıtımlar (`.AppImage`)
 1. [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasından `Sora-Browser-*-x86_64.AppImage` dosyasını indirin.
 2. Kalıcı bir klasöre taşıyıp çalıştırılabilir hale getirin:
    ```bash
@@ -58,8 +55,8 @@ Geliştirici: **[Yuheng Keqing (`@keqingexe`)](https://github.com/keqingexe)**
    chmod +x ~/Applications/SoraBrowser.AppImage
    ```
 3. **Varsayılan Tarayıcı & Uygulama Menüsü Entegrasyonu:**
-   - **Sora Browser → Ayarlar** bölümünü açın ve **Varsayılan Yap** butonuna tıklayın (uygulama yolunun geçerli kalması için önce `.AppImage` dosyasını kalıcı klasörüne taşıdığınızdan emin olun).
-   - *Arch / Wayland kullanıcıları için ipucu:* AppImage dosyasını uygulama menünüze temiz biçimde entegre etmek için **Gear Lever** veya **AppImageLauncher** da kullanabilirsiniz.
+   - **Sora Browser → Ayarlar** bölümünü açıp **Varsayılan Yap** butonuna tıklayın (yolun geçerli kalması için önce `.AppImage` dosyasını kalıcı klasörüne taşıyın).
+   - *Arch / Wayland kullanıcıları için ipucu:* AppImage dosyasını uygulama menünüze entegre etmek için **Gear Lever** veya **AppImageLauncher** da kullanabilirsiniz.
 
 ---
 
@@ -67,17 +64,17 @@ Geliştirici: **[Yuheng Keqing (`@keqingexe`)](https://github.com/keqingexe)**
 
 | Alan | Yetenekler |
 | :--- | :--- |
-| **Zen Arayüz & Canlı Temalar** | Yüzen görünüm çerçevesi, daraltılabilir animasyonlu yan menü, kompakt yan menü modu, satır içi otomatik tamamlamalı üst adres çubuğu, hızlı komut paleti (`Ctrl+K`) ve anında değiştirilebilen 4 tema (*Midnight Ember & Electric Coral*, *Cyber Violet & Amethyst*, *Emerald & Liquid Gold*, *Zen Noir & Cream*). |
-| **Kesintisiz Çoklu Sekme Deneyimi** | Sürükle-bırak sıralanabilir dikey sekme listesi, sekmeler arası geçişte arka plandaki YouTube/müzik oynatımını sıfırlamayan sekme izolasyonu ve son sekme kapatıldığında temiz tek sekme düzeni. |
-| **Sabitlenmiş Sekmeler & Yer İmleri** | Yanlışlıkla kapatma korumalı yatay **Zen Sabitlenmiş Sekmeler** ızgarası, sağ tıkla sabitleme/kaldırma, adres çubuğu yıldız (`★`) klasör seçicisi, satır içi yer imi yeniden adlandırma ve açılır/kapanır **Yer İmleri & Klasörler** çekmecesi. |
-| **Gizlilik Kalkanı & Reklam Engelleyici** | Yerleşik reklam, izleyici, telemetri ve kripto-madenci engelleme; URL takip parametresi temizleyici (`utm_*`, `fbclid`, `gclid` vb.); sekmeye özel canlı engelleme sayacı ve kategori dağılımı (*Reklam / İzleyici / Telemetri*); site bazlı kalkan aç/kapa ve YouTube reklam koruması. |
-| **Güvenlik, Sertifikalar & Yedekleme** | Otomatik HTTPS-Only yükseltme, WebRTC IP sızıntısı koruması, 3. taraf çerez engelleme, Global Privacy Control (`Sec-GPC`), adres çubuğundan açılan **SSL/TLS Sertifika Görüntüleyici**, şifreli yer imi & geçmiş yedekleme ve tek tıkla Tarama Verilerini Temizleme. |
-| **Yüzen Medya & Ses Motoru** | Sayfa düzenini kaydırmadan doğrudan üst katmanda açılan şeffaf medya kontrol paneli — **%0–%300 Ses Yükseltici**, **150Hz Bas Güçlendirme**, Saf Ses modu, PiP Pencere (Resim İçinde Resim) ve oynatma kontrolleri. |
-| **Chrome Web Mağazası Eklentileri** | Chrome Web Mağazası sayfalarında tek tıkla **"Sora'ya Kur (.crx)"** algılama, URL/ID ile doğrudan kurulum veya yerel `.crx` yükleme — eklenti arayüzleri ve içerik betiği desteğiyle birlikte. |
+| **Zen Arayüz & Canlı Temalar** | Yüzen görünüm çerçevesi, daraltılabilir animasyonlu yan menü, kompakt mod, satır içi otomatik tamamlamalı üst adres çubuğu, hızlı komut paleti (`Ctrl+K`) ve anında değiştirilebilen 4 tema (*Midnight Ember & Electric Coral*, *Cyber Violet & Amethyst*, *Emerald & Liquid Gold*, *Zen Noir & Cream*). |
+| **Sekmeler, Çalışma Alanları & Bellek Tasarrufu** | Sürükle-bırak sıralanabilir dikey sekmeler, çalışma alanları, kalıcı sabitlenmiş sekmeler, bellek kullanımını düşük tutan otomatik sekme uyutma, çoklu pencere (`Ctrl+N`), gizli pencere (`Ctrl+Shift+N`) ve canlı Görev Yöneticisi (`Shift+Esc`). |
+| **Okuma & Gezinme Konforu** | Dikkat dağıtmayan yerleşik **Okuyucu Modu**, açık renkli siteler için site bazlı **Akıllı Karanlık Mod** ve yerleşik **PDF**, **DOCX** ile yerel medya/dosya görüntüleyicileri. |
+| **Gizlilik Kalkanı & Reklam Engelleyici** | Yerleşik reklam, izleyici, telemetri ve kripto-madenci engelleme; URL takip parametresi temizleyici (`utm_*`, `fbclid`, `gclid` vb.); sekmeye özel canlı engelleme sayacı ve tek tıkla site bazlı kalkan yönetimi. |
+| **Güvenlik & Şifre Kasası** | Otomatik kaydetme ve doldurma destekli şifreli yerel **Şifre Yöneticisi**, HTTPS-Only yükseltme, WebRTC IP sızıntısı koruması, 3. taraf çerez engelleme, tıklanabilir **SSL/TLS Sertifika Görüntüleyici**, sertifika yöneticisi ve tek tıkla tarama verisi temizleme. |
+| **Kolay Geçiş** | Chrome, Firefox, Brave, Zen, Edge, Chromium, Vivaldi veya Opera'daki yer imlerinizi, geçmişinizi, çerezlerinizi ve kayıtlı girişlerinizi tek tıkla Sora'ya aktarın. |
+| **Medya, Kodekler & Ses Motoru** | Geniş web medya desteği ve Widevine DRM uyumluluğunun yanında; **%0–%300 Ses Yükseltici**, **150Hz Bas Güçlendirme**, Saf Ses modu, sekme susturma ve Resim İçinde Resim (PiP) sunan yüzen medya paneli. |
+| **Chrome Web Mağazası Eklentileri** | Chrome Web Mağazası'ndan `.crx` eklenti kurulumu, URL/ID ile doğrudan yükleme veya yerel `.crx` paket desteği. |
 | **Web Donanım Sürücüleri** | **WebHID**, **WebUSB**, **WebSerial** ve **WebBluetooth** desteğiyle tarayıcı tabanlı klavye, fare ve çevre birimi yapılandırıcılarıyla doğrudan uyumlu. |
-| **Akıllı Otomatik Güncelleyici** | Kurulum türünüzü (`.AppImage`, `.deb` veya `Setup.exe`) otomatik algılayıp her 10 dakikada bir güncellemeleri kontrol eder — yalnızca yeni sürüm çıktığında üst çubukta tek tıkla güncelleme ve yeniden başlatma butonu gösterir. |
-| **Site Bildirimleri & Modern Ses** | Modern kristal bildirim sesi ve **Ayarlar** üzerinden site bazlı bildirim izni yönetimi. |
-| **24 Dil Desteği + RTL** | İlk açılışta işletim sistemi dilini otomatik algılama, Arapça için tam sağdan sola (RTL) yerleşim ve 24 tam çevrilmiş dil arasında yeniden başlatmadan anında geçiş. |
+| **Akıllı Otomatik Güncelleyici** | Kurulum türünüzü (`.AppImage`, `.deb` veya `.rpm`) otomatik algılar ve yeni sürüm çıktığında üst çubukta tek tıkla güncelleme imkânı sunar. |
+| **24 Dil Desteği + RTL** | İlk açılışta sistem dilini otomatik algılama, Arapça için tam sağdan sola (RTL) yerleşim ve 24 tam çevrilmiş dil arasında yeniden başlatmadan anında geçiş. |
 
 ---
 

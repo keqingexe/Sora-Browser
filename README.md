@@ -8,7 +8,7 @@
 
 [![License](https://img.shields.io/badge/License-GPL--3.0-10B981?style=for-the-badge)](./LICENSE)
 [![Source](https://img.shields.io/badge/Source-Open--Source-8B5CF6?style=for-the-badge)](#license--distribution)
-[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux-FF9966?style=for-the-badge)](#installation)
+[![Platform](https://img.shields.io/badge/Platform-Linux-FF9966?style=for-the-badge)](#installation)
 [![Languages](https://img.shields.io/badge/Languages-24%20Languages%20%2B%20RTL-10B981?style=for-the-badge)](#localization--accessibility)
 [![Hardware](https://img.shields.io/badge/Web%20Drivers-WebHID%20%7C%20WebUSB%20%7C%20WebSerial%20%7C%20WebBT-38BDF8?style=for-the-badge)](#web-hardware-drivers)
 
@@ -30,26 +30,23 @@ Created and maintained by **[Yuheng Keqing (`@keqingexe`)](https://github.com/ke
 
 ## Installation
 
-### Windows
-1. Download `Sora-Browser-*-Setup.exe` from the [Releases](https://github.com/keqingexe/Sora-Browser/releases) page.
-2. Run the installer and set **Sora Browser** as your default browser from **Settings**.
-   > **Note on Windows SmartScreen:** Because Sora Browser is an independent open-source project without a paid EV code-signing certificate, Windows Defender SmartScreen may show *"Windows protected your PC"* on first launch. Click **More info → Run anyway** (all builds are compiled transparently from this repository via GitHub Actions).
+Official Linux builds are published on the [Releases](https://github.com/keqingexe/Sora-Browser/releases) page.
 
-### Linux (Ubuntu / Debian — `.deb`)
+### Ubuntu / Debian (`.deb`)
 1. Download `Sora-Browser-*-linux-amd64.deb` from [Releases](https://github.com/keqingexe/Sora-Browser/releases).
 2. Install via terminal:
    ```bash
    sudo apt install ./Sora-Browser-*-linux-amd64.deb
    ```
 
-### Linux (Fedora / RHEL / openSUSE — `.rpm`)
+### Fedora / RHEL / openSUSE (`.rpm`)
 1. Download `Sora-Browser-*-linux-x86_64.rpm` from [Releases](https://github.com/keqingexe/Sora-Browser/releases).
 2. Install via terminal:
    ```bash
    sudo dnf install ./Sora-Browser-*-linux-x86_64.rpm
    ```
 
-### Linux (Arch Linux / Other Distros — AppImage)
+### Arch Linux & Other Distros (`.AppImage`)
 1. Download `Sora-Browser-*-x86_64.AppImage` from [Releases](https://github.com/keqingexe/Sora-Browser/releases).
 2. Move it to a permanent directory and make it executable:
    ```bash
@@ -58,8 +55,8 @@ Created and maintained by **[Yuheng Keqing (`@keqingexe`)](https://github.com/ke
    chmod +x ~/Applications/SoraBrowser.AppImage
    ```
 3. **Default Browser & Menu Integration:**
-   - Open **Sora Browser → Settings** and click **Set as Default** (make sure the `.AppImage` is in its permanent folder first so the launcher path stays valid).
-   - *Tip for Arch / Wayland users:* You can also integrate the AppImage cleanly into your application menu with **Gear Lever** or **AppImageLauncher**.
+   - Open **Sora Browser → Settings** and click **Set as Default** (move the `.AppImage` to its permanent folder first so the launcher path stays valid).
+   - *Tip for Arch / Wayland users:* You can also integrate the AppImage into your application menu with **Gear Lever** or **AppImageLauncher**.
 
 ---
 
@@ -68,16 +65,16 @@ Created and maintained by **[Yuheng Keqing (`@keqingexe`)](https://github.com/ke
 | Area | Highlights |
 | :--- | :--- |
 | **Zen Interface & Live Themes** | Floating viewport frame, collapsible animated sidebar, compact sidebar mode, animated omnibox with inline autocomplete, quick command palette (`Ctrl+K`), and 4 live switchable themes (*Midnight Ember & Electric Coral*, *Cyber Violet & Amethyst*, *Emerald & Liquid Gold*, *Zen Noir & Cream*). |
-| **Seamless Multi-Tab Experience** | Smooth vertical tab list with drag-to-reorder, automatic background preservation so music and YouTube videos never reload or stutter when switching tabs, and clean single-tab reset when closing the last tab. |
-| **Pinned Tabs & Bookmarks** | Persistent horizontal **Zen Pinned Tabs** grid with accidental-close protection, right-click pin/unpin controls, one-click address bar star (`★`) folder picker, inline bookmark renaming, and a collapsible **Bookmarks & Folders** drawer. |
-| **Privacy Shield & AdBlocker** | Built-in ad, tracker, telemetry, and crypto-miner blocking; automatic tracking parameter cleanup (`utm_*`, `fbclid`, `gclid`, and more); live per-tab blocked counter with category breakdown (*Ads / Trackers / Telemetry*); per-site shield toggle; and YouTube ad protection. |
-| **Security, Certificates & Backup** | Automatic HTTPS-Only upgrade, WebRTC IP leak protection, third-party cookie blocking, Global Privacy Control (`Sec-GPC`), clickable address-bar **SSL/TLS Certificate Viewer**, encrypted bookmarks & history backup/sync, and one-click Browsing Data Cleaner. |
-| **Floating Media & Audio Engine** | Dedicated top-layer media control panel that floats above the page without shifting your layout — featuring a **0%–300% Volume Booster**, **150Hz Bass Boost**, Audio-Only mode, Picture-in-Picture (PiP), and playback controls. |
-| **Chrome Web Store Extensions** | Install `.crx` extensions directly from the Chrome Web Store with one-click **"Install to Sora"** detection, paste an extension URL/ID, or load local `.crx` packages — complete with extension popups and content-script support. |
+| **Tabs, Workspaces & Memory Saver** | Vertical tab list with drag-to-reorder, workspaces, persistent pinned tabs, automatic tab hibernation to keep memory usage low, multi-window (`Ctrl+N`), private incognito windows (`Ctrl+Shift+N`), and a live Task Manager (`Shift+Esc`). |
+| **Reading & Browsing Comfort** | Built-in distraction-free **Reader Mode**, per-site **Force Dark Mode** for bright pages, and integrated **PDF**, **DOCX**, and local media/file viewers. |
+| **Privacy Shield & AdBlocker** | Built-in ad, tracker, telemetry, and crypto-miner blocking; automatic tracking parameter cleanup (`utm_*`, `fbclid`, `gclid`, and more); live per-tab blocked counter with category breakdown; and one-click per-site shield toggle. |
+| **Security & Password Vault** | Local encrypted **Password Manager** with smart save & autofill prompts, automatic HTTPS-Only upgrade, WebRTC IP leak protection, third-party cookie blocking, clickable **SSL/TLS Certificate Viewer**, certificate management, and one-click browsing data cleanup. |
+| **Easy Migration** | Import bookmarks, browsing history, cookies, and saved logins from Chrome, Firefox, Brave, Zen, Edge, Chromium, Vivaldi, or Opera in one click. |
+| **Media, Codecs & Audio Engine** | Full modern web media playback with Widevine DRM support plus a floating media control panel featuring a **0%–300% Volume Booster**, **150Hz Bass Boost**, Audio-Only mode, per-tab mute, and Picture-in-Picture (PiP). |
+| **Chrome Web Store Extensions** | Install `.crx` extensions from the Chrome Web Store, paste an extension URL/ID, or load local `.crx` packages with popup and content-script support. |
 | **Web Hardware Drivers** | Out-of-the-box support for browser-based keyboard, mouse, and peripheral configurators via **WebHID**, **WebUSB**, **WebSerial**, and **WebBluetooth**. |
-| **Smart Auto-Updater** | Automatically checks for updates matching your exact installation type (`.AppImage`, `.deb`, or `Setup.exe`) every 10 minutes — displaying a discreet one-click update button only when a newer release is available. |
-| **Site Notifications & Modern Sound** | Built-in crystal notification chime with per-site notification permission controls inside **Settings**. |
-| **24 Languages + RTL Support** | Automatic operating system language detection on first launch, full right-to-left (RTL) layout for Arabic, and instant language switching across 24 fully translated languages without restarting. |
+| **Smart Auto-Updater** | Automatically detects your installation format (`.AppImage`, `.deb`, or `.rpm`) and notifies you with a discreet one-click update button when a new release is available. |
+| **24 Languages + RTL Support** | Automatic system language detection on first launch, full right-to-left (RTL) layout for Arabic, and instant switching across 24 translated languages without restarting. |
 
 ---
 
