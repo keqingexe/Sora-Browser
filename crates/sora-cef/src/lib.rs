@@ -383,7 +383,13 @@ pub fn inspect_site_ssl(raw_url: &str) -> SslCertificateInfo {
         fingerprint256: "-".to_string(),
     };
 
-    if !secure || host.is_empty() {
+    if !secure
+        || host.is_empty()
+        || host.starts_with('-')
+        || !host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':' || c == '[' || c == ']')
+    {
         return info;
     }
 
@@ -391,8 +397,8 @@ pub fn inspect_site_ssl(raw_url: &str) -> SslCertificateInfo {
     {
         use std::process::{Command, Stdio};
         let connect_arg = format!("{host}:443");
-        if let Ok(s_client) = Command::new("openssl")
-            .args(["s_client", "-servername", &host, "-connect", &connect_arg])
+        if let Ok(s_client) = Command::new("timeout")
+            .args(["6", "openssl", "s_client", "-servername", &host, "-connect", &connect_arg])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -964,6 +970,24 @@ impl CefEngineHost {
         source_url: &str,
         resource_type: &str,
     ) -> ShieldDecision {
+        let src_host = source_url
+            .split("://")
+            .nth(1)
+            .unwrap_or("")
+            .split('/')
+            .next()
+            .unwrap_or("")
+            .split(':')
+            .next()
+            .unwrap_or("")
+            .to_lowercase();
+        if !src_host.is_empty() && self.disabled_shield_sites.contains(&src_host) {
+            return ShieldDecision {
+                should_block: false,
+                upgraded_url: None,
+                matched_filter: None,
+            };
+        }
         let decision = self
             .privacy
             .inspect_request(tab_id, url, source_url, resource_type);
@@ -1031,7 +1055,12 @@ impl CefEngineHost {
     pub fn start_download(&mut self, url: &str, filename: &str) -> DownloadItem {
         let id = format!("dl-{}", self.next_id);
         self.next_id += 1;
-        let save_path = resolve_user_data_dir().join("Downloads").join(filename);
+        let safe_filename = std::path::Path::new(filename)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("download.bin");
+        let save_path = resolve_user_data_dir().join("Downloads").join(safe_filename);
         let item = DownloadItem {
             id: id.clone(),
             filename: filename.to_string(),

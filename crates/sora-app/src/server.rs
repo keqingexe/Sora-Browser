@@ -45,10 +45,67 @@ pub fn spawn_embedded_server_with_hook(
     Ok(port)
 }
 
+pub fn ipc_session_token() -> &'static str {
+    static TOKEN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TOKEN.get_or_init(|| {
+        let mut bytes = [0u8; 32];
+        let mut filled = false;
+        #[cfg(unix)]
+        if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+            use std::io::Read as _;
+            if f.read_exact(&mut bytes).is_ok() {
+                filled = true;
+            }
+        }
+        if !filled {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            let pid = std::process::id() as u128;
+            let mut state = nanos ^ (pid.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            for b in &mut bytes {
+                state ^= state >> 30;
+                state = state.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                state ^= state >> 27;
+                *b = (state & 0xFF) as u8;
+            }
+        }
+        let mut hex = String::with_capacity(64);
+        for b in bytes {
+            hex.push_str(&format!("{b:02x}"));
+        }
+        hex
+    })
+}
+
+fn has_valid_ipc_token(request: &str) -> bool {
+    let expected = ipc_session_token().as_bytes();
+    let header_block = request.split("\r\n\r\n").next().unwrap_or("");
+    for line in header_block.lines().skip(1) {
+        if let Some((name, val)) = line.split_once(':') {
+            if name.trim().eq_ignore_ascii_case("x-sora-token") {
+                let got = val.trim().as_bytes();
+                if got.len() == expected.len() {
+                    let mut diff = 0u8;
+                    for (a, b) in got.iter().zip(expected.iter()) {
+                        diff |= a ^ b;
+                    }
+                    return diff == 0;
+                }
+            }
+        }
+    }
+    false
+}
+
 fn cef_ui_bridge_script(system_locale: &str) -> String {
     let escaped_locale = serde_json::to_string(system_locale).unwrap_or_else(|_| "\"en\"".to_string());
+    let escaped_token = serde_json::to_string(ipc_session_token()).unwrap_or_else(|_| "\"\"".to_string());
     format!(
         r#"<script>(function(){{
+  const SORA_TOKEN = {escaped_token};
+  window.__SORA_IPC_TOKEN__ = SORA_TOKEN;
   if (window.__SORA_IPC__) return;
   const uiListeners = new Set();
   const downloadListeners = new Set();
@@ -65,7 +122,7 @@ fn cef_ui_bridge_script(system_locale: &str) -> String {
     const body = typeof payload === 'string' ? payload : JSON.stringify(payload);
     fetch('/api/ipc', {{
       method: 'POST',
-      headers: {{ 'Content-Type': 'application/json' }},
+      headers: {{ 'Content-Type': 'application/json', 'X-Sora-Token': SORA_TOKEN }},
       body: body
     }}).catch(function(){{}});
   }};
@@ -80,7 +137,7 @@ fn cef_ui_bridge_script(system_locale: &str) -> String {
       try {{
         const res = await fetch('/api/ipc', {{
           method: 'POST',
-          headers: {{ 'Content-Type': 'application/json' }},
+          headers: {{ 'Content-Type': 'application/json', 'X-Sora-Token': SORA_TOKEN }},
           body: JSON.stringify({{ domain: 'extension', payload: {{ action: 'installFromStore', store_id: String(input || ''), name: String(input || '') }} }})
         }});
         const json = await res.json();
@@ -93,7 +150,7 @@ fn cef_ui_bridge_script(system_locale: &str) -> String {
       try {{
         const res = await fetch('/api/ipc', {{
           method: 'POST',
-          headers: {{ 'Content-Type': 'application/json' }},
+          headers: {{ 'Content-Type': 'application/json', 'X-Sora-Token': SORA_TOKEN }},
           body: JSON.stringify({{ domain: 'extension', payload: {{ action: 'remove', extension_id: String(extensionId || '') }} }})
         }});
         const json = await res.json();
@@ -111,37 +168,141 @@ fn cef_ui_bridge_script(system_locale: &str) -> String {
     )
 }
 
+fn read_http_request(stream: &mut TcpStream) -> Option<String> {
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(5)));
+    let mut data: Vec<u8> = Vec::with_capacity(8192);
+    let mut chunk = [0u8; 8192];
+    let mut header_end: Option<usize> = None;
+    let mut content_length: usize = 0;
+    const MAX_REQ_BYTES: usize = 4 * 1024 * 1024;
+
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                data.extend_from_slice(&chunk[..n]);
+                if header_end.is_none() {
+                    if let Some(pos) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let end = pos + 4;
+                        header_end = Some(end);
+                        let hdr = String::from_utf8_lossy(&data[..pos]);
+                        for line in hdr.lines().skip(1) {
+                            if let Some((k, v)) = line.split_once(':') {
+                                if k.trim().eq_ignore_ascii_case("content-length") {
+                                    content_length = v.trim().parse::<usize>().unwrap_or(0).min(MAX_REQ_BYTES);
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some(end) = header_end {
+                    if data.len() >= end + content_length {
+                        break;
+                    }
+                }
+                if data.len() >= MAX_REQ_BYTES {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    if data.is_empty() {
+        None
+    } else {
+        Some(String::from_utf8_lossy(&data).into_owned())
+    }
+}
+
+fn send_forbidden(stream: &mut TcpStream, msg: &str) {
+    let body = serde_json::json!({ "ok": false, "error": msg }).to_string();
+    let header = format!(
+        "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(body.as_bytes());
+}
+
+fn is_ssrf_blocked_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .unwrap_or("");
+    let auth = rest.split('/').next().unwrap_or("");
+    let host = if let Some(b) = auth.strip_prefix('[') {
+        b.split(']').next().unwrap_or("")
+    } else {
+        auth.split(':').next().unwrap_or("")
+    };
+    host.is_empty()
+        || host == "localhost"
+        || host == "::1"
+        || host == "0.0.0.0"
+        || host.ends_with(".local")
+        || host.starts_with("127.")
+        || host.starts_with("10.")
+        || host.starts_with("169.254.")
+        || host.starts_with("192.168.")
+        || (host.starts_with("172.")
+            && host
+                .split('.')
+                .nth(1)
+                .and_then(|o| o.parse::<u8>().ok())
+                .map(|o| (16..=31).contains(&o))
+                .unwrap_or(false))
+}
+
+fn is_sensitive_local_path(p: &std::path::Path) -> bool {
+    let s = p.to_string_lossy().to_ascii_lowercase();
+    s.starts_with("/etc/")
+        || s.starts_with("/proc/")
+        || s.starts_with("/sys/")
+        || s.starts_with("/dev/")
+        || s.contains("/.ssh/")
+        || s.contains("/.gnupg/")
+        || s.ends_with("/.vault.key")
+        || s.ends_with("/sora_data.db")
+}
+
 fn handle_connection(
     mut stream: TcpStream,
     runtime: RuntimeHandle,
     ipc_hook: Option<IpcHook>,
     inject_cef_bridge: bool,
 ) {
-    let mut buffer = vec![0u8; 32 * 1024];
-    let bytes_read = match stream.read(&mut buffer) {
-        Ok(n) if n > 0 => n,
-        _ => return,
+    let Some(request) = read_http_request(&mut stream) else {
+        return;
     };
-
-    let request = String::from_utf8_lossy(&buffer[..bytes_read]);
     let first_line = request.lines().next().unwrap_or("");
     let mut parts = first_line.split_whitespace();
     let method = parts.next().unwrap_or("GET");
     let path = parts.next().unwrap_or("/");
 
     if method == "OPTIONS" {
-        let resp = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Allow-Headers: Content-Type\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\n\r\n";
-        let _ = stream.write_all(resp.as_bytes());
+        if path.starts_with("/api/hid/") {
+            let resp = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Allow-Headers: Content-Type\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\n\r\n";
+            let _ = stream.write_all(resp.as_bytes());
+        } else {
+            let resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n";
+            let _ = stream.write_all(resp.as_bytes());
+        }
         return;
     }
 
     if method == "GET" && path == "/api/popover-state" {
+        if !has_valid_ipc_token(&request) {
+            send_forbidden(&mut stream, "Forbidden: missing or invalid X-Sora-Token");
+            return;
+        }
         #[cfg(feature = "cef-native")]
         let body = crate::cef_window::popover_state_json();
         #[cfg(not(feature = "cef-native"))]
         let body = "{}".to_string();
         let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: {}\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
             body.len()
         );
         let _ = stream.write_all(header.as_bytes());
@@ -151,13 +312,17 @@ fn handle_connection(
 
     // Reliable startup/relaunch file & URL queue for React UI mount (`/api/pending-open`)
     if path == "/api/pending-open" {
+        if !has_valid_ipc_token(&request) {
+            send_forbidden(&mut stream, "Forbidden: missing or invalid X-Sora-Token");
+            return;
+        }
         #[cfg(feature = "cef-native")]
         let urls = crate::cef_window::drain_pending_open_urls();
         #[cfg(not(feature = "cef-native"))]
         let urls: Vec<String> = Vec::new();
         let body = serde_json::json!({ "urls": urls }).to_string();
         let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
             body.len()
         );
         let _ = stream.write_all(header.as_bytes());
@@ -167,6 +332,10 @@ fn handle_connection(
 
     // Native PDF Reader endpoints (`/api/pdf?src=...` and `/api/pdf/pick`)
     if path == "/api/pdf/pick" {
+        if !has_valid_ipc_token(&request) {
+            send_forbidden(&mut stream, "Forbidden: missing or invalid X-Sora-Token");
+            return;
+        }
         let picked = crate::default_browser::pick_open_file("PDF Dosyası Seç (.pdf)");
         let body = match picked {
             Some(p) => {
@@ -181,7 +350,7 @@ fn handle_connection(
             None => serde_json::json!({ "ok": false }).to_string(),
         };
         let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
             body.len()
         );
         let _ = stream.write_all(header.as_bytes());
@@ -190,6 +359,10 @@ fn handle_connection(
     }
 
     if path.starts_with("/api/pdf?") {
+        if !has_valid_ipc_token(&request) {
+            send_forbidden(&mut stream, "Forbidden: missing or invalid X-Sora-Token");
+            return;
+        }
         let query = path.split_once('?').map(|(_, q)| q).unwrap_or("");
         let mut raw_src = String::new();
         for pair in query.split('&') {
@@ -203,24 +376,29 @@ fn handle_connection(
         let pdf_bytes: Result<Vec<u8>, String> = if raw_src_lower.starts_with("http://")
             || raw_src_lower.starts_with("https://")
         {
-            std::process::Command::new("curl")
-                .args([
-                    "-fsSL",
-                    "--max-time",
-                    "25",
-                    "-A",
-                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/144.0.0.0 Safari/537.36",
-                    &raw_src,
-                ])
-                .output()
-                .map_err(|e| format!("Belge indirilemedi: {e}"))
-                .and_then(|o| {
-                    if o.status.success() {
-                        Ok(o.stdout)
-                    } else {
-                        Err("Uzak belge sunucusu yanıt vermedi.".to_string())
-                    }
-                })
+            if is_ssrf_blocked_url(&raw_src) {
+                Err("Yerel/özel ağ adreslerine erişim engellendi.".to_string())
+            } else {
+                std::process::Command::new("curl")
+                    .args([
+                        "-fsSL",
+                        "--max-time",
+                        "25",
+                        "-A",
+                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36",
+                        "--",
+                        &raw_src,
+                    ])
+                    .output()
+                    .map_err(|e| format!("Belge indirilemedi: {e}"))
+                    .and_then(|o| {
+                        if o.status.success() {
+                            Ok(o.stdout)
+                        } else {
+                            Err("Uzak belge sunucusu yanıt vermedi.".to_string())
+                        }
+                    })
+            }
         } else {
             let stripped = if raw_src_lower.starts_with("file://") {
                 raw_src[7..].to_string()
@@ -233,8 +411,13 @@ fn handle_connection(
             if let Some(resolved) = resolve_local_file_case_insensitive(&decoded)
                 .or_else(|| resolve_local_file_case_insensitive(&stripped))
             {
-                std::fs::read(&resolved)
-                    .map_err(|e| format!("Yerel belge okunamadı ({}): {e}", resolved.display()))
+                let canon = std::fs::canonicalize(&resolved).unwrap_or(resolved);
+                if is_sensitive_local_path(&canon) {
+                    Err("Güvenlik: hassas sistem dosyası okunamaz.".to_string())
+                } else {
+                    std::fs::read(&canon)
+                        .map_err(|e| format!("Yerel belge okunamadı ({}): {e}", canon.display()))
+                }
             } else {
                 Err(format!("Dosya bulunamadı: {decoded}"))
             }
@@ -277,7 +460,7 @@ fn handle_connection(
         match pdf_bytes {
             Ok(bytes) => {
                 let header = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\n\r\n",
+                    "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: sandbox\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
                     bytes.len()
                 );
                 let _ = stream.write_all(header.as_bytes());
@@ -286,7 +469,7 @@ fn handle_connection(
             Err(err) => {
                 let body = serde_json::json!({ "error": err }).to_string();
                 let header = format!(
-                    "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\n\r\n",
+                    "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
                     body.len()
                 );
                 let _ = stream.write_all(header.as_bytes());
@@ -368,6 +551,16 @@ fn handle_connection(
     }
 
     if method == "POST" && path == "/api/ipc" {
+        if !has_valid_ipc_token(&request) {
+            let body = r#"{"ok":false,"error":"Forbidden: missing or invalid X-Sora-Token"}"#;
+            let header = format!(
+                "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(header.as_bytes());
+            let _ = stream.write_all(body.as_bytes());
+            return;
+        }
         let body = request.split("\r\n\r\n").nth(1).unwrap_or("").trim();
         let response_json = match serde_json::from_str::<IpcCommand>(body) {
             Ok(cmd) => {
@@ -379,14 +572,30 @@ fn handle_connection(
                                 | sora_ipc::SettingsCommand::RemoveNotificationPermission { .. }
                         )
                 );
+                let cef_handled_exclusively = ipc_hook.is_some()
+                    && matches!(
+                        cmd,
+                        IpcCommand::Settings(
+                            sora_ipc::SettingsCommand::InstallUpdate { .. }
+                                | sora_ipc::SettingsCommand::CheckUpdates
+                                | sora_ipc::SettingsCommand::CheckDefaultBrowser
+                                | sora_ipc::SettingsCommand::SetDefaultBrowser
+                                | sora_ipc::SettingsCommand::TestNotification
+                                | sora_ipc::SettingsCommand::InspectSiteSsl { .. }
+                        ) | IpcCommand::Device(sora_ipc::DeviceCommand::Scan { .. })
+                    );
                 if !is_post_dispatch {
                     if let Some(ref hook) = ipc_hook {
                         hook(cmd.clone());
                     }
                 }
-                let res = match runtime.dispatch(cmd.clone()) {
-                    Ok(val) => serde_json::json!({ "ok": true, "data": val }).to_string(),
-                    Err(err) => serde_json::json!({ "ok": false, "error": err }).to_string(),
+                let res = if cef_handled_exclusively {
+                    serde_json::json!({ "ok": true, "data": { "handledByCef": true } }).to_string()
+                } else {
+                    match runtime.dispatch(cmd.clone()) {
+                        Ok(val) => serde_json::json!({ "ok": true, "data": val }).to_string(),
+                        Err(err) => serde_json::json!({ "ok": false, "error": err }).to_string(),
+                    }
                 };
                 if is_post_dispatch {
                     if let Some(ref hook) = ipc_hook {
@@ -402,7 +611,7 @@ fn handle_connection(
         };
 
         let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: {}\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
             response_json.len()
         );
         let _ = stream.write_all(header.as_bytes());
@@ -423,38 +632,43 @@ fn handle_connection(
             .trim_start_matches("./")
             .trim_start_matches('/');
         if !ext_id.is_empty()
-            && !ext_id.contains("..")
+            && ext_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
             && !rel.contains("..")
+            && !std::path::Path::new(rel).is_absolute()
         {
             let ext_root = sora_extensions::extensions_root_dir().join(ext_id);
-            let target = ext_root.join(rel);
-            if let Ok(mut bytes) = std::fs::read(&target) {
-                let mime = mime_type_for(rel);
-                if rel.ends_with(".html") || rel.ends_with(".htm") {
-                    let shim = format!(
-                        "<script>{}</script>",
-                        sora_extensions::chrome_extension_api_shim(ext_id)
-                    );
-                    let mut html = String::from_utf8_lossy(&bytes).to_string();
-                    let lower = html.to_lowercase();
-                    if let Some(pos) = lower.find("<head") {
-                        if let Some(end_rel) = lower[pos..].find('>') {
-                            html.insert_str(pos + end_rel + 1, &shim);
-                        } else {
-                            html = format!("{shim}{html}");
+            if let (Ok(canon_root), Ok(canon_target)) =
+                (std::fs::canonicalize(&ext_root), std::fs::canonicalize(ext_root.join(rel)))
+            {
+                if canon_target.starts_with(&canon_root) {
+                    if let Ok(mut bytes) = std::fs::read(&canon_target) {
+                        let mime = mime_type_for(rel);
+                        if rel.ends_with(".html") || rel.ends_with(".htm") {
+                            let safe_shim = sora_extensions::chrome_extension_api_shim(ext_id)
+                                .replace("</", "<\\/");
+                            let shim = format!("<script>{safe_shim}</script>");
+                            let mut html = String::from_utf8_lossy(&bytes).to_string();
+                            let lower = html.to_ascii_lowercase();
+                            if let Some(pos) = lower.find("<head") {
+                                if let Some(end_rel) = lower[pos..].find('>') {
+                                    html.insert_str(pos + end_rel + 1, &shim);
+                                } else {
+                                    html = format!("{shim}{html}");
+                                }
+                            } else {
+                                html = format!("{shim}{html}");
+                            }
+                            bytes = html.into_bytes();
                         }
-                    } else {
-                        html = format!("{shim}{html}");
+                        let header = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
+                            bytes.len()
+                        );
+                        let _ = stream.write_all(header.as_bytes());
+                        let _ = stream.write_all(&bytes);
+                        return;
                     }
-                    bytes = html.into_bytes();
                 }
-                let header = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
-                    bytes.len()
-                );
-                let _ = stream.write_all(header.as_bytes());
-                let _ = stream.write_all(&bytes);
-                return;
             }
         }
         let body = "Extension asset not found";

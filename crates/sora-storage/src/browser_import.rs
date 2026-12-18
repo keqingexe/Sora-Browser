@@ -64,7 +64,10 @@ fn find_firefox_default_profile(profiles_root: &Path) -> Option<PathBuf> {
             continue;
         }
         let name = entry.file_name().to_string_lossy().to_lowercase();
-        if name.contains("default-release") || name.contains("default-default") {
+        if name.contains("default-release")
+            || name.contains("default-default")
+            || name.contains("default (release)")
+        {
             return Some(p);
         }
         if name.contains("default") || best.is_none() {
@@ -101,10 +104,14 @@ pub fn detect_installed_browsers() -> Vec<DetectedBrowser> {
             candidates.push(("edge", "Microsoft Edge", "chromium", cfg.join("microsoft-edge/Default")));
             candidates.push(("vivaldi", "Vivaldi", "chromium", cfg.join("vivaldi/Default")));
             candidates.push(("opera", "Opera", "chromium", cfg.join("opera")));
-            if let Some(ff) = find_firefox_default_profile(&h.join(".mozilla/firefox")) {
+            if let Some(ff) = find_firefox_default_profile(&cfg.join("mozilla/firefox"))
+                .or_else(|| find_firefox_default_profile(&h.join(".mozilla/firefox")))
+            {
                 candidates.push(("firefox", "Mozilla Firefox", "firefox", ff));
             }
-            if let Some(zen) = find_firefox_default_profile(&h.join(".zen")) {
+            if let Some(zen) = find_firefox_default_profile(&cfg.join("zen"))
+                .or_else(|| find_firefox_default_profile(&h.join(".zen")))
+            {
                 candidates.push(("zen", "Zen Browser", "firefox", zen));
             }
         }
@@ -171,12 +178,32 @@ fn copy_sqlite_temp(src: &Path, tag: &str) -> Option<PathBuf> {
     if !src.exists() {
         return None;
     }
+    let tmp_dir = crate::resolve_user_data_dir().join(".import_tmp");
+    let _ = fs::create_dir_all(&tmp_dir);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&tmp_dir, fs::Permissions::from_mode(0o700));
+    }
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    let dst = std::env::temp_dir().join(format!("sora_imp_{tag}_{ts}.sqlite"));
+    let dst = tmp_dir.join(format!("sora_imp_{tag}_{ts}.sqlite"));
     fs::copy(src, &dst).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o600));
+    }
+    // Also copy SQLite WAL/SHM sidecars if present so recent data isn't lost
+    for ext in ["-wal", "-shm"] {
+        let sidecar_src = PathBuf::from(format!("{}{ext}", src.display()));
+        if sidecar_src.exists() {
+            let sidecar_dst = PathBuf::from(format!("{}{ext}", dst.display()));
+            let _ = fs::copy(&sidecar_src, &sidecar_dst);
+        }
+    }
     Some(dst)
 }
 

@@ -97,13 +97,13 @@ pub const WHITELISTED_MEDIA_HOSTS: &[&str] = &[
 
 pub fn is_whitelisted_media_request(url: &str) -> bool {
     let lower = url.to_lowercase();
+    let path_only = lower.split(['?', '#']).next().unwrap_or(&lower);
     if lower.contains("mime=video")
         || lower.contains("mime=audio")
-        || lower.contains("/videoplayback")
-        || lower.ends_with(".m3u8")
-        || lower.ends_with(".mpd")
-        || lower.ends_with(".m4s")
-        || lower.ends_with(".ts")
+        || path_only.contains("/videoplayback")
+        || path_only.ends_with(".m3u8")
+        || path_only.ends_with(".mpd")
+        || path_only.ends_with(".m4s")
     {
         return true;
     }
@@ -192,6 +192,10 @@ impl PrivacyEngine {
         self.stats.blocked_per_tab.insert(tab_id.to_string(), 0);
     }
 
+    pub fn remove_tab_counter(&mut self, tab_id: &str) {
+        self.stats.blocked_per_tab.remove(tab_id);
+    }
+
     /// Evaluates a request inside CEF's `on_before_resource_load` or WebView's navigation handler.
     pub fn inspect_request(
         &mut self,
@@ -245,7 +249,12 @@ impl PrivacyEngine {
     /// Upgrades insecure `http://` URLs to `https://`, skipping local development hosts.
     pub fn maybe_upgrade_https(&self, url: &str) -> Option<String> {
         let rest = url.strip_prefix("http://")?;
-        let host = rest.split('/').next().unwrap_or("").split(':').next().unwrap_or("");
+        let authority = rest.split('/').next().unwrap_or("");
+        let host = if let Some(bracketed) = authority.strip_prefix('[') {
+            bracketed.split(']').next().unwrap_or("")
+        } else {
+            authority.split(':').next().unwrap_or("")
+        };
         if host.is_empty()
             || host == "localhost"
             || host == "127.0.0.1"

@@ -353,6 +353,7 @@ pub fn send_os_notification(title: &str, body: &str) {
                 "normal",
                 "-h",
                 "boolean:suppress-sound:true",
+                "--",
                 title,
                 body,
             ])
@@ -595,13 +596,26 @@ pub fn create_desktop_shortcut(url: &str, title: &str) -> Result<PathBuf, String
         }
 
         let shortcut_path = desktop_dir.join(format!("{safe_file_stem}.desktop"));
-        let escaped_url = trimmed_url.replace('"', "\\\"");
+        let safe_display: String = display_name
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect();
+        let safe_url: String = trimmed_url
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect();
+        let escaped_url = safe_url
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('`', "\\`")
+            .replace('$', "\\$")
+            .replace('%', "%%");
         let desktop_content = format!(
             "[Desktop Entry]\n\
              Version=1.0\n\
              Type=Application\n\
-             Name={display_name}\n\
-             Comment={display_name} (Sora Browser)\n\
+             Name={safe_display}\n\
+             Comment={safe_display} (Sora Browser)\n\
              Exec=\"{launcher}\" \"{escaped_url}\"\n\
              Icon={icon_value}\n\
              Terminal=false\n\
@@ -625,8 +639,16 @@ pub fn create_desktop_shortcut(url: &str, title: &str) -> Result<PathBuf, String
             .unwrap_or_else(|_| "sora-app.exe".to_string());
         let ps_lnk = shortcut_path.to_string_lossy().replace('\'', "''");
         let ps_exe = exe_path.replace('\'', "''");
-        let ps_url = trimmed_url.replace('\'', "''");
-        let ps_desc = display_name.replace('\'', "''");
+        let ps_url = trimmed_url
+            .chars()
+            .filter(|c| !c.is_control() && *c != '"')
+            .collect::<String>()
+            .replace('\'', "''");
+        let ps_desc = display_name
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect::<String>()
+            .replace('\'', "''");
         let ps = format!(
             "$ws = New-Object -ComObject WScript.Shell; \
              $s = $ws.CreateShortcut('{ps_lnk}'); \

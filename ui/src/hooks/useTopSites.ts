@@ -83,7 +83,7 @@ function loadInitialSites(): TopSiteItem[] {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_TOP_SITES;
     const parsed = JSON.parse(raw) as TopSiteItem[];
-    if (Array.isArray(parsed) && parsed.length > 0) {
+    if (Array.isArray(parsed)) {
       return parsed;
     }
   } catch {

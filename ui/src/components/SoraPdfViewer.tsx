@@ -223,7 +223,8 @@ export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
 
     let loadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
 
-    fetch(apiUrl, { cache: 'no-store' })
+    const token = (window as unknown as { __SORA_IPC_TOKEN__?: string }).__SORA_IPC_TOKEN__ || '';
+    fetch(apiUrl, { cache: 'no-store', headers: { 'X-Sora-Token': token } })
       .then(async (res) => {
         if (!res.ok) {
           throw new Error(`PDF okunamadı (${res.status})`);
@@ -381,7 +382,8 @@ export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
 
   const handleOpenFile = async () => {
     try {
-      const res = await fetch('/api/pdf/pick', { cache: 'no-store' });
+      const token = (window as unknown as { __SORA_IPC_TOKEN__?: string }).__SORA_IPC_TOKEN__ || '';
+      const res = await fetch('/api/pdf/pick', { cache: 'no-store', headers: { 'X-Sora-Token': token } });
       const data = await res.json();
       if (data?.ok && data.url && onOpenOtherPdf) {
         onOpenOtherPdf(data.url);

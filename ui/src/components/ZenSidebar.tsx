@@ -192,8 +192,8 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
   const workspaceTabs = tabs.filter((t) => t.workspace === activeWorkspace);
   const pinnedTabs = workspaceTabs.filter((t) => t.pinned);
   const regularTabs = workspaceTabs.filter((t) => !t.pinned);
-  const canGoBack = activeTab.historyIndex > 0;
-  const canGoForward = activeTab.historyIndex + 1 < activeTab.history.length;
+  const canGoBack = Boolean(activeTab.canGoBack) || activeTab.historyIndex > 0;
+  const canGoForward = Boolean(activeTab.canGoForward) || activeTab.historyIndex + 1 < activeTab.history.length;
   const blockedCount = blockedLogs.length;
   const adCount = blockedLogs.filter((l) => l.category === 'Reklam').length;
   const trackerCount = blockedLogs.filter((l) => l.category === 'İzleyici').length;

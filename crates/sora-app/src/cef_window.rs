@@ -657,54 +657,75 @@ fn sync_cef_layout_and_tabs() {
 }
 
 fn ensure_tab_browser_view(tab_id: &str, url: &str) {
-    CEF_STATE.with(|cell| {
-        let mut st = cell.borrow_mut();
-        if let Some(bv) = st.tab_views.get(tab_id) {
-            if let Some(browser) = bv.browser() {
-                if let Some(frame) = browser.main_frame() {
-                    let u = CefString::from(url);
-                    frame.load_url(Some(&u));
-                }
+    let existing = CEF_STATE.with(|cell| {
+        cell.try_borrow()
+            .ok()
+            .and_then(|st| st.tab_views.get(tab_id).cloned())
+    });
+    if let Some(bv) = existing {
+        if let Some(browser) = bv.browser() {
+            if let Some(frame) = browser.main_frame() {
+                let u = CefString::from(url);
+                frame.load_url(Some(&u));
             }
-            return;
         }
+        return;
+    }
 
-        let mut client = SoraTabClient::new(tab_id.to_string());
-        let u = CefString::from(url);
-        let settings = BrowserSettings::default();
-        let mut bv_delegate = SoraBrowserViewDelegate::new();
-        if let Some(bv) = cef::browser_view_create(
-            Some(&mut client),
-            Some(&u),
-            Some(&settings),
-            None,
-            None,
-            Some(&mut bv_delegate),
-        ) {
-            if let Some(ref window) = st.window {
-                let mut view: View = (&bv).into();
-                // Insert tab_views BELOW popover_view (index 1, right above ui_view at index 0)
-                // so popover_view ALWAYS stays on top without ever needing remove/add re-ordering!
-                if st.popover_view.is_some() {
-                    window.add_child_view_at(Some(&mut view), 1);
-                } else {
-                    window.add_child_view(Some(&mut view));
-                }
-            }
-            bv.set_visible(0);
-            st.tab_views.insert(tab_id.to_string(), bv);
+    let mut client = SoraTabClient::new(tab_id.to_string());
+    let u = CefString::from(url);
+    let settings = BrowserSettings::default();
+    let mut bv_delegate = SoraBrowserViewDelegate::new();
+    let Some(bv) = cef::browser_view_create(
+        Some(&mut client),
+        Some(&u),
+        Some(&settings),
+        None,
+        None,
+        Some(&mut bv_delegate),
+    ) else {
+        return;
+    };
+
+    let (win_opt, has_popover) = CEF_STATE.with(|cell| {
+        if let Ok(mut st) = cell.try_borrow_mut() {
+            let win = st.window.clone();
+            let has_pop = st.popover_view.is_some();
+            st.tab_views.insert(tab_id.to_string(), bv.clone());
+            (win, has_pop)
+        } else {
+            (None, false)
         }
     });
+
+    if let Some(window) = win_opt {
+        let mut view: View = (&bv).into();
+        if has_popover {
+            window.add_child_view_at(Some(&mut view), 1);
+        } else {
+            window.add_child_view(Some(&mut view));
+        }
+    }
+    bv.set_visible(0);
 }
 
 fn hide_floating_popover() {
-    let closed_kind = CEF_STATE.with(|cell| {
-        let mut st = cell.borrow_mut();
-        if let Some(ref pv) = st.popover_view {
-            pv.set_visible(0);
-        }
-        st.popover_kind.take()
+    let (pv_opt, closed_kind) = CEF_STATE.with(|cell| {
+        let Ok(mut st) = cell.try_borrow_mut() else {
+            return (None, None);
+        };
+        (st.popover_view.clone(), st.popover_kind.take())
     });
+    if closed_kind.as_deref() == Some("password") {
+        if let Ok(mut g) = popover_state_lock().lock() {
+            if let Some(obj) = g.as_object_mut() {
+                obj.remove("password");
+            }
+        }
+    }
+    if let Some(pv) = pv_opt {
+        pv.set_visible(0);
+    }
     if let Some(kind) = closed_kind {
         let ev_name = match kind.as_str() {
             "media" => "sora-media-popover-closed",
@@ -1313,6 +1334,77 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     }
                 });
             }
+            TabCommand::FindInPage {
+                tab_id,
+                query,
+                forward,
+                match_case,
+                find_next,
+            } => {
+                let bv_opt = CEF_STATE.with(|c| {
+                    let st = c.borrow();
+                    st.tab_views
+                        .get(&tab_id)
+                        .or_else(|| st.tab_views.get(&st.active_tab_id))
+                        .cloned()
+                });
+                if let Some(bv) = bv_opt {
+                    if let Some(host) = bv.browser().and_then(|b| b.host()) {
+                        let q = CefString::from(query.as_str());
+                        host.find(
+                            Some(&q),
+                            if forward { 1 } else { 0 },
+                            if match_case { 1 } else { 0 },
+                            if find_next { 1 } else { 0 },
+                        );
+                    }
+                }
+            }
+            TabCommand::StopFinding { tab_id } => {
+                let bv_opt = CEF_STATE.with(|c| {
+                    let st = c.borrow();
+                    st.tab_views
+                        .get(&tab_id)
+                        .or_else(|| st.tab_views.get(&st.active_tab_id))
+                        .cloned()
+                });
+                if let Some(bv) = bv_opt {
+                    if let Some(host) = bv.browser().and_then(|b| b.host()) {
+                        host.stop_finding(1);
+                    }
+                }
+            }
+            TabCommand::OpenDevTools { tab_id } => {
+                let bv_opt = CEF_STATE.with(|c| {
+                    let st = c.borrow();
+                    st.tab_views
+                        .get(&tab_id)
+                        .or_else(|| st.tab_views.get(&st.active_tab_id))
+                        .cloned()
+                });
+                if let Some(bv) = bv_opt {
+                    if let Some(host) = bv.browser().and_then(|b| b.host()) {
+                        let wi = WindowInfo::default();
+                        let bs = BrowserSettings::default();
+                        let pt = Point { x: 0, y: 0 };
+                        host.show_dev_tools(Some(&wi), None, Some(&bs), Some(&pt));
+                    }
+                }
+            }
+            TabCommand::Print { tab_id } => {
+                let bv_opt = CEF_STATE.with(|c| {
+                    let st = c.borrow();
+                    st.tab_views
+                        .get(&tab_id)
+                        .or_else(|| st.tab_views.get(&st.active_tab_id))
+                        .cloned()
+                });
+                if let Some(bv) = bv_opt {
+                    if let Some(host) = bv.browser().and_then(|b| b.host()) {
+                        host.print();
+                    }
+                }
+            }
             _ => {}
         },
             IpcCommand::Password(pw_cmd) => match pw_cmd {
@@ -1700,6 +1792,17 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     }
                 });
             }
+            SettingsCommand::Apply { https_only, .. } => {
+                if let Ok(mut guard) = cef_shield_cfg().lock() {
+                    guard.https_upgrade = https_only;
+                }
+            }
+            SettingsCommand::ClearBrowsingData => {
+                if let Some(mgr) = cef::cookie_manager_get_global_manager(None) {
+                    let empty = CefString::from("");
+                    let _ = mgr.delete_cookies(Some(&empty), Some(&empty), None);
+                }
+            }
             _ => {}
         },
         IpcCommand::Device(DeviceCommand::Scan { kind }) => {
@@ -1720,6 +1823,9 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 let found = crate::hid_bridge::list_hid_devices()
                     .into_iter()
                     .find(|d| d.id == device_id || d.dev_name == device_id);
+                if let Some(ref dev) = found {
+                    crate::hid_bridge::approve_hid_device(&dev.dev_name);
+                }
                 let req_json = serde_json::to_string(&request_id).unwrap_or_else(|_| "\"\"".to_string());
                 let dev_json = match found {
                     Some(dev) => serde_json::to_string(&dev).unwrap_or_else(|_| "null".to_string()),
@@ -1739,20 +1845,15 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
         }
         IpcCommand::Download(dl_cmd) => match dl_cmd {
             DownloadCommand::Pause { download_id } => {
-                CEF_STATE.with(|cell| {
-                    let mut st = cell.borrow_mut();
+                let action = CEF_STATE.with(|cell| {
+                    let Ok(mut st) = cell.try_borrow_mut() else {
+                        return None;
+                    };
                     let is_paused = st
                         .downloads
                         .get(&download_id)
                         .map(|d| d.state == "paused")
                         .unwrap_or(false);
-                    if let Some(cb) = st.download_callbacks.get(&download_id) {
-                        if is_paused {
-                            cb.resume();
-                        } else {
-                            cb.pause();
-                        }
-                    }
                     if let Some(rec) = st.downloads.get_mut(&download_id) {
                         rec.state = if is_paused {
                             "inprogress".to_string()
@@ -1760,31 +1861,48 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                             "paused".to_string()
                         };
                     }
+                    st.download_callbacks
+                        .get(&download_id)
+                        .cloned()
+                        .map(|cb| (cb, is_paused))
                 });
+                if let Some((cb, is_paused)) = action {
+                    if is_paused {
+                        cb.resume();
+                    } else {
+                        cb.pause();
+                    }
+                }
                 emit_downloads_snapshot(true);
             }
             DownloadCommand::Resume { download_id } => {
-                CEF_STATE.with(|cell| {
-                    let mut st = cell.borrow_mut();
-                    if let Some(cb) = st.download_callbacks.get(&download_id) {
-                        cb.resume();
-                    }
+                let cb_opt = CEF_STATE.with(|cell| {
+                    let Ok(mut st) = cell.try_borrow_mut() else {
+                        return None;
+                    };
                     if let Some(rec) = st.downloads.get_mut(&download_id) {
                         rec.state = "inprogress".to_string();
                     }
+                    st.download_callbacks.get(&download_id).cloned()
                 });
+                if let Some(cb) = cb_opt {
+                    cb.resume();
+                }
                 emit_downloads_snapshot(true);
             }
             DownloadCommand::Cancel { download_id } => {
-                CEF_STATE.with(|cell| {
-                    let mut st = cell.borrow_mut();
-                    if let Some(cb) = st.download_callbacks.remove(&download_id) {
-                        cb.cancel();
-                    }
+                let cb_opt = CEF_STATE.with(|cell| {
+                    let Ok(mut st) = cell.try_borrow_mut() else {
+                        return None;
+                    };
                     if let Some(rec) = st.downloads.get_mut(&download_id) {
                         rec.state = "cancelled".to_string();
                     }
+                    st.download_callbacks.remove(&download_id)
                 });
+                if let Some(cb) = cb_opt {
+                    cb.cancel();
+                }
                 emit_downloads_snapshot(true);
             }
             DownloadCommand::RevealInFolder { download_id } => {
@@ -1926,8 +2044,8 @@ wrap_app! {
                 if !sandbox_enabled {
                     switches.push(("no-sandbox", None));
                     switches.push(("no-zygote", None));
+                    switches.push(("disable-gpu-sandbox", None));
                 }
-                switches.push(("disable-gpu-sandbox", None));
                 switches.push(("disable-dev-shm-usage", None));
                 // Universal Linux video stability across NVIDIA, AMD, and Intel GPUs:
                 // avoids blank/white VAAPI & DMA-BUF video textures on YouTube while keeping
@@ -2594,13 +2712,16 @@ wrap_display_handler! {
             fullscreen: i32,
         ) {
             let enter = fullscreen != 0;
-            CEF_STATE.with(|cell| {
-                let mut st = cell.borrow_mut();
+            let win_opt = CEF_STATE.with(|cell| {
+                let Ok(mut st) = cell.try_borrow_mut() else {
+                    return None;
+                };
                 st.is_fullscreen = enter;
-                if let Some(ref win) = st.window {
-                    win.set_fullscreen(if enter { 1 } else { 0 });
-                }
+                st.window.clone()
             });
+            if let Some(win) = win_opt {
+                win.set_fullscreen(if enter { 1 } else { 0 });
+            }
             sync_cef_layout_and_tabs();
             let mut t1 = CefLayoutSyncTask::new();
             let _ = cef::post_delayed_task(ThreadId::UI, Some(&mut t1), 60);
@@ -2766,7 +2887,7 @@ wrap_display_handler! {
 
         fn on_console_message(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             _level: LogSeverity,
             message: Option<&CefString>,
             _source: Option<&CefString>,
@@ -2851,43 +2972,47 @@ wrap_display_handler! {
                 }
                 return 1;
             }
-            if let Some(payload_raw) = msg.strip_prefix("__SORA_PW_DETECT__:") {
-                if let Ok(v) = serde_json::from_str::<Value>(payload_raw) {
-                    let url = v.get("url").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                    let domain = sora_storage::extract_root_domain(&url);
-                    let is_active = CEF_STATE.with(|c| {
-                        let st = c.borrow();
-                        st.active_tab_id == self.tab_id
-                            && !st.overlay_focused
-                            && st.popover_kind.as_deref() != Some("password")
-                    });
-                    if is_active && !domain.is_empty() {
-                        if let Ok(storage) = sora_storage::SqliteStorage::open_default() {
-                            if let Ok(items) = storage.find_passwords_for_domain(&domain) {
-                                if !items.is_empty() {
-                                    let items_json: Vec<Value> = items
-                                        .iter()
-                                        .map(|r| {
-                                            json!({
-                                                "id": r.id,
-                                                "origin": r.origin,
-                                                "username": r.username,
-                                                "password": r.password
-                                            })
+            if let Some(_payload_raw) = msg.strip_prefix("__SORA_PW_DETECT__:") {
+                // Always derive origin from the trusted browser frame URL, never from page-supplied JS payload
+                let trusted_url = browser
+                    .and_then(|b| b.main_frame())
+                    .map(|f| CefString::from(&f.url()).to_string())
+                    .unwrap_or_default();
+                let domain = sora_storage::extract_root_domain(&trusted_url);
+                let is_active = CEF_STATE.with(|c| {
+                    let Ok(st) = c.try_borrow() else {
+                        return false;
+                    };
+                    st.active_tab_id == self.tab_id
+                        && !st.overlay_focused
+                        && st.popover_kind.as_deref() != Some("password")
+                });
+                if is_active && !domain.is_empty() && is_external_web_url(&trusted_url) {
+                    if let Ok(storage) = sora_storage::SqliteStorage::open_default() {
+                        if let Ok(items) = storage.find_passwords_for_domain(&domain) {
+                            if !items.is_empty() {
+                                let items_json: Vec<Value> = items
+                                    .iter()
+                                    .map(|r| {
+                                        json!({
+                                            "id": r.id,
+                                            "origin": r.origin,
+                                            "username": r.username,
+                                            "password": r.password
                                         })
-                                        .collect();
-                                    let count = items_json.len().min(3) as i32;
-                                    let h = 152 + count * 46;
-                                    if let Ok(mut g) = popover_state_lock().lock() {
-                                        g["password"] = json!({
-                                            "mode": "autofill",
-                                            "tabId": self.tab_id,
-                                            "domain": domain,
-                                            "items": items_json
-                                        });
-                                    }
-                                    show_password_popover_at_top(h);
+                                    })
+                                    .collect();
+                                let count = items_json.len().min(3) as i32;
+                                let h = 152 + count * 46;
+                                if let Ok(mut g) = popover_state_lock().lock() {
+                                    g["password"] = json!({
+                                        "mode": "autofill",
+                                        "tabId": self.tab_id,
+                                        "domain": domain,
+                                        "items": items_json
+                                    });
                                 }
+                                show_password_popover_at_top(h);
                             }
                         }
                     }
@@ -2895,8 +3020,12 @@ wrap_display_handler! {
                 return 1;
             }
             if let Some(payload_raw) = msg.strip_prefix("__SORA_PW_SAVE__:") {
+                let trusted_url = browser
+                    .and_then(|b| b.main_frame())
+                    .map(|f| CefString::from(&f.url()).to_string())
+                    .unwrap_or_default();
                 if let Ok(v) = serde_json::from_str::<Value>(payload_raw) {
-                    let url = v.get("url").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    let url = trusted_url;
                     let username = v.get("username").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
                     let password = v.get("password").and_then(|x| x.as_str()).unwrap_or("").to_string();
                     let domain = sora_storage::extract_root_domain(&url);
@@ -3001,7 +3130,19 @@ wrap_display_handler! {
                 return 1;
             }
             if let Some(ext_id) = msg.strip_prefix("__SORA_INSTALL__:") {
+                let trusted_url = browser
+                    .and_then(|b| b.main_frame())
+                    .map(|f| CefString::from(&f.url()).to_string())
+                    .unwrap_or_default();
+                let host = extract_origin_host(&trusted_url);
                 let ext_id = ext_id.trim().to_string();
+                let valid_store_origin =
+                    host == "chromewebstore.google.com" || host == "chrome.google.com";
+                let valid_ext_id = ext_id.len() == 32
+                    && ext_id.bytes().all(|b| (b'a'..=b'p').contains(&b));
+                if !valid_store_origin || !valid_ext_id {
+                    return 1;
+                }
                 let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
                 std::thread::spawn(move || {
                     let res = sora_extensions::install_crx(&ext_id);
@@ -3184,15 +3325,28 @@ wrap_permission_handler! {
             &self,
             _browser: Option<&mut Browser>,
             _frame: Option<&mut Frame>,
-            _requesting_origin: Option<&CefString>,
+            requesting_origin: Option<&CefString>,
             requested_permissions: u32,
             callback: Option<&mut MediaAccessCallback>,
         ) -> i32 {
-            if let Some(cb) = callback {
+            let Some(cb) = callback else {
+                return 0;
+            };
+            let origin = requesting_origin
+                .map(|s| s.to_string())
+                .unwrap_or_default();
+            let host = extract_origin_host(&origin);
+            let allowed = is_local_dev_host(&host)
+                || sora_storage::SqliteStorage::open_default()
+                    .ok()
+                    .and_then(|s| s.get_permission(&host, "media").ok().flatten())
+                    .unwrap_or(false);
+            if allowed {
                 cb.cont(requested_permissions);
-                return 1;
+            } else {
+                cb.cont(0);
             }
-            0
+            1
         }
 
         fn on_show_permission_prompt(
@@ -3208,45 +3362,24 @@ wrap_permission_handler! {
             };
             let notif_flag =
                 cef::sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_NOTIFICATIONS as u32;
+            let origin_raw = requesting_origin
+                .map(|s| s.to_string())
+                .unwrap_or_default();
             if (requested_permissions & notif_flag) != 0 {
-                let origin_raw = requesting_origin
-                    .map(|s| s.to_string())
-                    .unwrap_or_default();
-                let host = extract_origin_host(&origin_raw);
                 let existing = lookup_notification_permission(&origin_raw);
-                if existing == "denied" {
+                if existing == "granted" {
+                    cb.cont(PermissionRequestResult::ACCEPT);
+                } else {
                     cb.cont(PermissionRequestResult::DENY);
-                    return 1;
-                }
-                cb.cont(PermissionRequestResult::ACCEPT);
-                if !host.is_empty() {
-                    let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
-                    if let Some(rt) = rt {
-                        std::thread::spawn(move || {
-                            let _ = rt.dispatch(IpcCommand::Settings(
-                                SettingsCommand::SetNotificationPermission {
-                                    origin: host,
-                                    permission: "granted".to_string(),
-                                },
-                            ));
-                            if let Ok(val) = rt.dispatch(IpcCommand::Settings(
-                                SettingsCommand::GetNotificationPermissions,
-                            )) {
-                                let sites = val.get("sites").cloned().unwrap_or(json!([]));
-                                emit_cef_ui_event(
-                                    "ui",
-                                    json!({
-                                        "type": "notification-permissions-data",
-                                        "sites": sites
-                                    }),
-                                );
-                            }
-                        });
-                    }
                 }
                 return 1;
             }
-            cb.cont(PermissionRequestResult::ACCEPT);
+            let host = extract_origin_host(&origin_raw);
+            if is_local_dev_host(&host) {
+                cb.cont(PermissionRequestResult::ACCEPT);
+            } else {
+                cb.cont(PermissionRequestResult::DENY);
+            }
             1
         }
     }
@@ -3880,10 +4013,8 @@ wrap_request_handler! {
         ) -> i32 {
             let url = request_url.map(|s| s.to_string()).unwrap_or_default();
             let host = extract_origin_host(&url);
-            let allow_local_https = is_local_dev_host(&host);
-            let allow_custom_ca = cert_error == Errorcode::CERT_AUTHORITY_INVALID
-                && default_browser::has_custom_certificates();
-            if allow_local_https || allow_custom_ca {
+            let _ = cert_error;
+            if is_local_dev_host(&host) {
                 if let Some(cb) = callback {
                     cb.cont();
                     return 1;
@@ -4284,15 +4415,29 @@ pub fn run_cef_main() -> Result<(), String> {
         }
     }
 
-    // Background auto-update polling: checks on startup and every 10 seconds (uses ETag 304 so zero GitHub rate-limit cost)
+    // Background auto-update polling: checks on startup and every 15 minutes (uses ETag 304)
     std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_millis(1500));
+        std::thread::sleep(std::time::Duration::from_millis(2500));
         loop {
             let status = sora_updater::check_for_updates(env!("CARGO_PKG_VERSION"));
             emit_cef_ui_event("ui", json!({ "type": "update-status", "status": status }));
-            std::thread::sleep(std::time::Duration::from_secs(10));
+            std::thread::sleep(std::time::Duration::from_secs(900));
         }
     });
+
+    // Clean up any stale incognito dirs left from killed processes
+    if let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) {
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if let Some(pid_s) = name.strip_prefix("sora-incognito-") {
+                if let Ok(pid) = pid_s.parse::<u32>() {
+                    if pid != std::process::id() && !std::path::Path::new(&format!("/proc/{pid}")).exists() {
+                        let _ = std::fs::remove_dir_all(e.path());
+                    }
+                }
+            }
+        }
+    }
 
     let cache_dir = if is_incognito {
         std::env::temp_dir().join(format!("sora-incognito-{}", std::process::id()))
@@ -4300,6 +4445,11 @@ pub fn run_cef_main() -> Result<(), String> {
         resolve_user_data_dir().join("CefProfile")
     };
     let _ = std::fs::create_dir_all(&cache_dir);
+    #[cfg(unix)]
+    if is_incognito {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&cache_dir, std::fs::Permissions::from_mode(0o700));
+    }
     let cache_str = cache_dir.to_string_lossy().to_string();
 
     // Preload notification permissions into RAM cache so CEF UI thread never blocks on SQLite

@@ -21,6 +21,8 @@ export interface BrowserTab {
   audioOnly?: boolean;
   history: string[];
   historyIndex: number;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
 }
 
 export interface BookmarkItem {

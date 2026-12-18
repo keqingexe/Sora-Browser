@@ -33,6 +33,7 @@ enum RuntimeMessage {
         command: IpcCommand,
         reply: mpsc::Sender<Result<Value, String>>,
     },
+    #[allow(dead_code)]
     DispatchAsync {
         command: IpcCommand,
     },
@@ -125,6 +126,7 @@ impl RuntimeHandle {
             .map_err(|_| "Runtime actor failed to reply".to_string())?
     }
 
+    #[allow(dead_code)]
     pub fn dispatch_async(&self, command: IpcCommand) {
         let _ = self.tx.send(RuntimeMessage::DispatchAsync { command });
     }
@@ -252,15 +254,25 @@ impl SoraRuntime {
                     url,
                     activate,
                 } => {
-                    let id = tab_id.unwrap_or_else(|| {
-                        self.tabs.create_tab(url.clone(), "Yeni Sekme", activate)
-                    });
+                    let id = match tab_id {
+                        Some(explicit_id) => {
+                            self.tabs.create_tab_with_id(
+                                explicit_id.clone(),
+                                url.clone(),
+                                "Yeni Sekme",
+                                activate,
+                            );
+                            explicit_id
+                        }
+                        None => self.tabs.create_tab(url.clone(), "Yeni Sekme", activate),
+                    };
                     self.engine.create_browser_view(&id, &url)?;
                     self.persist_open_session();
                     Ok(json!({ "tabId": id }))
                 }
                 TabCommand::Close { tab_id } => {
                     self.tabs.close_tab(&tab_id);
+                    self.engine.privacy_mut().remove_tab_counter(&tab_id);
                     self.engine.close_browser_view(&tab_id);
                     self.persist_open_session();
                     Ok(json!({ "closed": tab_id }))
@@ -348,7 +360,15 @@ impl SoraRuntime {
 
             IpcCommand::Bookmark(bm_cmd) => match bm_cmd {
                 BookmarkCommand::Add { title, url, folder } => {
-                    let id = format!("bm-{}", url.len());
+                    let ts = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map(|d| d.as_nanos())
+                        .unwrap_or(0);
+                    let mut h: u64 = 0xcbf29ce484222325;
+                    for b in url.as_bytes() {
+                        h = (h ^ (*b as u64)).wrapping_mul(0x100000001b3);
+                    }
+                    let id = format!("bm-{h:016x}-{ts}");
                     self.storage
                         .add_bookmark(&id, &title, &url, &folder)
                         .map_err(|e| e.to_string())?;
@@ -531,6 +551,7 @@ impl SoraRuntime {
                     Ok(json!({ "ok": true }))
                 }
                 SettingsCommand::ClearBrowsingData => {
+                    let _ = self.storage.clear_browsing_data();
                     let ts = SystemTime::now()
                         .duration_since(UNIX_EPOCH)
                         .map(|d| d.as_millis() as u64)

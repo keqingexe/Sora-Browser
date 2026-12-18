@@ -272,7 +272,9 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         .ok()
         .and_then(|c| c.etag.clone());
 
-    let header_dump = env::temp_dir().join("sora-updater-headers.txt");
+    let updates_dir = sora_storage::resolve_user_data_dir().join("Updates");
+    let _ = fs::create_dir_all(&updates_dir);
+    let header_dump = updates_dir.join("sora-updater-headers.txt");
     let mut cmd = Command::new("curl");
     cmd.args([
         "-sSL",
@@ -512,6 +514,10 @@ pub fn download_and_install_update_with_progress<F>(
 where
     F: FnMut(UpdateProgress),
 {
+    let allowed_prefix = "https://github.com/keqingexe/Sora-Browser/releases/download/";
+    if !download_url.starts_with(allowed_prefix) || download_url.chars().any(|c| c.is_control()) {
+        return Err("Güvenilmeyen güncelleme adresi reddedildi.".to_string());
+    }
     let updates_dir = sora_storage::resolve_user_data_dir().join("Updates");
     fs::create_dir_all(&updates_dir).map_err(|e| format!("Güncelleme klasörü oluşturulamadı: {e}"))?;
     let safe_name = Path::new(asset_name)
@@ -541,6 +547,7 @@ where
             "User-Agent: SoraBrowser-Updater",
             "-o",
             &dest_path.to_string_lossy(),
+            "--",
             download_url,
         ])
         .spawn()

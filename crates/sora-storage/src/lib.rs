@@ -186,18 +186,220 @@ fn vault_machine_seed() -> u64 {
     h
 }
 
-fn encrypt_vault_secret(plain: &str) -> String {
-    let seed = vault_machine_seed();
-    let mut out = String::with_capacity(plain.len() * 2 + 3);
-    out.push_str("v1:");
-    for (i, b) in plain.as_bytes().iter().enumerate() {
-        let enc = b ^ vault_keystream_byte(seed, i);
-        out.push_str(&format!("{enc:02x}"));
+fn sha256_bytes(data: &[u8]) -> [u8; 32] {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+        0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+    ];
+    let mut msg = data.to_vec();
+    let bit_len = (data.len() as u64) * 8;
+    msg.push(0x80);
+    while (msg.len() % 64) != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in msg.chunks_exact(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([chunk[4 * i], chunk[4 * i + 1], chunk[4 * i + 2], chunk[4 * i + 3]]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g; g = f; f = e; e = d.wrapping_add(t1);
+            d = c; c = b; b = a; a = t1.wrapping_add(t2);
+        }
+        h[0] = h[0].wrapping_add(a); h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c); h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e); h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g); h[7] = h[7].wrapping_add(hh);
+    }
+    let mut out = [0u8; 32];
+    for (i, word) in h.iter().enumerate() {
+        out[4 * i..4 * i + 4].copy_from_slice(&word.to_be_bytes());
     }
     out
 }
 
+fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+    let mut k_block = [0u8; 64];
+    if key.len() > 64 {
+        let hashed = sha256_bytes(key);
+        k_block[..32].copy_from_slice(&hashed);
+    } else {
+        k_block[..key.len()].copy_from_slice(key);
+    }
+    let mut ipad = Vec::with_capacity(64 + data.len());
+    let mut opad = Vec::with_capacity(64 + 32);
+    for b in k_block {
+        ipad.push(b ^ 0x36);
+        opad.push(b ^ 0x5c);
+    }
+    ipad.extend_from_slice(data);
+    let inner = sha256_bytes(&ipad);
+    opad.extend_from_slice(&inner);
+    sha256_bytes(&opad)
+}
+
+fn random_bytes(buf: &mut [u8]) {
+    #[cfg(unix)]
+    if let Ok(mut f) = fs::File::open("/dev/urandom") {
+        use std::io::Read as _;
+        if f.read_exact(buf).is_ok() {
+            return;
+        }
+    }
+    let mut seed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64
+        ^ ((std::process::id() as u64) << 32);
+    for (i, b) in buf.iter_mut().enumerate() {
+        *b = vault_keystream_byte(seed, i);
+        seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    }
+}
+
+fn load_or_create_vault_master_key() -> [u8; 32] {
+    let dir = resolve_user_data_dir();
+    let _ = fs::create_dir_all(&dir);
+    let key_path = dir.join(".vault.key");
+    if let Ok(bytes) = fs::read(&key_path) {
+        if bytes.len() == 32 {
+            let mut key = [0u8; 32];
+            key.copy_from_slice(&bytes);
+            return key;
+        }
+    }
+    let mut key = [0u8; 32];
+    random_bytes(&mut key);
+    #[cfg(unix)]
+    {
+        use std::io::Write as _;
+        use std::os::unix::fs::OpenOptionsExt;
+        if let Ok(mut f) = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&key_path)
+        {
+            let _ = f.write_all(&key);
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = fs::write(&key_path, &key);
+    }
+    key
+}
+
+fn encrypt_vault_secret(plain: &str) -> String {
+    let master = load_or_create_vault_master_key();
+    let mut nonce = [0u8; 16];
+    random_bytes(&mut nonce);
+    let enc_key = hmac_sha256(&master, b"sora-vault-v2-enc");
+    let mac_key = hmac_sha256(&master, b"sora-vault-v2-mac");
+
+    let plain_bytes = plain.as_bytes();
+    let mut ct = Vec::with_capacity(plain_bytes.len());
+    let mut block_idx: u32 = 0;
+    let mut offset = 0;
+    while offset < plain_bytes.len() {
+        let mut ctr_in = Vec::with_capacity(16 + 4);
+        ctr_in.extend_from_slice(&nonce);
+        ctr_in.extend_from_slice(&block_idx.to_be_bytes());
+        let ks = hmac_sha256(&enc_key, &ctr_in);
+        for k in ks {
+            if offset >= plain_bytes.len() {
+                break;
+            }
+            ct.push(plain_bytes[offset] ^ k);
+            offset += 1;
+        }
+        block_idx = block_idx.wrapping_add(1);
+    }
+
+    let mut mac_in = Vec::with_capacity(16 + ct.len());
+    mac_in.extend_from_slice(&nonce);
+    mac_in.extend_from_slice(&ct);
+    let tag = hmac_sha256(&mac_key, &mac_in);
+    format!("v2:{}:{}:{}", hex_encode(&nonce), hex_encode(&tag), hex_encode(&ct))
+}
+
 fn decrypt_vault_secret(stored: &str) -> String {
+    if let Some(rest) = stored.strip_prefix("v2:") {
+        let mut parts = rest.splitn(3, ':');
+        let (Some(nonce_hex), Some(tag_hex), Some(ct_hex)) =
+            (parts.next(), parts.next(), parts.next())
+        else {
+            return String::new();
+        };
+        let (Ok(nonce), Ok(tag), Ok(ct)) =
+            (hex_decode(nonce_hex), hex_decode(tag_hex), hex_decode(ct_hex))
+        else {
+            return String::new();
+        };
+        if nonce.len() != 16 || tag.len() != 32 {
+            return String::new();
+        }
+        let master = load_or_create_vault_master_key();
+        let enc_key = hmac_sha256(&master, b"sora-vault-v2-enc");
+        let mac_key = hmac_sha256(&master, b"sora-vault-v2-mac");
+
+        let mut mac_in = Vec::with_capacity(16 + ct.len());
+        mac_in.extend_from_slice(&nonce);
+        mac_in.extend_from_slice(&ct);
+        let expected_tag = hmac_sha256(&mac_key, &mac_in);
+        let mut diff = 0u8;
+        for (a, b) in tag.iter().zip(expected_tag.iter()) {
+            diff |= a ^ b;
+        }
+        if diff != 0 {
+            return String::new();
+        }
+
+        let mut pt = Vec::with_capacity(ct.len());
+        let mut block_idx: u32 = 0;
+        let mut offset = 0;
+        while offset < ct.len() {
+            let mut ctr_in = Vec::with_capacity(16 + 4);
+            ctr_in.extend_from_slice(&nonce);
+            ctr_in.extend_from_slice(&block_idx.to_be_bytes());
+            let ks = hmac_sha256(&enc_key, &ctr_in);
+            for k in ks {
+                if offset >= ct.len() {
+                    break;
+                }
+                pt.push(ct[offset] ^ k);
+                offset += 1;
+            }
+            block_idx = block_idx.wrapping_add(1);
+        }
+        return String::from_utf8(pt).unwrap_or_default();
+    }
+
+    // Legacy v1 backwards-compatibility
     let Some(hex) = stored.strip_prefix("v1:") else {
         return stored.to_string();
     };
@@ -355,6 +557,12 @@ impl SqliteStorage {
         Ok(affected > 0)
     }
 
+    pub fn clear_browsing_data(&self) -> SqlResult<()> {
+        let _ = self.conn.execute("DELETE FROM history", []);
+        let _ = self.conn.execute("DELETE FROM sessions", []);
+        Ok(())
+    }
+
     pub fn save_session(&mut self, tabs: &[SessionTabRecord]) -> SqlResult<()> {
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM sessions", [])?;
@@ -471,8 +679,50 @@ impl SqliteStorage {
         if passphrase.trim().is_empty() {
             return Ok(plain);
         }
-        let sealed = xor_stream_seal(plain.as_bytes(), passphrase.as_bytes());
-        Ok(format!("SORA-SYNC-V1:{}", hex_encode(&sealed)))
+        let mut salt = [0u8; 16];
+        random_bytes(&mut salt);
+        let mut dk = hmac_sha256(passphrase.as_bytes(), &salt);
+        for round in 0u32..10_000 {
+            let mut buf = [0u8; 36];
+            buf[..32].copy_from_slice(&dk);
+            buf[32..].copy_from_slice(&round.to_be_bytes());
+            dk = hmac_sha256(passphrase.as_bytes(), &buf);
+        }
+        let enc_key = hmac_sha256(&dk, b"sora-sync-v2-enc");
+        let mac_key = hmac_sha256(&dk, b"sora-sync-v2-mac");
+        let mut nonce = [0u8; 16];
+        random_bytes(&mut nonce);
+
+        let plain_bytes = plain.as_bytes();
+        let mut ct = Vec::with_capacity(plain_bytes.len());
+        let mut block_idx: u32 = 0;
+        let mut offset = 0;
+        while offset < plain_bytes.len() {
+            let mut ctr_in = [0u8; 20];
+            ctr_in[..16].copy_from_slice(&nonce);
+            ctr_in[16..].copy_from_slice(&block_idx.to_be_bytes());
+            let ks = hmac_sha256(&enc_key, &ctr_in);
+            for k in ks {
+                if offset >= plain_bytes.len() {
+                    break;
+                }
+                ct.push(plain_bytes[offset] ^ k);
+                offset += 1;
+            }
+            block_idx = block_idx.wrapping_add(1);
+        }
+        let mut mac_in = Vec::with_capacity(32 + ct.len());
+        mac_in.extend_from_slice(&salt);
+        mac_in.extend_from_slice(&nonce);
+        mac_in.extend_from_slice(&ct);
+        let tag = hmac_sha256(&mac_key, &mac_in);
+        Ok(format!(
+            "SORA-SYNC-V2:{}:{}:{}:{}",
+            hex_encode(&salt),
+            hex_encode(&nonce),
+            hex_encode(&tag),
+            hex_encode(&ct)
+        ))
     }
 
     pub fn import_backup_data(
@@ -481,7 +731,60 @@ impl SqliteStorage {
         passphrase: &str,
     ) -> Result<(usize, usize), String> {
         let trimmed = raw.trim();
-        let json_str = if let Some(hex_body) = trimmed.strip_prefix("SORA-SYNC-V1:") {
+        let json_str = if let Some(body) = trimmed.strip_prefix("SORA-SYNC-V2:") {
+            let mut parts = body.trim().splitn(4, ':');
+            let (Some(salt_h), Some(nonce_h), Some(tag_h), Some(ct_h)) =
+                (parts.next(), parts.next(), parts.next(), parts.next())
+            else {
+                return Err("Geçersiz V2 yedek formatı.".to_string());
+            };
+            let salt = hex_decode(salt_h)?;
+            let nonce = hex_decode(nonce_h)?;
+            let tag = hex_decode(tag_h)?;
+            let ct = hex_decode(ct_h)?;
+            if salt.len() != 16 || nonce.len() != 16 || tag.len() != 32 {
+                return Err("Bozuk V2 yedek başlığı.".to_string());
+            }
+            let mut dk = hmac_sha256(passphrase.as_bytes(), &salt);
+            for round in 0u32..10_000 {
+                let mut buf = [0u8; 36];
+                buf[..32].copy_from_slice(&dk);
+                buf[32..].copy_from_slice(&round.to_be_bytes());
+                dk = hmac_sha256(passphrase.as_bytes(), &buf);
+            }
+            let enc_key = hmac_sha256(&dk, b"sora-sync-v2-enc");
+            let mac_key = hmac_sha256(&dk, b"sora-sync-v2-mac");
+            let mut mac_in = Vec::with_capacity(32 + ct.len());
+            mac_in.extend_from_slice(&salt);
+            mac_in.extend_from_slice(&nonce);
+            mac_in.extend_from_slice(&ct);
+            let expected = hmac_sha256(&mac_key, &mac_in);
+            let mut diff = 0u8;
+            for (a, b) in tag.iter().zip(expected.iter()) {
+                diff |= a ^ b;
+            }
+            if diff != 0 {
+                return Err("Şifre yanlış veya yedek dosyası bozuk.".to_string());
+            }
+            let mut pt = Vec::with_capacity(ct.len());
+            let mut block_idx: u32 = 0;
+            let mut offset = 0;
+            while offset < ct.len() {
+                let mut ctr_in = [0u8; 20];
+                ctr_in[..16].copy_from_slice(&nonce);
+                ctr_in[16..].copy_from_slice(&block_idx.to_be_bytes());
+                let ks = hmac_sha256(&enc_key, &ctr_in);
+                for k in ks {
+                    if offset >= ct.len() {
+                        break;
+                    }
+                    pt.push(ct[offset] ^ k);
+                    offset += 1;
+                }
+                block_idx = block_idx.wrapping_add(1);
+            }
+            String::from_utf8(pt).map_err(|_| "Şifre yanlış veya yedek dosyası bozuk.".to_string())?
+        } else if let Some(hex_body) = trimmed.strip_prefix("SORA-SYNC-V1:") {
             let bytes = hex_decode(hex_body.trim())?;
             let plain = xor_stream_open(&bytes, passphrase.as_bytes())?;
             String::from_utf8(plain).map_err(|_| "Şifre yanlış veya yedek dosyası bozuk.".to_string())?
@@ -602,6 +905,7 @@ fn fnv1a_64(data: &[u8], seed: u64) -> u64 {
     hash
 }
 
+#[allow(dead_code)]
 fn xor_stream_seal(plain: &[u8], key: &[u8]) -> Vec<u8> {
     let mac = fnv1a_64(plain, fnv1a_64(key, 0x56454c4c554d));
     let mut out = Vec::with_capacity(8 + plain.len());
@@ -667,4 +971,32 @@ fn hex_decode(hex: &str) -> Result<Vec<u8>, String> {
         out.push(((hi << 4) | lo) as u8);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vault_v2_roundtrip_and_tamper_detection() {
+        let secret = "Sora!Pass#2026_üğişçö";
+        let enc1 = encrypt_vault_secret(secret);
+        let enc2 = encrypt_vault_secret(secret);
+        assert!(enc1.starts_with("v2:"));
+        assert_ne!(enc1, enc2, "random nonce must produce distinct ciphertexts");
+        assert_eq!(decrypt_vault_secret(&enc1), secret);
+        assert_eq!(decrypt_vault_secret(&enc2), secret);
+
+        // Tampering with ciphertext must fail MAC verification and return empty string
+        let mut tampered = enc1.clone();
+        let last = tampered.pop().unwrap();
+        tampered.push(if last == '0' { '1' } else { '0' });
+        assert_eq!(decrypt_vault_secret(&tampered), "");
+    }
+
+    #[test]
+    fn root_domain_normalization() {
+        assert_eq!(extract_root_domain("https://accounts.instagram.com/login"), "instagram.com");
+        assert_eq!(extract_root_domain("https://www.mediamarkt.com.tr/"), "mediamarkt.com.tr");
+    }
 }

@@ -94,7 +94,23 @@ impl TabManager {
     ) -> String {
         let id = format!("tab-{}", self.next_seq);
         self.next_seq += 1;
+        self.create_tab_with_id(id.clone(), url, title, activate);
+        id
+    }
 
+    pub fn create_tab_with_id(
+        &mut self,
+        id: String,
+        url: impl Into<String>,
+        title: impl Into<String>,
+        activate: bool,
+    ) {
+        if self.tabs.contains_key(&id) {
+            if activate {
+                self.activate_tab(&id);
+            }
+            return;
+        }
         let mut tab = Tab::new(id.clone(), url, title);
         if !activate {
             tab.lifecycle = TabLifecycle::Background;
@@ -106,8 +122,6 @@ impl TabManager {
         if activate || self.active_tab_id.is_none() {
             self.activate_tab(&id);
         }
-
-        id
     }
 
     pub fn open_popup_tab(&mut self, source_tab_id: &str, target_url: impl Into<String>) -> String {

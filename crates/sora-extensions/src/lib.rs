@@ -92,6 +92,30 @@ fn extract_zip_bytes(zip_bytes: &[u8], dest_dir: &Path) -> Result<(), String> {
     let tmp_zip = dest_dir.with_extension("zip");
     fs::write(&tmp_zip, zip_bytes).map_err(|e| format!("Geçici ZIP yazılamadı: {e}"))?;
 
+    // Inspect archive listing first to reject Zip Slip (`..` or absolute paths)
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(list_out) = Command::new("unzip")
+            .args(["-Z1", &tmp_zip.to_string_lossy()])
+            .output()
+        {
+            if list_out.status.success() {
+                let listing = String::from_utf8_lossy(&list_out.stdout);
+                for entry in listing.lines() {
+                    let p = Path::new(entry);
+                    if entry.starts_with('/')
+                        || entry.starts_with('\\')
+                        || p.components().any(|c| matches!(c, std::path::Component::ParentDir))
+                    {
+                        let _ = fs::remove_file(&tmp_zip);
+                        let _ = fs::remove_dir_all(dest_dir);
+                        return Err("Güvenlik hatası: Arşivde geçersiz yol (Zip Slip) tespit edildi.".to_string());
+                    }
+                }
+            }
+        }
+    }
+
     let status = if cfg!(target_os = "windows") {
         Command::new("tar")
             .args(["-xf", &tmp_zip.to_string_lossy(), "-C", &dest_dir.to_string_lossy()])
@@ -108,6 +132,25 @@ fn extract_zip_bytes(zip_bytes: &[u8], dest_dir: &Path) -> Result<(), String> {
     };
 
     let _ = fs::remove_file(&tmp_zip);
+
+    // Strip any symlinks extracted inside the extension directory
+    #[cfg(unix)]
+    fn strip_symlinks(dir: &Path) {
+        if let Ok(entries) = fs::read_dir(dir) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if let Ok(meta) = fs::symlink_metadata(&p) {
+                    if meta.file_type().is_symlink() {
+                        let _ = fs::remove_file(&p);
+                    } else if meta.is_dir() {
+                        strip_symlinks(&p);
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(unix)]
+    strip_symlinks(dest_dir);
 
     match status {
         Ok(s) if s.success() => Ok(()),
@@ -237,12 +280,18 @@ pub fn install_crx(input: &str) -> Result<InstalledExtensionInfo, String> {
     if local_path.exists() && local_path.is_file() {
         let raw = fs::read(local_path).map_err(|e| format!("Yerel CRX okunamadı: {e}"))?;
         let zip_bytes = strip_crx_header(&raw)?;
-        let stem = local_path
+        let raw_stem = local_path
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("local-ext")
             .to_lowercase();
-        let ext_id = extract_extension_id(&stem).unwrap_or(stem);
+        let sanitized: String = raw_stem
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .take(48)
+            .collect();
+        let safe_stem = if sanitized.is_empty() { "local-ext".to_string() } else { sanitized };
+        let ext_id = extract_extension_id(&safe_stem).unwrap_or(safe_stem);
         let dest = extensions_root_dir().join(&ext_id);
         extract_zip_bytes(zip_bytes, &dest)?;
         return read_extension_manifest(&ext_id, &dest);
@@ -641,13 +690,51 @@ pub fn chrome_extension_api_shim(ext_id: &str) -> String {
 }
 
 fn url_matches_pattern(url: &str, pattern: &str) -> bool {
-    if pattern == "<all_urls>" || pattern == "*://*/*" || pattern == "https://*/*" || pattern == "http://*/*" {
-        return url.starts_with("http://") || url.starts_with("https://");
+    let url_lower = url.to_lowercase();
+    if !url_lower.starts_with("http://") && !url_lower.starts_with("https://") {
+        return false;
     }
-    let clean = pattern.trim_start_matches("*://").trim_start_matches("https://").trim_start_matches("http://");
-    let host_pat = clean.split('/').next().unwrap_or("");
-    let clean_host = host_pat.trim_start_matches("*.");
-    !clean_host.is_empty() && url.to_lowercase().contains(&clean_host.to_lowercase())
+    if pattern == "<all_urls>" || pattern == "*://*/*" {
+        return true;
+    }
+    if pattern == "https://*/*" {
+        return url_lower.starts_with("https://");
+    }
+    if pattern == "http://*/*" {
+        return url_lower.starts_with("http://");
+    }
+    if pattern.starts_with("https://") && !url_lower.starts_with("https://") {
+        return false;
+    }
+    if pattern.starts_with("http://") && !url_lower.starts_with("http://") {
+        return false;
+    }
+    let url_host = url_lower
+        .split("://")
+        .nth(1)
+        .unwrap_or("")
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("");
+    let clean = pattern
+        .trim_start_matches("*://")
+        .trim_start_matches("https://")
+        .trim_start_matches("http://");
+    let host_pat = clean.split('/').next().unwrap_or("").to_lowercase();
+    if host_pat.is_empty() || url_host.is_empty() {
+        return false;
+    }
+    if host_pat == "*" {
+        return true;
+    }
+    if let Some(suffix) = host_pat.strip_prefix("*.") {
+        url_host == suffix || url_host.ends_with(&format!(".{suffix}"))
+    } else {
+        url_host == host_pat
+    }
 }
 
 /// Builds a combined JS + CSS injection payload for all installed extensions matching `url`.
@@ -655,6 +742,9 @@ pub fn build_content_scripts_bundle_for_url(url: &str) -> String {
     let mut bundle = String::new();
     for ext in list_installed_extensions() {
         let ext_dir = PathBuf::from(&ext.path);
+        let Ok(canon_root) = fs::canonicalize(&ext_dir) else {
+            continue;
+        };
         for rule in &ext.content_scripts {
             if !rule.matches.iter().any(|m| url_matches_pattern(url, m)) {
                 continue;
@@ -662,18 +752,32 @@ pub fn build_content_scripts_bundle_for_url(url: &str) -> String {
             bundle.push_str(&chrome_extension_api_shim(&ext.id));
             bundle.push('\n');
             for css_rel in &rule.css {
-                if let Ok(css) = fs::read_to_string(ext_dir.join(css_rel)) {
-                    let css_json = serde_json::to_string(&css).unwrap_or_default();
-                    bundle.push_str(&format!(
-                        "(function(){{const s=document.createElement('style');s.textContent={css_json};(document.head||document.documentElement).appendChild(s);}})();\n"
-                    ));
+                if Path::new(css_rel).is_absolute() {
+                    continue;
+                }
+                if let Ok(canon_file) = fs::canonicalize(ext_dir.join(css_rel)) {
+                    if canon_file.starts_with(&canon_root) {
+                        if let Ok(css) = fs::read_to_string(&canon_file) {
+                            let css_json = serde_json::to_string(&css).unwrap_or_default();
+                            bundle.push_str(&format!(
+                                "(function(){{const s=document.createElement('style');s.textContent={css_json};(document.head||document.documentElement).appendChild(s);}})();\n"
+                            ));
+                        }
+                    }
                 }
             }
             for js_rel in &rule.js {
-                if let Ok(js) = fs::read_to_string(ext_dir.join(js_rel)) {
-                    bundle.push_str("try {\n");
-                    bundle.push_str(&js);
-                    bundle.push_str("\n} catch (_) {}\n");
+                if Path::new(js_rel).is_absolute() {
+                    continue;
+                }
+                if let Ok(canon_file) = fs::canonicalize(ext_dir.join(js_rel)) {
+                    if canon_file.starts_with(&canon_root) {
+                        if let Ok(js) = fs::read_to_string(&canon_file) {
+                            bundle.push_str("try {\n");
+                            bundle.push_str(&js);
+                            bundle.push_str("\n} catch (_) {}\n");
+                        }
+                    }
                 }
             }
         }

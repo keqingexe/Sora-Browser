@@ -21,6 +21,7 @@ build/
 *.log
 UserData/
 ui/public/pdfjs/
+*.tsbuildinfo
 
 # Secrets & environment files
 .env

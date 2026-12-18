@@ -88,7 +88,7 @@ fn build_ui_ipc_bridge_script(locale: &str) -> String {
       try {{
         const res = await fetch('/api/ipc', {{
           method: 'POST',
-          headers: {{ 'Content-Type': 'application/json' }},
+          headers: {{ 'Content-Type': 'application/json', 'X-Sora-Token': window.__SORA_IPC_TOKEN__ || '' }},
           body: JSON.stringify({{
             domain: 'extension',
             payload: {{ action: 'installFromStore', store_id: String(input || ''), name: String(input || '') }}
@@ -104,7 +104,7 @@ fn build_ui_ipc_bridge_script(locale: &str) -> String {
       try {{
         const res = await fetch('/api/ipc', {{
           method: 'POST',
-          headers: {{ 'Content-Type': 'application/json' }},
+          headers: {{ 'Content-Type': 'application/json', 'X-Sora-Token': window.__SORA_IPC_TOKEN__ || '' }},
           body: JSON.stringify({{
             domain: 'extension',
             payload: {{ action: 'remove', extension_id: String(extensionId || '') }}

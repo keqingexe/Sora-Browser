@@ -469,9 +469,10 @@ class SoraIpcBridge {
       return this.host.installCrxExtension(input);
     }
     try {
+      const token = (window as unknown as { __SORA_IPC_TOKEN__?: string }).__SORA_IPC_TOKEN__ || '';
       const res = await fetch('/api/ipc', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Sora-Token': token },
         body: JSON.stringify({
           domain: 'extension',
           payload: { action: 'installFromStore', store_id: input, name: input },
@@ -533,9 +534,10 @@ class SoraIpcBridge {
     }
 
     if (!import.meta.env.DEV) {
+      const token = (window as unknown as { __SORA_IPC_TOKEN__?: string }).__SORA_IPC_TOKEN__ || '';
       fetch('/api/ipc', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Sora-Token': token },
         body: JSON.stringify(command),
       }).catch(() => {
         // Ignore offline/embedded transport errors
@@ -546,9 +548,10 @@ class SoraIpcBridge {
   public async request<T = Record<string, unknown>>(command: IpcCommand): Promise<T | null> {
     if (typeof window === 'undefined' || import.meta.env.DEV) return null;
     try {
+      const token = (window as unknown as { __SORA_IPC_TOKEN__?: string }).__SORA_IPC_TOKEN__ || '';
       const res = await fetch('/api/ipc', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Sora-Token': token },
         body: JSON.stringify(command),
       });
       if (!res.ok) return null;

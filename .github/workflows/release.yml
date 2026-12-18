@@ -41,8 +41,12 @@ jobs:
           TAG_ENCODED="${CEF_VERSION_FULL//+/%2B}"
           CODEC_URL="https://github.com/anomalyco/cef-builds/releases/download/${TAG_ENCODED}/${ENCODED}"
           SPOTIFY_URL="https://cef-builds.spotifycdn.com/${ENCODED}"
-          if curl -fL "$CODEC_URL" -o "$RUNNER_TEMP/cef-dl/cef.tar.bz2"; then
+          if curl -fL "$CODEC_URL" -o "$RUNNER_TEMP/cef-dl/${ARCHIVE}"; then
             echo "Using anomalyco/cef-builds CEF 158 (H.264/AAC/MP3 enabled)!"
+            if curl -fL "${CODEC_URL}.sha256" -o "$RUNNER_TEMP/cef-dl/${ARCHIVE}.sha256"; then
+              (cd "$RUNNER_TEMP/cef-dl" && sha256sum -c "${ARCHIVE}.sha256")
+            fi
+            mv "$RUNNER_TEMP/cef-dl/${ARCHIVE}" "$RUNNER_TEMP/cef-dl/cef.tar.bz2"
           else
             echo "Fallback to Spotify CDN."
             curl -fL "$SPOTIFY_URL" -o "$RUNNER_TEMP/cef-dl/cef.tar.bz2"
@@ -91,7 +95,7 @@ jobs:
                    "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps" \
                    "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps"
           cp -rf "$RUNNER_TEMP/cef/"* "$DEB_ROOT/opt/sora-browser/"
-          rm -f "$DEB_ROOT/opt/sora-browser/archive.json"
+          rm -rf "$DEB_ROOT/opt/sora-browser/archive.json" "$DEB_ROOT/opt/sora-browser/include"
           cp target/release/sora-app "$DEB_ROOT/opt/sora-browser/sora-app"
           chmod 755 "$DEB_ROOT/opt/sora-browser/sora-app"
           cat > "$DEB_ROOT/usr/bin/sora-browser" << 'EOF'

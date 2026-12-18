@@ -379,7 +379,11 @@ export const App: React.FC = () => {
   // Drain any PDF/DOCX/URL passed via CLI or "Open With Sora Browser" on cold startup
   useEffect(() => {
     const drain = () => {
-      void fetch('/api/pending-open', { cache: 'no-store' })
+      const token = (window as unknown as { __SORA_IPC_TOKEN__?: string }).__SORA_IPC_TOKEN__ || '';
+      void fetch('/api/pending-open', {
+        cache: 'no-store',
+        headers: { 'X-Sora-Token': token },
+      })
         .then((r) => r.json())
         .then((d) => {
           if (Array.isArray(d?.urls)) {
@@ -548,6 +552,8 @@ export const App: React.FC = () => {
                   ...tab,
                   isLoading: ev.isLoading,
                   loadProgress: ev.isLoading ? 65 : 100,
+                  canGoBack: typeof ev.canGoBack === 'boolean' ? ev.canGoBack : tab.canGoBack,
+                  canGoForward: typeof ev.canGoForward === 'boolean' ? ev.canGoForward : tab.canGoForward,
                 }
               : tab
           )
@@ -862,7 +868,7 @@ export const App: React.FC = () => {
   const handleNewTab = useCallback(
     (initialUrl = 'sora://newtab', workspaceOverride?: WorkspaceId) => {
       const normalized = normalizeNavigationInput(initialUrl, settings.searchEngine);
-      const id = `tab-${Date.now()}`;
+      const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const mediaSite = isMediaPlatformUrl(normalized.url);
       const targetWs = workspaceOverride ?? activeWorkspace;
       const newTab: BrowserTab = {
@@ -1032,19 +1038,24 @@ export const App: React.FC = () => {
           setActiveWorkspace(freshTab.workspace);
           soraIpc.send({
             domain: 'tab',
+            payload: { action: 'create', tab_id: freshTab.id, url: freshTab.url, activate: true },
+          });
+          soraIpc.send({
+            domain: 'tab',
             payload: { action: 'activate', tab_id: freshTab.id, url: freshTab.url },
           });
         } else {
           const fallback =
             regularTabs.find((t) => t.workspace === activeWorkspace) ?? regularTabs[0];
+          const closingActive = tabId === activeTabId;
           setTabs((prev) =>
             prev.map((t) => {
               if (t.id === tabId) return { ...t, lifecycle: 'sleeping' as const };
-              if (t.id === fallback.id) return { ...t, lifecycle: 'active' as const };
+              if (closingActive && t.id === fallback.id) return { ...t, lifecycle: 'active' as const };
               return t;
             })
           );
-          if (tabId === activeTabId) {
+          if (closingActive) {
             setActiveTabId(fallback.id);
             setActiveWorkspace(fallback.workspace);
             soraIpc.send({
@@ -1065,6 +1076,10 @@ export const App: React.FC = () => {
         setTabs([...remaining, freshTab]);
         setActiveTabId(freshTab.id);
         setActiveWorkspace(freshTab.workspace);
+        soraIpc.send({
+          domain: 'tab',
+          payload: { action: 'create', tab_id: freshTab.id, url: freshTab.url, activate: true },
+        });
         soraIpc.send({
           domain: 'tab',
           payload: { action: 'activate', tab_id: freshTab.id, url: freshTab.url },
@@ -1159,6 +1174,12 @@ export const App: React.FC = () => {
   );
 
   const handleBack = useCallback(() => {
+    const isWeb = activeTab.url.startsWith('http://') || activeTab.url.startsWith('https://');
+    if (isWeb && activeTab.canGoBack) {
+      soraIpc.send({ domain: 'tab', payload: { action: 'goBack', tab_id: activeTab.id } });
+      triggerLoadingAnimation(activeTab.id);
+      return;
+    }
     if (activeTab.historyIndex <= 0) return;
     const prevUrl = activeTab.history[activeTab.historyIndex - 1];
     const { title, isSecure } = normalizeNavigationInput(prevUrl);
@@ -1169,7 +1190,6 @@ export const App: React.FC = () => {
           : t
       )
     );
-    soraIpc.send({ domain: 'tab', payload: { action: 'goBack', tab_id: activeTab.id } });
     soraIpc.send({
       domain: 'tab',
       payload: { action: 'navigate', tab_id: activeTab.id, url: prevUrl },
@@ -1178,6 +1198,12 @@ export const App: React.FC = () => {
   }, [activeTab, triggerLoadingAnimation]);
 
   const handleForward = useCallback(() => {
+    const isWeb = activeTab.url.startsWith('http://') || activeTab.url.startsWith('https://');
+    if (isWeb && activeTab.canGoForward) {
+      soraIpc.send({ domain: 'tab', payload: { action: 'goForward', tab_id: activeTab.id } });
+      triggerLoadingAnimation(activeTab.id);
+      return;
+    }
     if (activeTab.historyIndex + 1 >= activeTab.history.length) return;
     const nextUrl = activeTab.history[activeTab.historyIndex + 1];
     const { title, isSecure } = normalizeNavigationInput(nextUrl);
@@ -1188,7 +1214,6 @@ export const App: React.FC = () => {
           : t
       )
     );
-    soraIpc.send({ domain: 'tab', payload: { action: 'goForward', tab_id: activeTab.id } });
     soraIpc.send({
       domain: 'tab',
       payload: { action: 'navigate', tab_id: activeTab.id, url: nextUrl },
@@ -1350,12 +1375,21 @@ export const App: React.FC = () => {
         e.preventDefault();
         setSidebarCollapsed((c) => !c);
       } else if (key === 'f') {
-        e.preventDefault();
-        setFindOpen(true);
+        const isViewer =
+          activeTab.url.startsWith('sora://pdf') ||
+          activeTab.url.startsWith('sora://docx') ||
+          activeTab.url.startsWith('sora://file');
+        if (!isViewer) {
+          e.preventDefault();
+          setFindOpen(true);
+        }
       } else if (key === 'p') {
         e.preventDefault();
-        soraIpc.send({ domain: 'tab', payload: { action: 'print', tab_id: activeTab.id } });
-        window.print();
+        if (activeTab.url.startsWith('http://') || activeTab.url.startsWith('https://')) {
+          soraIpc.send({ domain: 'tab', payload: { action: 'print', tab_id: activeTab.id } });
+        } else {
+          window.print();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1431,6 +1465,10 @@ export const App: React.FC = () => {
       handleNewTab(updateStatus.releaseUrl);
     }
   }, [handleNewTab, updateProgress, updateStatus]);
+
+  const handleDeviceScan = useCallback((kind: string) => {
+    soraIpc.send({ domain: 'device', payload: { action: 'scan', kind } });
+  }, []);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--v-bg)] text-[var(--v-text)]">
@@ -1934,12 +1972,18 @@ export const App: React.FC = () => {
         downloads={downloads}
         onClose={() => setDownloadsOpen(false)}
         onTogglePause={(id) => {
+          const cur = downloads.find((d) => d.id === id);
+          const resuming = cur?.status === 'paused';
           setDownloads((prev) =>
             prev.map((d) =>
-              d.id === id ? { ...d, status: d.status === 'paused' ? 'inprogress' : 'paused' } : d
+              d.id === id ? { ...d, status: resuming ? 'inprogress' : 'paused' } : d
             )
           );
-          soraIpc.send({ domain: 'download', payload: { action: 'pause', download_id: id } });
+          soraIpc.send(
+            resuming
+              ? { domain: 'download', payload: { action: 'resume', download_id: id } }
+              : { domain: 'download', payload: { action: 'pause', download_id: id } }
+          );
         }}
         onCancel={(id) => {
           setDownloads((prev) =>
@@ -1975,9 +2019,7 @@ export const App: React.FC = () => {
         isOpen={devicePickerOpen}
         devices={hardwareDevices}
         onClose={() => setDevicePickerOpen(false)}
-        onScan={(kind) => {
-          soraIpc.send({ domain: 'device', payload: { action: 'scan', kind } });
-        }}
+        onScan={handleDeviceScan}
         onConnect={(dev) => {
           soraIpc.send({
             domain: 'device',
@@ -2063,7 +2105,14 @@ export const App: React.FC = () => {
             </div>
             <iframe
               title="Extension Popup"
-              src={extensionPopup.popupUrl}
+              sandbox="allow-scripts allow-forms allow-popups"
+              src={
+                extensionPopup.popupUrl.startsWith('/ext/') ||
+                extensionPopup.popupUrl.startsWith('https://') ||
+                extensionPopup.popupUrl.startsWith('http://127.0.0.1:')
+                  ? extensionPopup.popupUrl
+                  : 'about:blank'
+              }
               className="h-full w-full flex-1 border-0 bg-[#131620]"
             />
           </div>

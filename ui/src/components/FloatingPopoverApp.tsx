@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Archive,
@@ -190,9 +190,15 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
     document.body.style.overflow = 'hidden';
   }, []);
 
+  const lastPwKeyRef = useRef<string>('');
+
   const loadState = useCallback(async () => {
     try {
-      const res = await fetch('/api/popover-state', { cache: 'no-store' });
+      const token = (window as unknown as { __SORA_IPC_TOKEN__?: string }).__SORA_IPC_TOKEN__ || '';
+      const res = await fetch('/api/popover-state', {
+        cache: 'no-store',
+        headers: { 'X-Sora-Token': token },
+      });
       const json = await res.json();
       if (!json) return;
       if (json.hidRequest) setHidRequest(json.hidRequest);
@@ -220,22 +226,16 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
       }
       if (json.password && typeof json.password === 'object') {
         const p = json.password as PasswordPromptState;
-        setPwPrompt((prev) => {
-          const changed =
-            !prev ||
-            prev.mode !== p.mode ||
-            prev.domain !== p.domain ||
-            prev.username !== p.username ||
-            prev.password !== p.password;
-          if (changed) {
-            setPwUserInput(p.username || '');
-            setPwPassInput(p.password || '');
-            setPwVisible(false);
-            setPwSavedDone(false);
-            setSelectedPwIdx(0);
-          }
-          return p;
-        });
+        const pwKey = `${p.mode}|${p.domain}|${p.username || ''}|${p.password || ''}`;
+        if (pwKey !== lastPwKeyRef.current) {
+          lastPwKeyRef.current = pwKey;
+          setPwUserInput(p.username || '');
+          setPwPassInput(p.password || '');
+          setPwVisible(false);
+          setPwSavedDone(false);
+          setSelectedPwIdx(0);
+        }
+        setPwPrompt(p);
       }
     } catch {
       // ignore transient poll errors
@@ -683,7 +683,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
     },
     {
       key: 'mute',
-      label: muted ? t('off') : t('reset'),
+      label: muted ? t('unmuteTab') : t('muteTab'),
       Icon: VolumeX,
       active: muted,
       onClick: () => {

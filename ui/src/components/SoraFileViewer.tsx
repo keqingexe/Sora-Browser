@@ -128,7 +128,8 @@ export const SoraFileViewer: React.FC<SoraFileViewerProps> = ({
     setLoading(true);
     setError(null);
 
-    fetch(apiUrl, { cache: 'no-store' })
+    const token = (window as unknown as { __SORA_IPC_TOKEN__?: string }).__SORA_IPC_TOKEN__ || '';
+    fetch(apiUrl, { cache: 'no-store', headers: { 'X-Sora-Token': token } })
       .then(async (res) => {
         if (!res.ok) throw new Error(`Dosya okunamadı (${res.status})`);
         return await res.text();
@@ -204,7 +205,8 @@ export const SoraFileViewer: React.FC<SoraFileViewerProps> = ({
 
   const handleOpenFile = async () => {
     try {
-      const res = await fetch('/api/pdf/pick', { cache: 'no-store' });
+      const token = (window as unknown as { __SORA_IPC_TOKEN__?: string }).__SORA_IPC_TOKEN__ || '';
+      const res = await fetch('/api/pdf/pick', { cache: 'no-store', headers: { 'X-Sora-Token': token } });
       const data = await res.json();
       if (data?.ok && data.url && onOpenOtherFile) {
         onOpenOtherFile(data.url);

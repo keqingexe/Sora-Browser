@@ -44,10 +44,46 @@ struct OpenHidDevice {
     running: Arc<AtomicBool>,
     inbox: Arc<Mutex<VecDeque<HidInputPacket>>>,
     uses_report_ids: bool,
+    reader: Option<std::thread::JoinHandle<()>>,
 }
 
 #[cfg(target_os = "linux")]
 static OPEN_HID_DEVICES: OnceLock<Mutex<HashMap<String, OpenHidDevice>>> = OnceLock::new();
+
+static APPROVED_HID_DEVICES: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+
+fn approved_hid_set() -> &'static Mutex<std::collections::HashSet<String>> {
+    APPROVED_HID_DEVICES.get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+}
+
+pub fn normalize_hid_dev_name(device_id: &str) -> Result<String, String> {
+    let dev_name = device_id.strip_prefix("hid:").unwrap_or(device_id).trim();
+    let Some(num) = dev_name.strip_prefix("hidraw") else {
+        return Err("Invalid HID device name (must be hidraw[0-9]+)".to_string());
+    };
+    if num.is_empty() || !num.chars().all(|c| c.is_ascii_digit()) {
+        return Err("Invalid HID device name (must be hidraw[0-9]+)".to_string());
+    }
+    Ok(dev_name.to_string())
+}
+
+pub fn approve_hid_device(device_id: &str) {
+    if let Ok(dev_name) = normalize_hid_dev_name(device_id) {
+        if let Ok(mut set) = approved_hid_set().lock() {
+            set.insert(dev_name);
+        }
+    }
+}
+
+pub fn is_hid_device_approved(device_id: &str) -> bool {
+    let Ok(dev_name) = normalize_hid_dev_name(device_id) else {
+        return false;
+    };
+    approved_hid_set()
+        .lock()
+        .map(|s| s.contains(&dev_name))
+        .unwrap_or(false)
+}
 
 #[cfg(target_os = "linux")]
 fn open_hid_map() -> &'static Mutex<HashMap<String, OpenHidDevice>> {
@@ -266,20 +302,20 @@ fn hid_ioc_gfeature(len: usize) -> std::os::raw::c_ulong {
 pub fn open_device(device_id: &str) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
-        let dev_name = device_id.strip_prefix("hid:").unwrap_or(device_id);
-        if dev_name.contains('/') || dev_name.contains("..") {
-            return Err("Invalid HID device name".to_string());
+        let dev_name = normalize_hid_dev_name(device_id)?;
+        if !is_hid_device_approved(&dev_name) {
+            return Err("HID device not approved by user".to_string());
         }
         let mut map = open_hid_map()
             .lock()
             .map_err(|_| "HID lock poisoned".to_string())?;
-        if map.contains_key(device_id) {
+        if map.contains_key(&dev_name) {
             return Ok(());
         }
 
         let dev_info = list_hid_devices()
             .into_iter()
-            .find(|d| d.id == device_id || d.dev_name == dev_name);
+            .find(|d| d.dev_name == dev_name);
         let uses_report_ids = dev_info
             .as_ref()
             .map(|d| d.collections.iter().any(|c| !c.report_ids.is_empty()))
@@ -299,7 +335,7 @@ pub fn open_device(device_id: &str) -> Result<(), String> {
         let r_flag = running.clone();
         let r_inbox = inbox.clone();
 
-        std::thread::spawn(move || {
+        let reader = std::thread::spawn(move || {
             let mut buf = [0u8; 256];
             while r_flag.load(Ordering::Relaxed) {
                 let n = unsafe { read(fd, buf.as_mut_ptr() as *mut _, buf.len()) };
@@ -326,12 +362,13 @@ pub fn open_device(device_id: &str) -> Result<(), String> {
         });
 
         map.insert(
-            device_id.to_string(),
+            dev_name,
             OpenHidDevice {
                 fd,
                 running,
                 inbox,
                 uses_report_ids,
+                reader: Some(reader),
             },
         );
         Ok(())
@@ -346,12 +383,18 @@ pub fn open_device(device_id: &str) -> Result<(), String> {
 pub fn close_device(device_id: &str) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
-        let mut map = open_hid_map()
-            .lock()
-            .map_err(|_| "HID lock poisoned".to_string())?;
-        if let Some(dev) = map.remove(device_id) {
+        let dev_name = normalize_hid_dev_name(device_id)?;
+        let removed = {
+            let mut map = open_hid_map()
+                .lock()
+                .map_err(|_| "HID lock poisoned".to_string())?;
+            map.remove(&dev_name)
+        };
+        if let Some(mut dev) = removed {
             dev.running.store(false, Ordering::Relaxed);
-            std::thread::sleep(std::time::Duration::from_millis(12));
+            if let Some(handle) = dev.reader.take() {
+                let _ = handle.join();
+            }
             unsafe {
                 close(dev.fd);
             }
@@ -368,11 +411,12 @@ pub fn close_device(device_id: &str) -> Result<(), String> {
 pub fn send_report(device_id: &str, report_id: u8, data: &[u8]) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
+        let dev_name = normalize_hid_dev_name(device_id)?;
         let map = open_hid_map()
             .lock()
             .map_err(|_| "HID lock poisoned".to_string())?;
         let dev = map
-            .get(device_id)
+            .get(&dev_name)
             .ok_or_else(|| "HID device is not open".to_string())?;
         let mut buf = Vec::with_capacity(data.len() + 1);
         buf.push(report_id);
@@ -393,11 +437,12 @@ pub fn send_report(device_id: &str, report_id: u8, data: &[u8]) -> Result<(), St
 pub fn send_feature_report(device_id: &str, report_id: u8, data: &[u8]) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
+        let dev_name = normalize_hid_dev_name(device_id)?;
         let map = open_hid_map()
             .lock()
             .map_err(|_| "HID lock poisoned".to_string())?;
         let dev = map
-            .get(device_id)
+            .get(&dev_name)
             .ok_or_else(|| "HID device is not open".to_string())?;
         let mut buf = Vec::with_capacity(data.len() + 1);
         buf.push(report_id);
@@ -419,11 +464,12 @@ pub fn send_feature_report(device_id: &str, report_id: u8, data: &[u8]) -> Resul
 pub fn receive_feature_report(device_id: &str, report_id: u8) -> Result<Vec<u8>, String> {
     #[cfg(target_os = "linux")]
     {
+        let dev_name = normalize_hid_dev_name(device_id)?;
         let map = open_hid_map()
             .lock()
             .map_err(|_| "HID lock poisoned".to_string())?;
         let dev = map
-            .get(device_id)
+            .get(&dev_name)
             .ok_or_else(|| "HID device is not open".to_string())?;
         let mut buf = [0u8; 65];
         buf[0] = report_id;
@@ -449,10 +495,12 @@ pub fn receive_feature_report(device_id: &str, report_id: u8) -> Result<Vec<u8>,
 pub fn poll_input_reports(device_id: &str) -> Vec<HidInputPacket> {
     #[cfg(target_os = "linux")]
     {
-        if let Ok(map) = open_hid_map().lock() {
-            if let Some(dev) = map.get(device_id) {
-                if let Ok(mut q) = dev.inbox.lock() {
-                    return q.drain(..).collect();
+        if let Ok(dev_name) = normalize_hid_dev_name(device_id) {
+            if let Ok(map) = open_hid_map().lock() {
+                if let Some(dev) = map.get(&dev_name) {
+                    if let Ok(mut q) = dev.inbox.lock() {
+                        return q.drain(..).collect();
+                    }
                 }
             }
         }
