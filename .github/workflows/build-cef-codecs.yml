@@ -1,4 +1,4 @@
-name: Build CEF 144 with Proprietary Codecs & Widevine
+name: Build CEF 144 Linux64 with Proprietary Codecs & Widevine
 
 on:
   workflow_dispatch:
@@ -8,6 +8,7 @@ permissions:
 
 env:
   CEF_BRANCH: "7559"
+  CEF_CHECKOUT: "9f739aa"
   CEF_VERSION_FULL: "144.0.13+g9f739aa+chromium-144.0.7559.133"
 
 jobs:
@@ -18,7 +19,8 @@ jobs:
     steps:
       - name: Maximize free disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo systemctl stop docker || true
+          sudo rm -rf /var/lib/docker /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/share/swift /usr/local/share/boost /usr/local/julia* /usr/local/.ghcup || true
           sudo apt-get clean
           df -h
 
@@ -36,17 +38,18 @@ jobs:
       - name: Build CEF 144 Linux64 Minimal with Proprietary Codecs
         env:
           PATH: "${{ env.HOME }}/depot_tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-          GN_DEFINES: "is_debug=false dcheck_always_on=false symbol_level=0 proprietary_codecs=true ffmpeg_branding=Chrome enable_widevine=true use_sysroot=true"
+          GN_DEFINES: "is_debug=false dcheck_always_on=false symbol_level=0 enable_nacl=false proprietary_codecs=true ffmpeg_branding=Chrome enable_widevine=true use_sysroot=true"
           CEF_USE_GN: "1"
         run: |
           python3 "$HOME/cef_build/automate-git.py" \
             --download-dir="$HOME/cef_build/download" \
             --branch=${{ env.CEF_BRANCH }} \
+            --checkout=${{ env.CEF_CHECKOUT }} \
             --x64-build \
             --minimal-distrib \
             --no-debug-build \
             --no-distrib-docs \
-            --force-clean
+            --fast-update
           mkdir -p dist-cef
           cp -v "$HOME/cef_build/download/chromium/src/cef/binary_distrib/"*linux64_minimal*.tar.bz2 "dist-cef/cef_binary_${CEF_VERSION_FULL}_linux64_minimal.tar.bz2"
 
@@ -54,45 +57,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: cef-144-codecs
-          name: "CEF 144 Custom Builds (H.264 / AAC / MP3 / Widevine)"
-          prerelease: true
-          files: dist-cef/*.tar.bz2
-
-  build-cef-windows:
-    name: Build CEF 144 Windows64 (H.264/AAC/MP3 + Widevine)
-    runs-on: windows-2022
-    timeout-minutes: 360
-    steps:
-      - name: Free disk space on C:\
-        shell: pwsh
-        run: |
-          Remove-Item -Recurse -Force "C:\hostedtoolcache\windows\Java_*" -ErrorAction SilentlyContinue
-          Remove-Item -Recurse -Force "C:\Program Files\Android" -ErrorAction SilentlyContinue
-          Get-PSDrive C
-
-      - name: Setup depot_tools & automate-git.py
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path "C:\cef\dl" | Out-Null
-          git clone --depth=1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "C:\depot_tools"
-          curl.exe -fL "https://bitbucket.org/chromiumembedded/cef/raw/master/tools/automate/automate-git.py" -o "C:\cef\automate-git.py"
-
-      - name: Build CEF 144 Windows64 Minimal with Proprietary Codecs
-        shell: cmd
-        env:
-          DEPOT_TOOLS_WIN_TOOLCHAIN: "0"
-          GN_DEFINES: "is_debug=false dcheck_always_on=false symbol_level=0 proprietary_codecs=true ffmpeg_branding=Chrome enable_widevine=true"
-          CEF_USE_GN: "1"
-        run: |
-          set PATH=C:\depot_tools;%PATH%
-          python C:\cef\automate-git.py --download-dir=C:\cef\dl --branch=%CEF_BRANCH% --x64-build --minimal-distrib --no-debug-build --no-distrib-docs --force-clean
-          mkdir dist-cef
-          for %%f in (C:\cef\dl\chromium\src\cef\binary_distrib\*windows64_minimal*.tar.bz2) do copy "%%f" "dist-cef\cef_binary_%CEF_VERSION_FULL%_windows64_minimal.tar.bz2"
-
-      - name: Upload CEF Windows64 Codecs Archive to cef-144-codecs Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: cef-144-codecs
-          name: "CEF 144 Custom Builds (H.264 / AAC / MP3 / Widevine)"
+          name: "CEF 144 Linux64 Custom Build (H.264 / AAC / MP3 / Widevine)"
           prerelease: true
           files: dist-cef/*.tar.bz2
