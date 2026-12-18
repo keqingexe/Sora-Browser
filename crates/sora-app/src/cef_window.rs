@@ -1117,18 +1117,22 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 sync_cef_layout_and_tabs();
             }
             TabCommand::Close { tab_id } => {
-                CEF_STATE.with(|c| {
+                let detached = CEF_STATE.with(|c| {
                     let mut st = c.borrow_mut();
                     st.tab_urls.remove(&tab_id);
                     st.tab_last_active.remove(&tab_id);
-                    if let Some(bv) = st.tab_views.remove(&tab_id) {
-                        bv.set_visible(0);
-                        if let Some(ref w) = st.window {
-                            let mut view: View = (&bv).into();
-                            w.remove_child_view(Some(&mut view));
-                        }
-                    }
+                    st.tab_views
+                        .remove(&tab_id)
+                        .map(|bv| (bv, st.window.clone()))
                 });
+                if let Some((bv, win_opt)) = detached {
+                    bv.set_visible(0);
+                    if let Some(w) = win_opt {
+                        let mut view: View = (&bv).into();
+                        w.remove_child_view(Some(&mut view));
+                    }
+                    drop(bv);
+                }
                 sync_cef_layout_and_tabs();
             }
             TabCommand::Reload { tab_id, .. } => {
@@ -1185,23 +1189,27 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 });
             }
             TabCommand::Sleep { tab_id, .. } => {
-                CEF_STATE.with(|c| {
+                let detached = CEF_STATE.with(|c| {
                     let mut st = c.borrow_mut();
                     if st.active_tab_id == tab_id {
-                        return;
+                        return None;
                     }
-                    if let Some(bv) = st.tab_views.remove(&tab_id) {
-                        bv.set_visible(0);
-                        if let Some(frame) = bv.browser().and_then(|b| b.main_frame()) {
-                            let blank = CefString::from("about:blank");
-                            frame.load_url(Some(&blank));
-                        }
-                        if let Some(ref w) = st.window {
-                            let mut view: View = (&bv).into();
-                            w.remove_child_view(Some(&mut view));
-                        }
-                    }
+                    st.tab_views
+                        .remove(&tab_id)
+                        .map(|bv| (bv, st.window.clone()))
                 });
+                if let Some((bv, win_opt)) = detached {
+                    bv.set_visible(0);
+                    if let Some(frame) = bv.browser().and_then(|b| b.main_frame()) {
+                        let blank = CefString::from("about:blank");
+                        frame.load_url(Some(&blank));
+                    }
+                    if let Some(w) = win_opt {
+                        let mut view: View = (&bv).into();
+                        w.remove_child_view(Some(&mut view));
+                    }
+                    drop(bv);
+                }
                 emit_cef_ui_event(
                     "ui",
                     json!({ "type": "tab-hibernated", "tabId": tab_id, "isSleeping": true }),
@@ -1210,6 +1218,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
             TabCommand::SleepInactive => {
                 let threshold = std::time::Duration::from_secs(15 * 60);
                 let mut slept: Vec<String> = Vec::new();
+                let mut detached_views: Vec<(BrowserView, Option<Window>)> = Vec::new();
                 CEF_STATE.with(|c| {
                     let mut st = c.borrow_mut();
                     let now = Instant::now();
@@ -1226,21 +1235,26 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                         })
                         .cloned()
                         .collect();
+                    let win_opt = st.window.clone();
                     for id in candidates {
                         if let Some(bv) = st.tab_views.remove(&id) {
-                            bv.set_visible(0);
-                            if let Some(frame) = bv.browser().and_then(|b| b.main_frame()) {
-                                let blank = CefString::from("about:blank");
-                                frame.load_url(Some(&blank));
-                            }
-                            if let Some(ref w) = st.window {
-                                let mut view: View = (&bv).into();
-                                w.remove_child_view(Some(&mut view));
-                            }
+                            detached_views.push((bv, win_opt.clone()));
                             slept.push(id);
                         }
                     }
                 });
+                for (bv, win_opt) in detached_views {
+                    bv.set_visible(0);
+                    if let Some(frame) = bv.browser().and_then(|b| b.main_frame()) {
+                        let blank = CefString::from("about:blank");
+                        frame.load_url(Some(&blank));
+                    }
+                    if let Some(w) = win_opt {
+                        let mut view: View = (&bv).into();
+                        w.remove_child_view(Some(&mut view));
+                    }
+                    drop(bv);
+                }
                 for id in slept {
                     emit_cef_ui_event(
                         "ui",
@@ -2614,9 +2628,9 @@ wrap_display_handler! {
                 return;
             }
             CEF_STATE.with(|cell| {
-                cell.borrow_mut()
-                    .tab_urls
-                    .insert(self.tab_id.clone(), url_str.clone());
+                if let Ok(mut st) = cell.try_borrow_mut() {
+                    st.tab_urls.insert(self.tab_id.clone(), url_str.clone());
+                }
             });
             let fallback_title = extract_origin_host(&url_str);
             emit_cef_ui_event(
@@ -2646,7 +2660,11 @@ wrap_display_handler! {
                 .map(|f| CefString::from(&f.url()).to_string())
                 .filter(|u| is_external_web_url(u))
                 .or_else(|| {
-                    CEF_STATE.with(|cell| cell.borrow().tab_urls.get(&self.tab_id).cloned())
+                    CEF_STATE.with(|cell| {
+                        cell.try_borrow()
+                            .ok()
+                            .and_then(|st| st.tab_urls.get(&self.tab_id).cloned())
+                    })
                 })
                 .unwrap_or_default();
             if !is_external_web_url(&url_str) {
@@ -2664,16 +2682,18 @@ wrap_display_handler! {
             // Detect real-time unread message badges in page title (e.g. "(1) Instagram", "(2) WhatsApp")
             let (unread, clean_title) = parse_title_unread_count(&title_str);
             let prev_unread = CEF_STATE.with(|cell| {
-                cell.borrow_mut()
-                    .tab_unread_counts
-                    .insert(self.tab_id.clone(), unread)
+                cell.try_borrow_mut()
+                    .ok()
+                    .and_then(|mut st| st.tab_unread_counts.insert(self.tab_id.clone(), unread))
                     .unwrap_or(0)
             });
             if unread > prev_unread {
                 // If the user is actively viewing this exact tab in a focused window
                 // (e.g. typing a message in Instagram/WhatsApp), do NOT fire a redundant notification!
                 let is_user_looking_at_tab = CEF_STATE.with(|c| {
-                    let st = c.borrow();
+                    let Ok(st) = c.try_borrow() else {
+                        return false;
+                    };
                     let same_tab = st.active_tab_id == self.tab_id && !st.overlay_focused;
                     let win_focused = st
                         .window
@@ -4104,14 +4124,16 @@ wrap_window_delegate! {
         }
 
         fn on_window_destroyed(&self, _window: Option<&mut Window>) {
-            CEF_STATE.with(|c| {
+            let drained = CEF_STATE.with(|c| {
                 let mut st = c.borrow_mut();
-                st.tab_views.clear();
-                st.popover_view = None;
+                let tabs = std::mem::take(&mut st.tab_views);
+                let pop = st.popover_view.take();
                 st.popover_kind = None;
-                st.ui_view = None;
-                st.window = None;
+                let ui = st.ui_view.take();
+                let win = st.window.take();
+                (tabs, pop, ui, win)
             });
+            drop(drained);
             cef::quit_message_loop();
         }
 
