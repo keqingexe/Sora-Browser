@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 env:
-  CEF_VERSION_FULL: "144.0.13+g9f739aa+chromium-144.0.7559.133"
+  CEF_VERSION_FULL: "158.0.7+g8900448+chromium-158.0.8127.108"
 
 jobs:
   build-linux:
@@ -33,21 +33,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y librsvg2-bin libssl-dev pkg-config dpkg-dev rpm bzip2
 
-      - name: Download CEF 144 Linux Minimal (Codec-enabled if available, else Spotify CDN)
+      - name: Download CEF 158 Linux Minimal (Proprietary Codecs Enabled)
         run: |
           mkdir -p "$RUNNER_TEMP/cef" "$RUNNER_TEMP/cef-dl"
           ARCHIVE="cef_binary_${CEF_VERSION_FULL}_linux64_minimal.tar.bz2"
           ENCODED="${ARCHIVE//+/%2B}"
-          CODEC_URL="https://github.com/${{ github.repository }}/releases/download/cef-144-codecs/${ENCODED}"
+          TAG_ENCODED="${CEF_VERSION_FULL//+/%2B}"
+          CODEC_URL="https://github.com/anomalyco/cef-builds/releases/download/${TAG_ENCODED}/${ENCODED}"
           SPOTIFY_URL="https://cef-builds.spotifycdn.com/${ENCODED}"
           if curl -fL "$CODEC_URL" -o "$RUNNER_TEMP/cef-dl/cef.tar.bz2"; then
-            echo "Using codec-enabled CEF 144 build (H.264/AAC/Widevine)!"
+            echo "Using anomalyco/cef-builds CEF 158 (H.264/AAC/MP3 enabled)!"
           else
-            echo "Codec-enabled CEF release not found yet; falling back to Spotify CDN."
+            echo "Fallback to Spotify CDN."
             curl -fL "$SPOTIFY_URL" -o "$RUNNER_TEMP/cef-dl/cef.tar.bz2"
           fi
           tar -xjf "$RUNNER_TEMP/cef-dl/cef.tar.bz2" -C "$RUNNER_TEMP/cef-dl" --strip-components=1
           cp -rf "$RUNNER_TEMP/cef-dl/Release/"* "$RUNNER_TEMP/cef-dl/Resources/"* "$RUNNER_TEMP/cef/"
+          cp -rf "$RUNNER_TEMP/cef-dl/include" "$RUNNER_TEMP/cef/"
           printf '{"type":"minimal","name":"%s","sha1":"0000000000000000000000000000000000000000"}\n' "$ARCHIVE" > "$RUNNER_TEMP/cef/archive.json"
           rm -rf "$RUNNER_TEMP/cef-dl"
 
