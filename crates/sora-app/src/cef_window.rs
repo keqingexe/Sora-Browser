@@ -193,6 +193,7 @@ struct CefAppState {
     popover_kind: Option<String>,
     popover_bounds: Rect,
     tab_views: HashMap<String, BrowserView>,
+    orphaned_download_views: HashMap<String, BrowserView>,
     tab_urls: HashMap<String, String>,
     tab_last_active: HashMap<String, Instant>,
     tab_unread_counts: HashMap<String, u32>,
@@ -206,6 +207,7 @@ struct CefAppState {
     downloads: HashMap<String, CefDownloadRecord>,
     download_order: Vec<String>,
     download_callbacks: HashMap<String, DownloadItemCallback>,
+    download_tab: HashMap<String, String>,
     last_download_emit: Option<Instant>,
 }
 
@@ -223,6 +225,7 @@ impl Default for CefAppState {
                 height: 320,
             },
             tab_views: HashMap::new(),
+            orphaned_download_views: HashMap::new(),
             tab_urls: HashMap::new(),
             tab_last_active: HashMap::new(),
             tab_unread_counts: HashMap::new(),
@@ -241,6 +244,7 @@ impl Default for CefAppState {
             downloads: HashMap::new(),
             download_order: Vec::new(),
             download_callbacks: HashMap::new(),
+            download_tab: HashMap::new(),
             last_download_emit: None,
         }
     }
@@ -358,6 +362,47 @@ fn reveal_in_file_manager(path: &str) {
                 .unwrap_or_else(resolve_downloads_dir)
         };
         let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+    }
+}
+
+fn tab_has_active_download(st: &CefAppState, tab_id: &str) -> bool {
+    st.download_tab.iter().any(|(dl_id, owner_tab)| {
+        owner_tab == tab_id
+            && st
+                .downloads
+                .get(dl_id)
+                .map(|d| d.state == "inprogress" || d.state == "paused")
+                .unwrap_or(false)
+    })
+}
+
+fn cleanup_orphaned_download_views() {
+    let to_drop: Vec<(BrowserView, Option<Window>)> = CEF_STATE.with(|cell| {
+        let Ok(mut st) = cell.try_borrow_mut() else {
+            return Vec::new();
+        };
+        let done_tabs: Vec<String> = st
+            .orphaned_download_views
+            .keys()
+            .filter(|tid| !tab_has_active_download(&st, tid))
+            .cloned()
+            .collect();
+        let win_opt = st.window.clone();
+        let mut removed = Vec::new();
+        for tid in done_tabs {
+            if let Some(bv) = st.orphaned_download_views.remove(&tid) {
+                removed.push((bv, win_opt.clone()));
+            }
+        }
+        removed
+    });
+    for (bv, win_opt) in to_drop {
+        bv.set_visible(0);
+        if let Some(w) = win_opt {
+            let mut view: View = (&bv).into();
+            w.remove_child_view(Some(&mut view));
+        }
+        drop(bv);
     }
 }
 
@@ -1138,14 +1183,37 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 sync_cef_layout_and_tabs();
             }
             TabCommand::Close { tab_id } => {
-                let detached = CEF_STATE.with(|c| {
+                let (parked_bv, detached) = CEF_STATE.with(|c| {
                     let mut st = c.borrow_mut();
                     st.tab_urls.remove(&tab_id);
                     st.tab_last_active.remove(&tab_id);
-                    st.tab_views
-                        .remove(&tab_id)
-                        .map(|bv| (bv, st.window.clone()))
+                    let has_dl = tab_has_active_download(&st, &tab_id);
+                    if let Some(bv) = st.tab_views.remove(&tab_id) {
+                        if has_dl {
+                            st.orphaned_download_views.insert(tab_id.clone(), bv.clone());
+                            (Some(bv), None)
+                        } else {
+                            (None, Some((bv, st.window.clone())))
+                        }
+                    } else {
+                        (None, None)
+                    }
                 });
+                if let Some(bv) = parked_bv {
+                    // Keep the CEF browser alive & hidden until its active download finishes
+                    // so CEF Alloy mode does not cancel the download with USER_CANCELED (40).
+                    bv.set_visible(0);
+                    let tiny = Rect {
+                        x: 0,
+                        y: 0,
+                        width: 1,
+                        height: 1,
+                    };
+                    bv.set_bounds(Some(&tiny));
+                    if let Some(host) = bv.browser().and_then(|b| b.host()) {
+                        host.set_audio_muted(1);
+                    }
+                }
                 if let Some((bv, win_opt)) = detached {
                     bv.set_visible(0);
                     if let Some(w) = win_opt {
@@ -1210,15 +1278,23 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 });
             }
             TabCommand::Sleep { tab_id, .. } => {
-                let detached = CEF_STATE.with(|c| {
+                let (blocked_by_dl, detached) = CEF_STATE.with(|c| {
                     let mut st = c.borrow_mut();
                     if st.active_tab_id == tab_id {
-                        return None;
+                        return (false, None);
                     }
-                    st.tab_views
+                    if tab_has_active_download(&st, &tab_id) {
+                        return (true, None);
+                    }
+                    let d = st
+                        .tab_views
                         .remove(&tab_id)
-                        .map(|bv| (bv, st.window.clone()))
+                        .map(|bv| (bv, st.window.clone()));
+                    (false, d)
                 });
+                if blocked_by_dl {
+                    return;
+                }
                 if let Some((bv, win_opt)) = detached {
                     bv.set_visible(0);
                     if let Some(frame) = bv.browser().and_then(|b| b.main_frame()) {
@@ -1248,6 +1324,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                         .tab_views
                         .keys()
                         .filter(|id| *id != &active_id)
+                        .filter(|id| !tab_has_active_download(&st, id))
                         .filter(|id| {
                             st.tab_last_active
                                 .get(*id)
@@ -1898,11 +1975,13 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     if let Some(rec) = st.downloads.get_mut(&download_id) {
                         rec.state = "cancelled".to_string();
                     }
+                    st.download_tab.remove(&download_id);
                     st.download_callbacks.remove(&download_id)
                 });
                 if let Some(cb) = cb_opt {
                     cb.cancel();
                 }
+                cleanup_orphaned_download_views();
                 emit_downloads_snapshot(true);
             }
             DownloadCommand::RevealInFolder { download_id } => {
@@ -3386,7 +3465,9 @@ wrap_permission_handler! {
 }
 
 wrap_download_handler! {
-    struct SoraTabDownloadHandler;
+    struct SoraTabDownloadHandler {
+        tab_id: String,
+    }
 
     impl DownloadHandler {
         fn can_download(
@@ -3442,10 +3523,13 @@ wrap_download_handler! {
             let notify_name = final_filename.clone();
 
             CEF_STATE.with(|cell| {
-                let mut st = cell.borrow_mut();
+                let Ok(mut st) = cell.try_borrow_mut() else {
+                    return;
+                };
                 if !st.download_order.contains(&id) {
                     st.download_order.push(id.clone());
                 }
+                st.download_tab.insert(id.clone(), self.tab_id.clone());
                 st.downloads.insert(
                     id.clone(),
                     CefDownloadRecord {
@@ -3479,6 +3563,9 @@ wrap_download_handler! {
             let Some(item) = download_item else {
                 return;
             };
+            if item.is_valid() == 0 {
+                return;
+            }
             let id = format!("dl-{}", item.id());
             let new_state = if item.is_complete() != 0 {
                 "completed"
@@ -3494,14 +3581,18 @@ wrap_download_handler! {
             let mut state_changed = false;
 
             CEF_STATE.with(|cell| {
-                let mut st = cell.borrow_mut();
-                if let Some(cb) = callback {
-                    if new_state == "inprogress" || new_state == "paused" {
+                let Ok(mut st) = cell.try_borrow_mut() else {
+                    return;
+                };
+                if new_state == "inprogress" || new_state == "paused" {
+                    st.download_tab
+                        .entry(id.clone())
+                        .or_insert_with(|| self.tab_id.clone());
+                    if let Some(cb) = callback {
                         st.download_callbacks.insert(id.clone(), cb.clone());
-                    } else {
-                        st.download_callbacks.remove(&id);
                     }
-                } else if new_state != "inprogress" && new_state != "paused" {
+                } else {
+                    st.download_tab.remove(&id);
                     st.download_callbacks.remove(&id);
                 }
 
@@ -3560,6 +3651,10 @@ wrap_download_handler! {
                     just_completed_name = Some(entry.filename.clone());
                 }
             });
+
+            if new_state == "completed" || new_state == "cancelled" {
+                cleanup_orphaned_download_views();
+            }
 
             emit_downloads_snapshot(state_changed);
 
@@ -4087,7 +4182,7 @@ wrap_client! {
         }
 
         fn download_handler(&self) -> Option<DownloadHandler> {
-            Some(SoraTabDownloadHandler::new())
+            Some(SoraTabDownloadHandler::new(self.tab_id.clone()))
         }
 
         fn permission_handler(&self) -> Option<PermissionHandler> {
@@ -4258,11 +4353,14 @@ wrap_window_delegate! {
             let drained = CEF_STATE.with(|c| {
                 let mut st = c.borrow_mut();
                 let tabs = std::mem::take(&mut st.tab_views);
+                let orphans = std::mem::take(&mut st.orphaned_download_views);
+                let dl_cbs = std::mem::take(&mut st.download_callbacks);
+                st.download_tab.clear();
                 let pop = st.popover_view.take();
                 st.popover_kind = None;
                 let ui = st.ui_view.take();
                 let win = st.window.take();
-                (tabs, pop, ui, win)
+                (tabs, orphans, dl_cbs, pop, ui, win)
             });
             drop(drained);
             cef::quit_message_loop();
