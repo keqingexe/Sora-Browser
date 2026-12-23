@@ -97,17 +97,6 @@ pub const WHITELISTED_MEDIA_HOSTS: &[&str] = &[
 
 pub fn is_whitelisted_media_request(url: &str) -> bool {
     let lower = url.to_lowercase();
-    let path_only = lower.split(['?', '#']).next().unwrap_or(&lower);
-    if lower.contains("mime=video")
-        || lower.contains("mime=audio")
-        || path_only.contains("/videoplayback")
-        || path_only.ends_with(".m3u8")
-        || path_only.ends_with(".mpd")
-        || path_only.ends_with(".m4s")
-    {
-        return true;
-    }
-
     let without_scheme = lower
         .strip_prefix("https://")
         .or_else(|| lower.strip_prefix("http://"))
@@ -120,9 +109,17 @@ pub fn is_whitelisted_media_request(url: &str) -> bool {
         .next()
         .unwrap_or("");
 
-    WHITELISTED_MEDIA_HOSTS
+    if WHITELISTED_MEDIA_HOSTS
         .iter()
         .any(|allowed| host == *allowed || host.ends_with(&format!(".{allowed}")))
+    {
+        return true;
+    }
+
+    let path_only = lower.split(['?', '#']).next().unwrap_or(&lower);
+    path_only.ends_with(".m3u8")
+        || path_only.ends_with(".mpd")
+        || path_only.ends_with(".m4s")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

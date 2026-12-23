@@ -357,9 +357,9 @@ pub fn scan_hardware_devices(kind: &str) -> Vec<HardwareDeviceInfo> {
     devices
 }
 
-/// Inspects live X.509 SSL/TLS certificate details for an HTTPS URL (CEF `GetSSLStatus` / `CefX509Certificate`).
+/// Inspects live X.509 SSL/TLS certificate details for an HTTPS URL.
 pub fn inspect_site_ssl(raw_url: &str) -> SslCertificateInfo {
-    let secure = raw_url.starts_with("https://");
+    let is_https = raw_url.starts_with("https://");
     let host = raw_url
         .split("://")
         .nth(1)
@@ -370,25 +370,35 @@ pub fn inspect_site_ssl(raw_url: &str) -> SslCertificateInfo {
         .split(':')
         .next()
         .unwrap_or("")
-        .to_string();
+        .to_lowercase();
 
     let mut info = SslCertificateInfo {
         host: host.clone(),
-        protocol: if secure { "HTTPS (TLS 1.3)".to_string() } else { "HTTP".to_string() },
-        secure,
+        protocol: if is_https { "HTTPS".to_string() } else { "HTTP".to_string() },
+        secure: false,
         subject: if host.is_empty() { "Unknown".to_string() } else { format!("CN={host}") },
-        issuer: "Trusted Root CA".to_string(),
+        issuer: if is_https { "Doğrulanamadı".to_string() } else { "Şifresiz HTTP".to_string() },
         valid_from: "-".to_string(),
         valid_to: "-".to_string(),
         fingerprint256: "-".to_string(),
     };
 
-    if !secure
+    let is_local_or_private = host == "localhost"
+        || host == "::1"
+        || host == "0.0.0.0"
+        || host.ends_with(".local")
+        || host.starts_with("127.")
+        || host.starts_with("10.")
+        || host.starts_with("169.254.")
+        || host.starts_with("192.168.");
+
+    if !is_https
         || host.is_empty()
+        || is_local_or_private
         || host.starts_with('-')
         || !host
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':' || c == '[' || c == ']')
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
     {
         return info;
     }
@@ -398,13 +408,23 @@ pub fn inspect_site_ssl(raw_url: &str) -> SslCertificateInfo {
         use std::process::{Command, Stdio};
         let connect_arg = format!("{host}:443");
         if let Ok(s_client) = Command::new("timeout")
-            .args(["6", "openssl", "s_client", "-servername", &host, "-connect", &connect_arg])
+            .args([
+                "6",
+                "openssl",
+                "s_client",
+                "-verify_return_error",
+                "-servername",
+                &host,
+                "-connect",
+                &connect_arg,
+            ])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
         {
             if let Ok(output) = s_client.wait_with_output() {
+                let verify_ok = output.status.success();
                 if let Ok(mut x509) = Command::new("openssl")
                     .args([
                         "x509",
@@ -425,18 +445,24 @@ pub fn inspect_site_ssl(raw_url: &str) -> SslCertificateInfo {
                         let _ = stdin.write_all(&output.stdout);
                     }
                     if let Ok(parsed) = x509.wait_with_output() {
-                        let text = String::from_utf8_lossy(&parsed.stdout);
-                        for line in text.lines() {
-                            if let Some(v) = line.strip_prefix("subject=") {
-                                info.subject = v.trim().to_string();
-                            } else if let Some(v) = line.strip_prefix("issuer=") {
-                                info.issuer = v.trim().to_string();
-                            } else if let Some(v) = line.strip_prefix("notBefore=") {
-                                info.valid_from = v.trim().to_string();
-                            } else if let Some(v) = line.strip_prefix("notAfter=") {
-                                info.valid_to = v.trim().to_string();
-                            } else if let Some(v) = line.strip_prefix("sha256 Fingerprint=") {
-                                info.fingerprint256 = v.trim().to_string();
+                        if parsed.status.success() {
+                            let text = String::from_utf8_lossy(&parsed.stdout);
+                            for line in text.lines() {
+                                if let Some(v) = line.strip_prefix("subject=") {
+                                    info.subject = v.trim().to_string();
+                                } else if let Some(v) = line.strip_prefix("issuer=") {
+                                    info.issuer = v.trim().to_string();
+                                } else if let Some(v) = line.strip_prefix("notBefore=") {
+                                    info.valid_from = v.trim().to_string();
+                                } else if let Some(v) = line.strip_prefix("notAfter=") {
+                                    info.valid_to = v.trim().to_string();
+                                } else if let Some(v) = line.strip_prefix("sha256 Fingerprint=") {
+                                    info.fingerprint256 = v.trim().to_string();
+                                }
+                            }
+                            info.secure = verify_ok && info.fingerprint256 != "-";
+                            if info.secure {
+                                info.protocol = "HTTPS (Doğrulanmış TLS)".to_string();
                             }
                         }
                     }
@@ -616,7 +642,7 @@ impl Default for CefSettings {
             accept_language_list: "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7".to_string(),
             root_cache_path: user_data.clone(),
             cache_path: user_data.join("CefCache"),
-            remote_debugging_port: Some(9222),
+            remote_debugging_port: None,
             media,
         }
     }
