@@ -10,12 +10,15 @@
 use crate::default_browser;
 use crate::media::{transport_action_js, sora_media_engine_script};
 use crate::runtime::RuntimeHandle;
+use crate::window_state::{
+    is_wayland_session, DisplayRect, WindowState, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
+};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
@@ -511,13 +514,43 @@ pub fn run_frameless_window(
     let event_loop = EventLoopBuilder::<AppUserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
-    let window = WindowBuilder::new()
+    let primary_wa = event_loop.primary_monitor().map(|m| {
+        let sf = m.scale_factor();
+        let pos = m.position().to_logical::<f64>(sf);
+        let sz = m.size().to_logical::<f64>(sf);
+        DisplayRect {
+            x: pos.x.round() as i32,
+            y: pos.y.round() as i32,
+            width: sz.width.round() as i32,
+            height: sz.height.round() as i32,
+        }
+    });
+    let (raw_ws, is_first_launch) = WindowState::load_or_first_launch(primary_wa);
+    let mut persisted_ws = raw_ws.clamp_to_work_area(primary_wa);
+    if is_first_launch {
+        let _ = persisted_ws.save_atomic();
+    }
+
+    let mut builder = WindowBuilder::new()
         .with_title("Sora Browser")
         .with_decorations(false)
-        .with_inner_size(LogicalSize::new(1360.0, 860.0))
-        .with_min_inner_size(LogicalSize::new(900.0, 600.0))
+        .with_inner_size(LogicalSize::new(
+            persisted_ws.width as f64,
+            persisted_ws.height as f64,
+        ))
+        .with_min_inner_size(LogicalSize::new(
+            MIN_WINDOW_WIDTH as f64,
+            MIN_WINDOW_HEIGHT as f64,
+        ))
+        .with_maximized(persisted_ws.maximized);
+    if let (Some(x), Some(y)) = (persisted_ws.x, persisted_ws.y) {
+        builder = builder.with_position(LogicalPosition::new(x as f64, y as f64));
+    }
+
+    let window = builder
         .build(&event_loop)
         .map_err(|e| format!("Failed to create frameless OS window: {e}"))?;
+    let window_booted_at = Instant::now();
 
     let user_data_dir: PathBuf = resolve_user_data_dir().join("WebViewProfile");
     let _ = std::fs::create_dir_all(&user_data_dir);
@@ -613,6 +646,37 @@ pub fn run_frameless_window(
     let mut tab_urls: HashMap<String, String> = HashMap::new();
     let mut active_tab_id = String::from("tab-welcome");
     let mut overlay_focused = false;
+    let ignore_zero_origin = is_wayland_session();
+
+    let capture_window_state = |win: &Window, ws: &mut WindowState, force_save: bool| {
+        let ready = window_booted_at.elapsed().as_millis() >= 500;
+        if ready {
+            let scale = win.scale_factor();
+            let sz = win.inner_size().to_logical::<f64>(scale);
+            let pos = win
+                .outer_position()
+                .ok()
+                .map(|p| p.to_logical::<f64>(scale));
+            let bounds = DisplayRect {
+                x: pos.map(|p| p.x.round() as i32).unwrap_or(0),
+                y: pos.map(|p| p.y.round() as i32).unwrap_or(0),
+                width: sz.width.round() as i32,
+                height: sz.height.round() as i32,
+            };
+            let changed = ws.update_from_window(
+                bounds,
+                win.is_maximized(),
+                win.is_minimized(),
+                win.fullscreen().is_some(),
+                ignore_zero_origin,
+            );
+            if force_save || changed {
+                let _ = ws.save_atomic();
+            }
+        } else if force_save {
+            let _ = ws.save_atomic();
+        }
+    };
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -624,6 +688,7 @@ pub fn run_frameless_window(
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
+                capture_window_state(&window, &mut persisted_ws, true);
                 runtime.persist_open_session();
                 *control_flow = ControlFlow::Exit;
             }
@@ -735,6 +800,13 @@ pub fn run_frameless_window(
                     #[cfg(target_os = "linux")]
                     &content_container,
                 );
+                capture_window_state(&window, &mut persisted_ws, false);
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Moved(_),
+                ..
+            } => {
+                capture_window_state(&window, &mut persisted_ws, false);
             }
             Event::WindowEvent {
                 event:
@@ -770,9 +842,16 @@ pub fn run_frameless_window(
                             window.set_minimized(true);
                         }
                         IpcCommand::Window(WindowCommand::ToggleMaximize) => {
-                            window.set_maximized(!window.is_maximized());
+                            let next_max = !window.is_maximized();
+                            if next_max {
+                                capture_window_state(&window, &mut persisted_ws, false);
+                            }
+                            window.set_maximized(next_max);
+                            persisted_ws.maximized = next_max;
+                            let _ = persisted_ws.save_atomic();
                         }
                         IpcCommand::Window(WindowCommand::Close) => {
+                            capture_window_state(&window, &mut persisted_ws, true);
                             runtime.persist_open_session();
                             *control_flow = ControlFlow::Exit;
                             return;

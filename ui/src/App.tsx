@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Minus, PanelLeft, Square, X } from 'lucide-react';
+import { AppWindow, Copy, Minus, PanelLeft, Square, X } from 'lucide-react';
 import { ZenSidebar } from './components/ZenSidebar';
 import { BookmarkDrawer } from './components/BookmarkDrawer';
 import { CommandPalette } from './components/CommandPalette';
@@ -9,6 +9,7 @@ import { FindInPageBar } from './components/FindInPageBar';
 import { HidChooserPopover } from './components/HidChooserPopover';
 import { MediaControlPopover } from './components/MediaControlPopover';
 import { PermissionBanner } from './components/PermissionBanner';
+import { SoraLogo } from './components/SoraLogo';
 import { TaskManagerModal } from './components/TaskManagerModal';
 import { TopAddressBar } from './components/TopAddressBar';
 import { WebViewport } from './components/WebViewport';
@@ -527,6 +528,9 @@ export const App: React.FC = () => {
         });
       } else if (ev.type === 'open-url-new-tab' && ev.url) {
         newTabHandlerRef.current(ev.url);
+      } else if ((ev as { type?: string }).type === 'window-state') {
+        const nextMax = Boolean((ev as { isMaximized?: boolean }).isMaximized);
+        setWindowState((s) => (s.isMaximized === nextMax ? s : { ...s, isMaximized: nextMax }));
       } else if ((ev as { type?: string }).type === 'check-pending-open') {
         void fetch('/api/pending-open', { cache: 'no-store' })
           .then((r) => r.json())
@@ -1487,9 +1491,13 @@ export const App: React.FC = () => {
     soraIpc.send({ domain: 'device', payload: { action: 'scan', kind } });
   }, []);
 
+  const isIncognitoWindow =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('incognito') === '1';
+
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--v-bg)] text-[var(--v-text)]">
-      {/* Ultra-thin 36px Frameless Window Drag & Control Strip */}
+      {/* Top Window Titlebar / Drag Bar (Firefox/Zen-style grab handle + OS window controls) */}
       <header
         onMouseDown={(e) => {
           if (e.button !== 0) return;
@@ -1501,46 +1509,86 @@ export const App: React.FC = () => {
           setWindowState((s) => ({ ...s, isMaximized: !s.isMaximized }));
           soraIpc.send({ domain: 'window', payload: { action: 'toggleMaximize' } });
         }}
-        className="sora-drag-region flex h-[36px] w-full shrink-0 items-center justify-between px-2.5"
+        className="sora-drag-region group relative z-30 flex h-[38px] w-full shrink-0 select-none items-center justify-between border-b border-white/[0.08] bg-[var(--v-surface)]/95 px-2 shadow-[0_1px_0_rgba(255,255,255,0.03)]"
       >
-        <div className="sora-no-drag flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              const next = !sidebarCollapsed;
-              setSidebarCollapsed(next);
-              updateSettings({ compactSidebar: next });
-            }}
-            title={t('toggleSidebar')}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)]"
-          >
-            <PanelLeft className="h-4 w-4" />
-          </button>
-          <span className="font-serif text-xs font-semibold tracking-[0.28em] text-[var(--v-text)]/85">
-            SORA
-          </span>
+        {/* Left: Sidebar Toggle, New Window Button & Brand (brand itself remains draggable) */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div className="sora-no-drag flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !sidebarCollapsed;
+                setSidebarCollapsed(next);
+                updateSettings({ compactSidebar: next });
+              }}
+              title={t('toggleSidebar')}
+              aria-label={t('toggleSidebar')}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--v-muted)] transition-colors hover:bg-white/[0.09] hover:text-[var(--v-text)]"
+            >
+              <PanelLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                soraIpc.send({
+                  domain: 'window',
+                  payload: { action: 'newWindow', incognito: false },
+                });
+              }}
+              title={`${t('newWindowBtn')} (Ctrl+N)`}
+              aria-label={t('newWindowBtn')}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--v-muted)] transition-colors hover:bg-white/[0.09] hover:text-[var(--v-text)]"
+            >
+              <AppWindow className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="pointer-events-none ml-1 flex items-center gap-1.5">
+            <SoraLogo size={16} />
+            <span className="font-serif text-[11px] font-semibold tracking-[0.26em] text-[var(--v-text)]/85">
+              SORA
+            </span>
+            {isIncognitoWindow && (
+              <span className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-medium text-purple-300">
+                {t('incognitoWindowBtn')}
+              </span>
+            )}
+          </div>
         </div>
 
-        {/* Right: Minimal OS Window Controls */}
-        <div className="sora-no-drag flex items-center gap-0.5">
+        {/* Center: Wide Draggable Titlebar Area (grab anywhere to move/snap window) */}
+        <div className="pointer-events-none mx-3 flex min-w-0 flex-1 items-center justify-center gap-2">
+          <span className="h-1 w-6 rounded-full bg-white/[0.14] transition-colors group-hover:bg-white/[0.26]" />
+          <span className="max-w-[420px] truncate text-xs font-medium text-[var(--v-muted)]">
+            {activeTab?.title || 'Sora Browser'}
+          </span>
+          <span className="h-1 w-6 rounded-full bg-white/[0.14] transition-colors group-hover:bg-white/[0.26]" />
+        </div>
+
+        {/* Right: Minimize, Maximize/Restore & Close Controls */}
+        <div className="sora-no-drag flex shrink-0 items-center gap-1">
           <button
+            type="button"
             onClick={() => {
               setWindowState((s) => ({ ...s, isMinimized: true }));
               soraIpc.send({ domain: 'window', payload: { action: 'minimize' } });
             }}
+            title={t('minimize')}
             aria-label={t('minimize')}
-            className="flex h-7 w-8 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-white/[0.08] hover:text-[#F8FAFC]"
+            className="flex h-7 w-8 items-center justify-center rounded-md text-[var(--v-muted)] transition-colors hover:bg-white/[0.10] hover:text-[var(--v-text)]"
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
 
           <button
+            type="button"
             onClick={() => {
               setWindowState((s) => ({ ...s, isMaximized: !s.isMaximized }));
               soraIpc.send({ domain: 'window', payload: { action: 'toggleMaximize' } });
             }}
+            title={windowState.isMaximized ? t('restore') : t('maximize')}
             aria-label={windowState.isMaximized ? t('restore') : t('maximize')}
-            className="flex h-7 w-8 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-white/[0.08] hover:text-[#F8FAFC]"
+            className="flex h-7 w-8 items-center justify-center rounded-md text-[var(--v-muted)] transition-colors hover:bg-white/[0.10] hover:text-[var(--v-text)]"
           >
             {windowState.isMaximized ? (
               <Copy className="h-3 w-3" />
@@ -1550,11 +1598,13 @@ export const App: React.FC = () => {
           </button>
 
           <button
+            type="button"
             onClick={() => {
               soraIpc.send({ domain: 'window', payload: { action: 'close' } });
             }}
+            title={t('close')}
             aria-label={t('close')}
-            className="flex h-7 w-8 items-center justify-center rounded-lg text-[#94A3B8] transition-colors hover:bg-[#FF5E5B] hover:text-white"
+            className="flex h-7 w-8 items-center justify-center rounded-md text-[var(--v-muted)] transition-colors hover:bg-[#E81123] hover:text-white"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -1564,7 +1614,7 @@ export const App: React.FC = () => {
       {/* Zen Floating Workspace Frame */}
       <div
         className={`flex flex-1 min-h-0 overflow-hidden ${
-          settings.floatingFramePadding ? 'gap-2 p-2 pt-0' : 'gap-0 p-0'
+          settings.floatingFramePadding ? 'gap-2 p-2' : 'gap-0 p-0'
         }`}
       >
         <ZenSidebar

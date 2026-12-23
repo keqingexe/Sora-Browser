@@ -18,6 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const SCHEMA_SQL: &str = r#"
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;
+PRAGMA busy_timeout = 5000;
 
 CREATE TABLE IF NOT EXISTS bookmarks (
     id TEXT PRIMARY KEY,

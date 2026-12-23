@@ -19,6 +19,7 @@ mod runtime;
 mod server;
 #[cfg(feature = "webview-fallback")]
 mod window;
+mod window_state;
 
 use runtime::RuntimeHandle;
 use std::env;

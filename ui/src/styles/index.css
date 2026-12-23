@@ -182,10 +182,12 @@
 }
 
 .sora-drag-region {
+  app-region: drag;
   -webkit-app-region: drag;
 }
 
 .sora-no-drag {
+  app-region: no-drag;
   -webkit-app-region: no-drag;
 }
 

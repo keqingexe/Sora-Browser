@@ -11,6 +11,10 @@ use crate::default_browser;
 use crate::media::{transport_action_js, sora_media_engine_script};
 use crate::runtime::RuntimeHandle;
 use crate::server;
+use crate::window_state::{
+    acquire_cef_profile_slot, is_wayland_session, DisplayRect, ProfileAcquisition, WindowState,
+    MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
+};
 use cef::{args::Args, rc::*, *};
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -210,6 +214,15 @@ struct CefAppState {
     download_tab: HashMap<String, String>,
     last_download_emit: Option<Instant>,
     pending_hid_requests: HashMap<String, String>,
+    is_incognito: bool,
+    window_slot: u32,
+    window_state: WindowState,
+    window_state_ready: bool,
+    startup_wants_maximize: bool,
+    user_toggled_maximize: bool,
+    window_save_gen: u64,
+    ui_draggable_regions: Vec<DraggableRegion>,
+    last_emitted_maximized: Option<bool>,
 }
 
 impl Default for CefAppState {
@@ -248,6 +261,15 @@ impl Default for CefAppState {
             download_tab: HashMap::new(),
             last_download_emit: None,
             pending_hid_requests: HashMap::new(),
+            is_incognito: false,
+            window_slot: 1,
+            window_state: WindowState::first_launch(None),
+            window_state_ready: false,
+            startup_wants_maximize: true,
+            user_toggled_maximize: false,
+            window_save_gen: 0,
+            ui_draggable_regions: Vec::new(),
+            last_emitted_maximized: None,
         }
     }
 }
@@ -638,21 +660,26 @@ fn sync_cef_layout_and_tabs() {
             ui_view.set_visible(1);
         }
 
-        // Native OS draggable titlebar region (works on KDE, GNOME, XFCE, Koon OS & Windows)
-        // Leaves left sidebar toggle (0..46px) and right window controls (w-124..w) clickable.
+        // Native OS draggable titlebar region (works on KDE, GNOME, XFCE, Hyprland & Windows).
+        // Prefer exact CSS `-webkit-app-region: drag` / `no-drag` regions reported by Chromium,
+        // falling back to the 38px top bar geometry until the UI finishes mounting.
         if let Some(ref win) = st.window {
-            let drag_w = (w - 170).max(0);
-            if drag_w > 0 {
-                let regions = [DraggableRegion {
-                    bounds: Rect {
-                        x: 46,
-                        y: 0,
-                        width: drag_w,
-                        height: 36,
-                    },
-                    draggable: 1,
-                }];
-                win.set_draggable_regions(Some(&regions));
+            if !st.ui_draggable_regions.is_empty() {
+                win.set_draggable_regions(Some(&st.ui_draggable_regions));
+            } else {
+                let drag_w = (w - 220).max(0);
+                if drag_w > 0 {
+                    let regions = [DraggableRegion {
+                        bounds: Rect {
+                            x: 84,
+                            y: 0,
+                            width: drag_w,
+                            height: 38,
+                        },
+                        draggable: 1,
+                    }];
+                    win.set_draggable_regions(Some(&regions));
+                }
             }
         }
 
@@ -1108,6 +1135,21 @@ wrap_task! {
 fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
     match cmd {
         IpcCommand::Window(win_cmd) => match win_cmd {
+            WindowCommand::StartDrag => {
+                #[cfg(target_os = "linux")]
+                if !is_wayland_session() {
+                    let xid = CEF_STATE.with(|c| {
+                        c.borrow()
+                            .window
+                            .as_ref()
+                            .map(|w| w.window_handle() as u64)
+                            .unwrap_or(0)
+                    });
+                    if xid != 0 {
+                        start_linux_x11_window_drag(xid);
+                    }
+                }
+            }
             WindowCommand::Minimize => {
                 CEF_STATE.with(|c| {
                     if let Some(ref w) = c.borrow().window {
@@ -1116,22 +1158,31 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 });
             }
             WindowCommand::ToggleMaximize => {
-                CEF_STATE.with(|c| {
-                    if let Some(ref w) = c.borrow().window {
-                        if w.is_maximized() != 0 {
-                            w.restore();
-                        } else {
-                            w.maximize();
-                        }
-                    }
+                let win_opt = CEF_STATE.with(|c| {
+                    let mut st = c.borrow_mut();
+                    st.user_toggled_maximize = true;
+                    st.startup_wants_maximize = false;
+                    st.window_state_ready = true;
+                    st.window.clone()
                 });
+                if let Some(w) = win_opt {
+                    if w.is_maximized() != 0 {
+                        w.restore();
+                        schedule_cef_window_state_flag(false);
+                    } else {
+                        // Snapshot normal bounds before maximizing so Restore returns to them cleanly.
+                        record_cef_window_geometry(&w, None, false);
+                        w.maximize();
+                        schedule_cef_window_state_flag(true);
+                    }
+                }
             }
             WindowCommand::Close => {
-                CEF_STATE.with(|c| {
-                    if let Some(ref w) = c.borrow().window {
-                        w.close();
-                    }
-                });
+                let win_opt = CEF_STATE.with(|c| c.borrow().window.clone());
+                if let Some(w) = win_opt {
+                    record_cef_window_geometry(&w, None, true);
+                    w.close();
+                }
             }
             WindowCommand::ResizeViewport { rect } => {
                 CEF_STATE.with(|c| {
@@ -1202,7 +1253,6 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     let _ = cmd.spawn();
                 }
             }
-            _ => {}
         },
         IpcCommand::Tab(tab_cmd) => match tab_cmd {
             TabCommand::Create {
@@ -2282,6 +2332,203 @@ wrap_task! {
     }
 }
 
+fn cef_rect_to_display_rect(r: Rect) -> DisplayRect {
+    DisplayRect {
+        x: r.x,
+        y: r.y,
+        width: r.width,
+        height: r.height,
+    }
+}
+
+fn emit_cef_window_state_if_changed(is_maximized: bool) {
+    let should_emit = CEF_STATE.with(|c| {
+        let mut st = c.borrow_mut();
+        if st.last_emitted_maximized != Some(is_maximized) {
+            st.last_emitted_maximized = Some(is_maximized);
+            true
+        } else {
+            false
+        }
+    });
+    if should_emit {
+        emit_cef_ui_event(
+            "ui",
+            json!({
+                "type": "window-state",
+                "isMaximized": is_maximized,
+            }),
+        );
+    }
+}
+
+fn record_cef_window_geometry(w: &Window, bounds_hint: Option<&Rect>, force_save_now: bool) {
+    let is_maximized = w.is_maximized() != 0;
+    let is_minimized = w.is_minimized() != 0;
+    let win_fullscreen = w.is_fullscreen() != 0;
+
+    if !is_minimized && !win_fullscreen {
+        emit_cef_window_state_if_changed(is_maximized);
+    }
+
+    let mut raw_bounds = bounds_hint
+        .cloned()
+        .unwrap_or_else(|| w.bounds_in_screen());
+    if raw_bounds.width < MIN_WINDOW_WIDTH || raw_bounds.height < MIN_WINDOW_HEIGHT {
+        raw_bounds = w.bounds_in_screen();
+    }
+    let display_bounds = cef_rect_to_display_rect(raw_bounds);
+    let ignore_zero_origin = is_wayland_session();
+
+    let (save_now, schedule_gen) = CEF_STATE.with(|c| {
+        let mut st = c.borrow_mut();
+        let is_fullscreen = st.is_fullscreen || win_fullscreen;
+        if st.window_state_ready {
+            let changed = st.window_state.update_from_window(
+                display_bounds,
+                is_maximized,
+                is_minimized,
+                is_fullscreen,
+                ignore_zero_origin,
+            );
+            if force_save_now {
+                let to_save = if !st.is_incognito {
+                    Some(st.window_state.clone())
+                } else {
+                    None
+                };
+                return (to_save, None);
+            }
+            if changed && !st.is_incognito {
+                st.window_save_gen = st.window_save_gen.wrapping_add(1);
+                return (None, Some(st.window_save_gen));
+            }
+            (None, None)
+        } else if force_save_now && !st.is_incognito {
+            // Window closed before startup settle completed: persist the loaded/first-launch
+            // state as-is so transient half-initialized bounds never overwrite the user's size.
+            (Some(st.window_state.clone()), None)
+        } else {
+            (None, None)
+        }
+    });
+
+    if let Some(ws) = save_now {
+        let _ = ws.save_atomic();
+    } else if let Some(gen) = schedule_gen {
+        let mut task = CefSaveWindowStateTask::new(gen);
+        let _ = cef::post_delayed_task(ThreadId::UI, Some(&mut task), 400);
+    }
+}
+
+fn schedule_cef_window_state_flag(maximized: bool) {
+    emit_cef_window_state_if_changed(maximized);
+    let schedule_gen = CEF_STATE.with(|c| {
+        let mut st = c.borrow_mut();
+        st.window_state.maximized = maximized;
+        if st.is_incognito {
+            None
+        } else {
+            st.window_save_gen = st.window_save_gen.wrapping_add(1);
+            Some(st.window_save_gen)
+        }
+    });
+    if let Some(gen) = schedule_gen {
+        let mut task = CefSaveWindowStateTask::new(gen);
+        let _ = cef::post_delayed_task(ThreadId::UI, Some(&mut task), 400);
+    }
+}
+
+wrap_task! {
+    struct CefSaveWindowStateTask {
+        gen: u64,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let to_save = CEF_STATE.with(|c| {
+                let st = c.borrow();
+                if !st.is_incognito && st.window_save_gen == self.gen {
+                    Some(st.window_state.clone())
+                } else {
+                    None
+                }
+            });
+            if let Some(ws) = to_save {
+                let _ = ws.save_atomic();
+            }
+        }
+    }
+}
+
+wrap_task! {
+    struct CefStartupWindowTask;
+
+    impl Task {
+        fn execute(&self) {
+            let snapshot = CEF_STATE.with(|c| {
+                let st = c.borrow();
+                (
+                    st.window.clone(),
+                    st.window_state.clone(),
+                    st.startup_wants_maximize,
+                    st.user_toggled_maximize,
+                    st.is_fullscreen,
+                )
+            });
+            if let (Some(w), target, wants_max, user_toggled, is_fs) = snapshot {
+                if !user_toggled && !is_fs && w.is_minimized() == 0 {
+                    if wants_max {
+                        if w.is_maximized() == 0 {
+                            w.maximize();
+                        }
+                    } else if w.is_maximized() == 0 {
+                        let actual = w.bounds_in_screen();
+                        if (actual.width - target.width).abs() > 4
+                            || (actual.height - target.height).abs() > 4
+                        {
+                            let sz = Size {
+                                width: target.width,
+                                height: target.height,
+                            };
+                            w.set_size(Some(&sz));
+                        }
+                    }
+                }
+                emit_cef_window_state_if_changed(w.is_maximized() != 0);
+            }
+            sync_cef_layout_and_tabs();
+        }
+    }
+}
+
+wrap_task! {
+    struct CefWindowStateReadyTask;
+
+    impl Task {
+        fn execute(&self) {
+            let (initial_save, win_opt) = CEF_STATE.with(|c| {
+                let mut st = c.borrow_mut();
+                st.window_state_ready = true;
+                st.startup_wants_maximize = false;
+                let save = if !st.is_incognito && !WindowState::state_file_path().exists() {
+                    Some(st.window_state.clone())
+                } else {
+                    None
+                };
+                (save, st.window.clone())
+            });
+            if let Some(ws) = initial_save {
+                let _ = ws.save_atomic();
+            }
+            if let Some(w) = win_opt {
+                emit_cef_window_state_if_changed(w.is_maximized() != 0);
+            }
+            sync_cef_layout_and_tabs();
+        }
+    }
+}
+
 wrap_app! {
     struct SoraCefApp {
         url: String,
@@ -2386,6 +2633,34 @@ wrap_browser_process_handler! {
 
     impl BrowserProcessHandler {
         fn on_context_initialized(&self) {
+            let primary_wa = cef::display_get_primary().map(|d| cef_rect_to_display_rect(d.work_area()));
+            let (raw_state, _is_first_launch) = WindowState::load_or_first_launch(primary_wa);
+            let target_wa = match (raw_state.x, raw_state.y) {
+                (Some(x), Some(y)) => {
+                    let probe = Rect {
+                        x,
+                        y,
+                        width: raw_state.width,
+                        height: raw_state.height,
+                    };
+                    cef::display_get_matching_bounds(Some(&probe), 0)
+                        .or_else(cef::display_get_primary)
+                        .map(|d| cef_rect_to_display_rect(d.work_area()))
+                }
+                _ => primary_wa,
+            };
+            let slot = CEF_STATE.with(|c| c.borrow().window_slot);
+            let resolved_state = raw_state
+                .clamp_to_work_area(target_wa)
+                .with_cascade_offset(slot, target_wa);
+            CEF_STATE.with(|c| {
+                let mut st = c.borrow_mut();
+                st.window_state = resolved_state.clone();
+                st.window_state_ready = false;
+                st.startup_wants_maximize = resolved_state.maximized;
+                st.user_toggled_maximize = false;
+            });
+
             let mut client = SoraUiClient::new();
             let url = CefString::from(self.url.as_str());
             let browser_settings = BrowserSettings::default();
@@ -2411,13 +2686,25 @@ wrap_browser_process_handler! {
             _current_directory: Option<&CefString>,
         ) -> i32 {
             // Focus existing Sora Browser window and open any external URL passed via xdg-open / OS default browser!
+            // If explicitly invoked with --new-window (or relaunched with no URL), spawn a fresh independent window.
+            let mut target_found: Option<String> = None;
+            let mut wants_new_window = false;
+            let mut wants_incognito = false;
             if let Some(cmd) = command_line {
                 let raw = CefString::from(&cmd.command_line_string()).to_string();
-                let mut target_found: Option<String> = None;
                 for token in split_shell_args(&raw).into_iter().skip(1) {
-                    if let Some(target_url) = normalize_cli_target(&token) {
-                        target_found = Some(target_url);
-                        break;
+                    if token == "--new-window" {
+                        wants_new_window = true;
+                        continue;
+                    }
+                    if token == "--incognito" {
+                        wants_incognito = true;
+                        continue;
+                    }
+                    if target_found.is_none() {
+                        if let Some(target_url) = normalize_cli_target(&token) {
+                            target_found = Some(target_url);
+                        }
                     }
                 }
                 // Fallback for unquoted file paths with spaces in command_line_string()
@@ -2434,10 +2721,27 @@ wrap_browser_process_handler! {
                         }
                     }
                 }
-                if let Some(target_url) = target_found {
-                    enqueue_pending_open_url(target_url);
-                    emit_cef_ui_event("ui", json!({ "type": "check-pending-open" }));
+            }
+
+            if wants_new_window || target_found.is_none() {
+                if let Ok(exe) = std::env::current_exe() {
+                    let mut spawn_cmd = std::process::Command::new(exe);
+                    spawn_cmd.arg("--new-window");
+                    if wants_incognito {
+                        spawn_cmd.arg("--incognito");
+                        spawn_cmd.env("SORA_INCOGNITO", "1");
+                    }
+                    if let Some(target_url) = target_found {
+                        spawn_cmd.arg(target_url);
+                    }
+                    let _ = spawn_cmd.spawn();
                 }
+                return 1;
+            }
+
+            if let Some(target_url) = target_found {
+                enqueue_pending_open_url(target_url);
+                emit_cef_ui_event("ui", json!({ "type": "check-pending-open" }));
             }
             CEF_STATE.with(|c| {
                 if let Some(ref w) = c.borrow().window {
@@ -2526,12 +2830,60 @@ wrap_context_menu_handler! {
     }
 }
 
+wrap_drag_handler! {
+    struct SoraUiDragHandler;
+
+    impl DragHandler {
+        fn on_draggable_regions_changed(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            regions: Option<&[DraggableRegion]>,
+        ) {
+            let Some(browser) = browser else {
+                return;
+            };
+            let bid = browser.identifier();
+            let list: Vec<DraggableRegion> = regions.map(|r| r.to_vec()).unwrap_or_default();
+            let win_to_apply = CEF_STATE.with(|c| {
+                let mut st = c.borrow_mut();
+                let is_main_ui = st
+                    .ui_view
+                    .as_ref()
+                    .and_then(|v| v.browser())
+                    .map(|b| b.identifier() == bid)
+                    .unwrap_or(false);
+                if !is_main_ui {
+                    return None;
+                }
+                st.ui_draggable_regions = list.clone();
+                if st.is_fullscreen {
+                    None
+                } else {
+                    st.window.clone()
+                }
+            });
+            if let Some(win) = win_to_apply {
+                if list.is_empty() {
+                    win.set_draggable_regions(None);
+                } else {
+                    win.set_draggable_regions(Some(&list));
+                }
+            }
+        }
+    }
+}
+
 wrap_client! {
     struct SoraUiClient;
 
     impl Client {
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
             Some(SoraUiContextMenuHandler::new())
+        }
+
+        fn drag_handler(&self) -> Option<DragHandler> {
+            Some(SoraUiDragHandler::new())
         }
 
         fn load_handler(&self) -> Option<LoadHandler> {
@@ -4419,10 +4771,13 @@ wrap_browser_view_delegate! {
 
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            Size {
-                width: 1360,
-                height: 860,
-            }
+            CEF_STATE.with(|c| {
+                let ws = &c.borrow().window_state;
+                Size {
+                    width: ws.width.max(MIN_WINDOW_WIDTH),
+                    height: ws.height.max(MIN_WINDOW_HEIGHT),
+                }
+            })
         }
     }
 
@@ -4462,9 +4817,19 @@ wrap_window_delegate! {
 
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            CEF_STATE.with(|c| {
+                let ws = &c.borrow().window_state;
+                Size {
+                    width: ws.width.max(MIN_WINDOW_WIDTH),
+                    height: ws.height.max(MIN_WINDOW_HEIGHT),
+                }
+            })
+        }
+
+        fn minimum_size(&self, _view: Option<&mut View>) -> Size {
             Size {
-                width: 1360,
-                height: 860,
+                width: MIN_WINDOW_WIDTH,
+                height: MIN_WINDOW_HEIGHT,
             }
         }
 
@@ -4478,6 +4843,28 @@ wrap_window_delegate! {
     impl WindowDelegate {
         fn window_runtime_style(&self) -> RuntimeStyle {
             RuntimeStyle::ALLOY
+        }
+
+        fn initial_bounds(&self, _window: Option<&mut Window>) -> Rect {
+            CEF_STATE.with(|c| {
+                let ws = &c.borrow().window_state;
+                Rect {
+                    x: ws.x.unwrap_or(0),
+                    y: ws.y.unwrap_or(0),
+                    width: ws.width.max(MIN_WINDOW_WIDTH),
+                    height: ws.height.max(MIN_WINDOW_HEIGHT),
+                }
+            })
+        }
+
+        fn initial_show_state(&self, _window: Option<&mut Window>) -> ShowState {
+            CEF_STATE.with(|c| {
+                if c.borrow().window_state.maximized {
+                    ShowState::MAXIMIZED
+                } else {
+                    ShowState::NORMAL
+                }
+            })
         }
 
         fn linux_window_properties(
@@ -4508,11 +4895,6 @@ wrap_window_delegate! {
                 }
             }
             window.set_background_color(0xFF0A0C12);
-            let initial_size = Size {
-                width: 1360,
-                height: 860,
-            };
-            window.set_size(Some(&initial_size));
 
             if let Some(bv) = self.browser_view.borrow().as_ref() {
                 let mut view: View = bv.into();
@@ -4551,6 +4933,26 @@ wrap_window_delegate! {
                     });
                 }
             }
+
+            // Apply saved normal bounds after adding child views so FillLayout never resets size.
+            // For maximized launches, this also primes the normal restore size when unmaximizing.
+            let target_ws = CEF_STATE.with(|c| c.borrow().window_state.clone());
+            if let (Some(x), Some(y)) = (target_ws.x, target_ws.y) {
+                let target_rect = Rect {
+                    x,
+                    y,
+                    width: target_ws.width.max(MIN_WINDOW_WIDTH),
+                    height: target_ws.height.max(MIN_WINDOW_HEIGHT),
+                };
+                window.set_bounds(Some(&target_rect));
+            } else {
+                let target_size = Size {
+                    width: target_ws.width.max(MIN_WINDOW_WIDTH),
+                    height: target_ws.height.max(MIN_WINDOW_HEIGHT),
+                };
+                window.center_window(Some(&target_size));
+            }
+
             #[cfg(target_os = "linux")]
             {
                 let xid = window.window_handle() as u64;
@@ -4559,12 +4961,28 @@ wrap_window_delegate! {
                 }
             }
             window.show();
+            if target_ws.maximized && window.is_maximized() == 0 {
+                window.maximize();
+            }
             window.layout();
             sync_cef_layout_and_tabs();
-            let mut t1 = CefLayoutSyncTask::new();
+            let mut t1 = CefStartupWindowTask::new();
             let _ = cef::post_delayed_task(ThreadId::UI, Some(&mut t1), 150);
-            let mut t2 = CefLayoutSyncTask::new();
+            let mut t2 = CefWindowStateReadyTask::new();
             let _ = cef::post_delayed_task(ThreadId::UI, Some(&mut t2), 500);
+        }
+
+        fn on_window_bounds_changed(&self, window: Option<&mut Window>, new_bounds: Option<&Rect>) {
+            if let Some(w) = window {
+                record_cef_window_geometry(w, new_bounds, false);
+            }
+            sync_cef_layout_and_tabs();
+        }
+
+        fn on_window_closing(&self, window: Option<&mut Window>) {
+            if let Some(w) = window {
+                record_cef_window_geometry(w, None, true);
+            }
         }
 
         fn on_window_destroyed(&self, _window: Option<&mut Window>) {
@@ -4668,6 +5086,146 @@ fn set_linux_x11_wm_class(xid: u64) {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn start_linux_x11_window_drag(xid: u64) {
+    use std::ffi::c_void;
+    use std::os::raw::{c_char, c_int, c_long, c_uint, c_ulong};
+
+    #[repr(C)]
+    struct XClientMessageEvent {
+        type_: c_int,
+        serial: c_ulong,
+        send_event: c_int,
+        display: *mut c_void,
+        window: c_ulong,
+        message_type: c_ulong,
+        format: c_int,
+        data: [c_long; 5],
+    }
+
+    extern "C" {
+        fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    }
+
+    type XOpenDisplayFn = unsafe extern "C" fn(*const c_char) -> *mut c_void;
+    type XDefaultRootWindowFn = unsafe extern "C" fn(*mut c_void) -> c_ulong;
+    type XInternAtomFn = unsafe extern "C" fn(*mut c_void, *const c_char, c_int) -> c_ulong;
+    type XQueryPointerFn = unsafe extern "C" fn(
+        *mut c_void,
+        c_ulong,
+        *mut c_ulong,
+        *mut c_ulong,
+        *mut c_int,
+        *mut c_int,
+        *mut c_int,
+        *mut c_int,
+        *mut c_uint,
+    ) -> c_int;
+    type XUngrabPointerFn = unsafe extern "C" fn(*mut c_void, c_ulong) -> c_int;
+    type XSendEventFn =
+        unsafe extern "C" fn(*mut c_void, c_ulong, c_int, c_long, *mut c_void) -> c_int;
+    type XFlushFn = unsafe extern "C" fn(*mut c_void) -> c_int;
+    type XCloseDisplayFn = unsafe extern "C" fn(*mut c_void) -> c_int;
+
+    unsafe {
+        let lib = dlopen(b"libX11.so.6\0".as_ptr() as *const c_char, 1);
+        if lib.is_null() {
+            return;
+        }
+        let open_sym = dlsym(lib, b"XOpenDisplay\0".as_ptr() as *const c_char);
+        let root_sym = dlsym(lib, b"XDefaultRootWindow\0".as_ptr() as *const c_char);
+        let atom_sym = dlsym(lib, b"XInternAtom\0".as_ptr() as *const c_char);
+        let query_sym = dlsym(lib, b"XQueryPointer\0".as_ptr() as *const c_char);
+        let ungrab_sym = dlsym(lib, b"XUngrabPointer\0".as_ptr() as *const c_char);
+        let send_sym = dlsym(lib, b"XSendEvent\0".as_ptr() as *const c_char);
+        let flush_sym = dlsym(lib, b"XFlush\0".as_ptr() as *const c_char);
+        let close_sym = dlsym(lib, b"XCloseDisplay\0".as_ptr() as *const c_char);
+        if open_sym.is_null()
+            || root_sym.is_null()
+            || atom_sym.is_null()
+            || query_sym.is_null()
+            || ungrab_sym.is_null()
+            || send_sym.is_null()
+            || flush_sym.is_null()
+            || close_sym.is_null()
+        {
+            return;
+        }
+        let x_open: XOpenDisplayFn = std::mem::transmute(open_sym);
+        let x_root: XDefaultRootWindowFn = std::mem::transmute(root_sym);
+        let x_intern: XInternAtomFn = std::mem::transmute(atom_sym);
+        let x_query: XQueryPointerFn = std::mem::transmute(query_sym);
+        let x_ungrab: XUngrabPointerFn = std::mem::transmute(ungrab_sym);
+        let x_send: XSendEventFn = std::mem::transmute(send_sym);
+        let x_flush: XFlushFn = std::mem::transmute(flush_sym);
+        let x_close: XCloseDisplayFn = std::mem::transmute(close_sym);
+
+        let dpy = x_open(std::ptr::null());
+        if dpy.is_null() {
+            return;
+        }
+        let root = x_root(dpy);
+        let moveresize_atom =
+            x_intern(dpy, b"_NET_WM_MOVERESIZE\0".as_ptr() as *const c_char, 0);
+        if moveresize_atom != 0 {
+            let mut root_ret: c_ulong = 0;
+            let mut child_ret: c_ulong = 0;
+            let mut root_x: c_int = 0;
+            let mut root_y: c_int = 0;
+            let mut win_x: c_int = 0;
+            let mut win_y: c_int = 0;
+            let mut mask: c_uint = 0;
+            if x_query(
+                dpy,
+                root,
+                &mut root_ret,
+                &mut child_ret,
+                &mut root_x,
+                &mut root_y,
+                &mut win_x,
+                &mut win_y,
+                &mut mask,
+            ) != 0
+            {
+                x_ungrab(dpy, 0);
+                let mut raw_event = [0 as c_long; 24];
+                let ev = XClientMessageEvent {
+                    type_: 33, // ClientMessage
+                    serial: 0,
+                    send_event: 1,
+                    display: dpy,
+                    window: xid as c_ulong,
+                    message_type: moveresize_atom,
+                    format: 32,
+                    data: [
+                        root_x as c_long,
+                        root_y as c_long,
+                        8, // _NET_WM_MOVERESIZE_MOVE
+                        1, // Button1
+                        1, // Source indication: application
+                    ],
+                };
+                std::ptr::copy_nonoverlapping(
+                    &ev as *const XClientMessageEvent as *const u8,
+                    raw_event.as_mut_ptr() as *mut u8,
+                    std::mem::size_of::<XClientMessageEvent>(),
+                );
+                // SubstructureRedirectMask (1<<20) | SubstructureNotifyMask (1<<19)
+                x_send(
+                    dpy,
+                    root,
+                    0,
+                    (1 << 20) | (1 << 19),
+                    raw_event.as_mut_ptr() as *mut c_void,
+                );
+                x_flush(dpy);
+            }
+        }
+        x_close(dpy);
+    }
+}
+
 /// Entrypoint for real CEF 144 multi-process execution.
 /// Must be invoked at the very start of `main()` before binding any local ports.
 pub fn run_cef_main() -> Result<(), String> {
@@ -4682,14 +5240,87 @@ pub fn run_cef_main() -> Result<(), String> {
         std::process::exit(exit_code);
     }
 
-    let is_incognito = std::env::args().any(|a| a == "--incognito")
+    let cli_args: Vec<String> = std::env::args().skip(1).collect();
+    let is_incognito = cli_args.iter().any(|a| a == "--incognito")
         || std::env::var("SORA_INCOGNITO").as_deref() == Ok("1");
+    let force_new_window = cli_args.iter().any(|a| a == "--new-window");
     let sandbox_enabled = std::env::var("SORA_NO_SANDBOX").as_deref() != Ok("1");
 
+    let mut startup_urls: Vec<String> = Vec::new();
+    for arg in &cli_args {
+        if let Some(startup_url) = normalize_cli_target(arg) {
+            startup_urls.push(startup_url);
+        }
+    }
+
+    // Clean up any stale incognito dirs left from killed processes
+    if let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) {
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if let Some(pid_s) = name.strip_prefix("sora-incognito-") {
+                if let Ok(pid) = pid_s.parse::<u32>() {
+                    if pid != std::process::id()
+                        && !std::path::Path::new(&format!("/proc/{pid}")).exists()
+                    {
+                        let _ = std::fs::remove_dir_all(e.path());
+                    }
+                }
+            }
+        }
+    }
+
+    // Acquire CEF profile slot BEFORE booting SQLite/server:
+    // - External URL click without --new-window forwards cleanly to the running Primary instance.
+    // - Multiple simultaneous windows (Ctrl+N, launcher click, --new-window) acquire independent
+    //   persistent slots (CefProfile, CefProfiles/window-2, window-3, ...) with no window cap.
+    let (cache_dir, window_slot, is_secondary, _profile_lock) = if is_incognito {
+        let dir = std::env::temp_dir().join(format!("sora-incognito-{}", std::process::id()));
+        (dir, 1u32, false, None)
+    } else {
+        match acquire_cef_profile_slot(
+            &resolve_user_data_dir(),
+            force_new_window,
+            !startup_urls.is_empty(),
+        ) {
+            ProfileAcquisition::Primary { dir, _lock } => (dir, 1u32, false, Some(_lock)),
+            ProfileAcquisition::Secondary { slot, dir, _lock } => (dir, slot, true, Some(_lock)),
+            ProfileAcquisition::ForwardToPrimary { dir } => {
+                let cache_str = dir.to_string_lossy().to_string();
+                let fwd_settings = Settings {
+                    no_sandbox: if sandbox_enabled { 0 } else { 1 },
+                    persist_session_cookies: 1,
+                    root_cache_path: CefString::from(cache_str.as_str()),
+                    cache_path: CefString::from(cache_str.as_str()),
+                    ..Default::default()
+                };
+                let mut fwd_app = SoraCefApp::new(String::new());
+                let _ = cef::initialize(
+                    Some(cmd_args),
+                    Some(&fwd_settings),
+                    Some(&mut fwd_app),
+                    std::ptr::null_mut(),
+                );
+                std::process::exit(0);
+            }
+        }
+    };
+
+    let _ = std::fs::create_dir_all(&cache_dir);
+    #[cfg(unix)]
+    if is_incognito {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&cache_dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let cache_str = cache_dir.to_string_lossy().to_string();
+
     // 2. Main Browser Process: boot Sora Rust runtime + embedded React UI server with CEF IPC hook
-    let (runtime_handle, info) = RuntimeHandle::spawn(is_incognito)?;
+    let restore_session = !is_incognito && !is_secondary;
+    let (runtime_handle, info) = RuntimeHandle::spawn_with_options(is_incognito, restore_session)?;
     CEF_STATE.with(|c| {
-        c.borrow_mut().runtime = Some(runtime_handle.clone());
+        let mut st = c.borrow_mut();
+        st.runtime = Some(runtime_handle.clone());
+        st.is_incognito = is_incognito;
+        st.window_slot = window_slot;
     });
 
     let hook: server::IpcHook = Arc::new(|cmd: IpcCommand| {
@@ -4719,18 +5350,17 @@ pub fn run_cef_main() -> Result<(), String> {
     });
 
     println!("============================================================");
-    println!("  Sora Browser — Native Rust + CEF 144 Chromium Core");
+    println!("  Sora Browser — Native Rust + CEF 158 Chromium Core");
     println!("  • Active Engine : Real CEF (libcef) GPU Accelerated");
-    println!("  • Profile Dir   : {}", info.cache_dir);
+    println!("  • Window Slot   : #{window_slot}{}", if is_incognito { " (Incognito)" } else { "" });
+    println!("  • Profile Dir   : {}", cache_dir.display());
+    println!("  • Data Dir      : {}", info.cache_dir);
     println!("  • Embedded UI   : http://127.0.0.1:{port}/");
     println!("============================================================");
 
-    // If launched with an external URL or local file (e.g. from xdg-open / "Open With Sora Browser" for .pdf/.docx),
-    // queue it reliably for React UI mount so it is NEVER lost to startup timing!
-    for arg in std::env::args().skip(1) {
-        if let Some(startup_url) = normalize_cli_target(&arg) {
-            enqueue_pending_open_url(startup_url);
-        }
+    // Queue any startup URL/local file reliably for React UI mount so it is NEVER lost to timing.
+    for startup_url in startup_urls {
+        enqueue_pending_open_url(startup_url);
     }
 
     // Background auto-update polling: checks on startup and every 15 minutes (uses ETag 304)
@@ -4742,33 +5372,6 @@ pub fn run_cef_main() -> Result<(), String> {
             std::thread::sleep(std::time::Duration::from_secs(900));
         }
     });
-
-    // Clean up any stale incognito dirs left from killed processes
-    if let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) {
-        for e in entries.flatten() {
-            let name = e.file_name().to_string_lossy().to_string();
-            if let Some(pid_s) = name.strip_prefix("sora-incognito-") {
-                if let Ok(pid) = pid_s.parse::<u32>() {
-                    if pid != std::process::id() && !std::path::Path::new(&format!("/proc/{pid}")).exists() {
-                        let _ = std::fs::remove_dir_all(e.path());
-                    }
-                }
-            }
-        }
-    }
-
-    let cache_dir = if is_incognito {
-        std::env::temp_dir().join(format!("sora-incognito-{}", std::process::id()))
-    } else {
-        resolve_user_data_dir().join("CefProfile")
-    };
-    let _ = std::fs::create_dir_all(&cache_dir);
-    #[cfg(unix)]
-    if is_incognito {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&cache_dir, std::fs::Permissions::from_mode(0o700));
-    }
-    let cache_str = cache_dir.to_string_lossy().to_string();
 
     // Preload notification permissions into RAM cache so CEF UI thread never blocks on SQLite
     if let Ok(val) = runtime_handle.dispatch(IpcCommand::Settings(
@@ -4816,10 +5419,11 @@ pub fn run_cef_main() -> Result<(), String> {
     }
 
     cef::run_message_loop();
-    if !is_incognito {
+    if !is_incognito && !is_secondary {
         runtime_handle.persist_open_session();
     }
     cef::shutdown();
+    drop(_profile_lock);
     if is_incognito {
         let _ = std::fs::remove_dir_all(&cache_dir);
     }

@@ -47,11 +47,18 @@ pub struct RuntimeHandle {
 
 impl RuntimeHandle {
     pub fn spawn(in_memory: bool) -> Result<(Self, RuntimeBootInfo), String> {
+        Self::spawn_with_options(in_memory, !in_memory)
+    }
+
+    pub fn spawn_with_options(
+        in_memory: bool,
+        restore_session: bool,
+    ) -> Result<(Self, RuntimeBootInfo), String> {
         let (boot_tx, boot_rx) = mpsc::channel::<Result<RuntimeBootInfo, String>>();
         let (tx, rx) = mpsc::channel::<RuntimeMessage>();
 
         thread::spawn(move || {
-            let mut runtime = match SoraRuntime::boot(in_memory) {
+            let mut runtime = match SoraRuntime::boot_with_options(in_memory, restore_session) {
                 Ok(rt) => {
                     let info = RuntimeBootInfo {
                         chrome_enabled: rt.engine.is_chrome_runtime_enabled(),
@@ -145,7 +152,12 @@ pub struct SoraRuntime {
 }
 
 impl SoraRuntime {
+    #[allow(dead_code)]
     pub fn boot(in_memory: bool) -> Result<Self, String> {
+        Self::boot_with_options(in_memory, !in_memory)
+    }
+
+    pub fn boot_with_options(in_memory: bool, restore_session: bool) -> Result<Self, String> {
         let mut engine = CefEngineHost::new();
         engine.initialize(CefSettings::default())?;
 
@@ -157,7 +169,11 @@ impl SoraRuntime {
         .map_err(|e| format!("SQLite initialization failed: {e}"))?;
 
         let mut tabs = TabManager::new(Duration::from_secs(600));
-        let restored = storage.restore_session().unwrap_or_default();
+        let restored = if restore_session {
+            storage.restore_session().unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         if restored.is_empty() {
             let initial_tab = tabs.create_tab("sora://newtab", "Yeni Sekme", true);
             engine.create_browser_view(&initial_tab, "sora://newtab")?;
