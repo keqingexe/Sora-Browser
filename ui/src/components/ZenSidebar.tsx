@@ -87,29 +87,24 @@ interface ZenSidebarProps {
   onOpenGithub: () => void;
 }
 
-const TabFavicon: React.FC<{ url: string; size?: number }> = ({ url, size = 16 }) => {
-  const [failed, setFailed] = useState(false);
-  if (url.startsWith('sora://') || url.startsWith('sora://')) {
+const TabFavicon: React.FC<{ url: string; size?: number }> = ({ url }) => {
+  if (url.startsWith('sora://')) {
     return <Sparkles className="h-4 w-4 shrink-0" />;
   }
   let host = '';
   try {
-    host = new URL(url).hostname;
+    host = new URL(url).hostname.replace(/^www\./, '');
   } catch {
     host = '';
   }
-  if (!host || failed) {
+  if (!host) {
     return <Globe className="h-4 w-4 shrink-0" />;
   }
+  const initial = host[0].toUpperCase();
   return (
-    <img
-      src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64`}
-      alt=""
-      width={size}
-      height={size}
-      onError={() => setFailed(true)}
-      className="h-4 w-4 shrink-0 rounded-sm object-contain"
-    />
+    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-sm bg-white/10 text-[10px] font-bold text-[var(--v-text)] select-none">
+      {initial}
+    </span>
   );
 };
 

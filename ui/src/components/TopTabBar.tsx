@@ -30,8 +30,6 @@ interface TopTabBarProps {
 }
 
 const TabFavicon: React.FC<{ url: string; isActive: boolean }> = ({ url, isActive }) => {
-  const [failed, setFailed] = React.useState(false);
-
   if (url.startsWith('sora://')) {
     return (
       <Sparkles
@@ -47,7 +45,7 @@ const TabFavicon: React.FC<{ url: string; isActive: boolean }> = ({ url, isActiv
     hostname = '';
   }
 
-  if (!hostname || failed) {
+  if (!hostname) {
     return (
       <Globe
         className={`h-4 w-4 shrink-0 ${isActive ? 'text-[#F2EFE9]' : 'text-[#9E9791]'}`}
@@ -55,15 +53,11 @@ const TabFavicon: React.FC<{ url: string; isActive: boolean }> = ({ url, isActiv
     );
   }
 
+  const initial = hostname.replace(/^www\./, '')[0]?.toUpperCase() || 'S';
   return (
-    <img
-      src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=32`}
-      alt=""
-      width={16}
-      height={16}
-      onError={() => setFailed(true)}
-      className="h-4 w-4 shrink-0 rounded-sm object-contain"
-    />
+    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-sm bg-white/10 text-[10px] font-bold text-[#F2EFE9] select-none">
+      {initial}
+    </span>
   );
 };
 

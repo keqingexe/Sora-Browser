@@ -239,6 +239,7 @@ export const SoraPdfViewer: React.FC<SoraPdfViewerProps> = ({
           cMapPacked: true,
           standardFontDataUrl: '/pdfjs/standard_fonts/',
           useSystemFonts: true,
+          isEvalSupported: false,
         });
         const doc = await loadingTask.promise;
         if (cancelled) return;

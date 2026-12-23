@@ -18,28 +18,12 @@ interface NewTabViewProps {
 }
 
 const SiteFavicon: React.FC<{ hostname: string; title: string }> = ({ hostname, title }) => {
-  const [failed, setFailed] = useState(false);
-  const faviconUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=64`;
-  const initial = (title.trim()[0] || hostname[0] || 'V').toUpperCase();
-
-  if (failed) {
-    return (
-      <span className="font-serif text-2xl font-semibold text-[var(--v-text)] select-none">
-        {initial}
-      </span>
-    );
-  }
-
+  const cleanHost = hostname.replace(/^www\./, '');
+  const initial = (title.trim()[0] || cleanHost[0] || 'S').toUpperCase();
   return (
-    <img
-      src={faviconUrl}
-      alt={title}
-      width={28}
-      height={28}
-      loading="lazy"
-      onError={() => setFailed(true)}
-      className="h-7 w-7 rounded-md object-contain"
-    />
+    <span className="font-serif text-2xl font-semibold text-[var(--v-text)] select-none">
+      {initial}
+    </span>
   );
 };
 

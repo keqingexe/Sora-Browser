@@ -40,7 +40,7 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [sandboxHtml, setSandboxHtml] = useState<string>('');
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -52,6 +52,7 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
     setLoading(true);
     setError(null);
     setPageCount(0);
+    setSandboxHtml('');
 
     const token = (window as unknown as { __SORA_IPC_TOKEN__?: string }).__SORA_IPC_TOKEN__ || '';
     fetch(apiUrl, { cache: 'no-store', headers: { 'X-Sora-Token': token } })
@@ -62,9 +63,11 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
         return await res.blob();
       })
       .then(async (blob) => {
-        if (cancelled || !hostRef.current) return;
-        hostRef.current.innerHTML = '';
-        await renderAsync(blob, hostRef.current, undefined, {
+        if (cancelled) return;
+        const detachedDoc = document.implementation.createHTMLDocument('sora-docx');
+        const container = detachedDoc.createElement('div');
+        detachedDoc.body.appendChild(container);
+        await renderAsync(blob, container, undefined, {
           className: 'sora-docx',
           inWrapper: true,
           ignoreWidth: false,
@@ -80,9 +83,26 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
           renderFootnotes: true,
           renderEndnotes: true,
         });
-        if (cancelled || !hostRef.current) return;
-        const pages = hostRef.current.querySelectorAll('section.sora-docx');
+        if (cancelled) return;
+        // Strip any active tags or inline event handlers before embedding in sandbox="" iframe
+        container.querySelectorAll('script,iframe,object,embed,base,meta').forEach((el) => el.remove());
+        container.querySelectorAll('*').forEach((el) => {
+          for (const attr of Array.from(el.attributes)) {
+            const name = attr.name.toLowerCase();
+            const val = attr.value.trim().toLowerCase();
+            if (name.startsWith('on') || val.startsWith('javascript:') || val.startsWith('vbscript:')) {
+              el.removeAttribute(attr.name);
+            }
+          }
+        });
+        const pages = container.querySelectorAll('section.sora-docx');
         setPageCount(pages.length || 1);
+        const docHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+          body { margin: 0; padding: 24px 16px; background: #0d1018; }
+          .sora-docx-wrapper { background: transparent !important; padding: 0 !important; display: flex !important; flex-direction: column !important; align-items: center !important; gap: 24px !important; }
+          .sora-docx-wrapper > section.sora-docx { background: #ffffff !important; color: #111827 !important; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55) !important; border-radius: 6px !important; margin-bottom: 0 !important; user-select: text !important; }
+        </style></head><body>${container.innerHTML}</body></html>`;
+        setSandboxHtml(docHtml);
         setLoading(false);
       })
       .catch((err) => {
@@ -347,15 +367,19 @@ export const SoraDocxViewer: React.FC<SoraDocxViewerProps> = ({
             <div className="mt-1.5 text-xs text-rose-200/80">{error}</div>
           </div>
         )}
-        <div
-          style={{
-            zoom: scale,
-            filter: nightMode ? 'invert(0.88) hue-rotate(180deg)' : undefined,
-            display: error ? 'none' : 'block',
-          }}
-        >
-          <div ref={hostRef} />
-        </div>
+        {!loading && !error && sandboxHtml && (
+          <iframe
+            title={fileName}
+            sandbox=""
+            srcDoc={sandboxHtml}
+            style={{
+              transform: scale !== 1 ? `scale(${scale})` : undefined,
+              transformOrigin: 'top center',
+              filter: nightMode ? 'invert(0.88) hue-rotate(180deg)' : undefined,
+            }}
+            className="h-full min-h-[82vh] w-full border-0 bg-[#0d1018]"
+          />
+        )}
       </div>
     </div>
   );
