@@ -32,6 +32,8 @@ struct UpdaterEtagCache {
     last_remote_version: Option<String>,
     last_remote_asset_id: Option<u64>,
     last_remote_updated_at: Option<String>,
+    last_remote_sha256: Option<String>,
+    last_verified_download_url: Option<String>,
 }
 
 static UPDATER_CACHE: OnceLock<Mutex<UpdaterEtagCache>> = OnceLock::new();
@@ -44,6 +46,8 @@ fn updater_cache() -> &'static Mutex<UpdaterEtagCache> {
             last_remote_version: None,
             last_remote_asset_id: None,
             last_remote_updated_at: None,
+            last_remote_sha256: None,
+            last_verified_download_url: None,
         })
     })
 }
@@ -408,6 +412,8 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
     let mut download_url = None;
     let mut asset_id: Option<u64> = None;
     let mut asset_updated_at = String::new();
+    let mut asset_sha256: Option<String> = None;
+    let mut sha256sums_url: Option<String> = None;
     if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
         for asset in assets {
             let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
@@ -415,7 +421,17 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
                 .get("browser_download_url")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            if !name.is_empty() && !url.is_empty() && asset_matches_kind(name, install_kind) {
+            if name.eq_ignore_ascii_case("SHA256SUMS.txt")
+                && validate_update_download_url(url).is_ok()
+            {
+                sha256sums_url = Some(url.to_string());
+            }
+            if asset_name.is_none()
+                && !name.is_empty()
+                && !url.is_empty()
+                && asset_matches_kind(name, install_kind)
+                && validate_update_download_url(url).is_ok()
+            {
                 asset_name = Some(name.to_string());
                 download_url = Some(url.to_string());
                 asset_id = asset.get("id").and_then(|v| v.as_u64());
@@ -424,8 +440,20 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
-                break;
+                if let Some(d) = asset.get("digest").and_then(|v| v.as_str()) {
+                    if let Some(hex) = d.strip_prefix("sha256:") {
+                        let clean = hex.trim().to_ascii_lowercase();
+                        if clean.len() == 64 && clean.chars().all(|c| c.is_ascii_hexdigit()) {
+                            asset_sha256 = Some(clean);
+                        }
+                    }
+                }
             }
+        }
+    }
+    if asset_sha256.is_none() {
+        if let (Some(sums_url), Some(target_name)) = (sha256sums_url.as_deref(), asset_name.as_deref()) {
+            asset_sha256 = fetch_expected_sha256_from_sums(sums_url, target_name);
         }
     }
 
@@ -482,7 +510,7 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         update_available,
         install_kind,
         asset_name,
-        download_url,
+        download_url: download_url.clone(),
         release_url,
     };
 
@@ -493,6 +521,8 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         cache.last_remote_version = Some(remote_version);
         cache.last_remote_asset_id = asset_id;
         cache.last_remote_updated_at = Some(asset_updated_at);
+        cache.last_remote_sha256 = asset_sha256;
+        cache.last_verified_download_url = download_url;
         cache.last_result = Some(result.clone());
     }
 
@@ -541,6 +571,121 @@ fn fetch_remote_content_length(url: &str) -> u64 {
     len
 }
 
+pub fn validate_update_download_url(raw_url: &str) -> Result<(), String> {
+    if raw_url.is_empty()
+        || raw_url.chars().any(|c| c.is_control() || c.is_whitespace())
+        || raw_url.contains('\\')
+        || raw_url.contains("..")
+        || raw_url.to_ascii_lowercase().contains("%2e")
+    {
+        return Err("Güvenilmeyen güncelleme adresi reddedildi.".to_string());
+    }
+    let parsed = url::Url::parse(raw_url)
+        .map_err(|_| "Geçersiz güncelleme URL'si.".to_string())?;
+    if parsed.scheme() != "https" {
+        return Err("Güncelleme yalnızca HTTPS üzerinden indirilebilir.".to_string());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("Güncelleme URL'sinde kimlik bilgisi bulunamaz.".to_string());
+    }
+    if parsed.port().is_some() || parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err("Güncelleme URL'sinde beklenmeyen port/sorgu bulundu.".to_string());
+    }
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+    if host != "github.com" {
+        return Err("Güncelleme yalnızca github.com üzerinden indirilebilir.".to_string());
+    }
+    let path = parsed.path();
+    let expected_prefix = "/keqingexe/Sora-Browser/releases/download/";
+    if !path.starts_with(expected_prefix) {
+        return Err("Güncelleme URL'si resmi Sora-Browser deposuna ait değil.".to_string());
+    }
+    let tail = &path[expected_prefix.len()..];
+    let segs: Vec<&str> = tail.split('/').collect();
+    if segs.len() != 2 || segs.iter().any(|s| s.is_empty() || *s == "." || *s == "..") {
+        return Err("Güncelleme URL yolu geçersiz.".to_string());
+    }
+    Ok(())
+}
+
+fn fetch_expected_sha256_from_sums(sums_url: &str, target_asset_name: &str) -> Option<String> {
+    validate_update_download_url(sums_url).ok()?;
+    let out = Command::new("curl")
+        .args([
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--max-time",
+            "10",
+            "-H",
+            "User-Agent: SoraBrowser-Updater",
+            "--",
+            sums_url,
+        ])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(hash) = parts.next() else { continue };
+        let Some(fname) = parts.next() else { continue };
+        let clean_name = fname.trim_start_matches('*');
+        if clean_name == target_asset_name
+            && hash.len() == 64
+            && hash.chars().all(|c| c.is_ascii_hexdigit())
+        {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+fn compute_file_sha256(path: &Path) -> Result<String, String> {
+    use ring::digest::{Context, SHA256};
+    use std::io::Read as _;
+    let mut f = fs::File::open(path).map_err(|e| format!("Dosya açılamadı: {e}"))?;
+    let mut ctx = Context::new(&SHA256);
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut buf).map_err(|e| format!("Dosya okunamadı: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        ctx.update(&buf[..n]);
+    }
+    let digest = ctx.finish();
+    let mut hex = String::with_capacity(64);
+    for b in digest.as_ref() {
+        hex.push_str(&format!("{b:02x}"));
+    }
+    Ok(hex)
+}
+
+#[cfg(target_os = "linux")]
+fn verify_tar_archive_safe(archive: &Path) -> Result<(), String> {
+    let out = Command::new("tar")
+        .args(["-tzf", &archive.to_string_lossy()])
+        .output()
+        .map_err(|e| format!("tar listesi alınamadı: {e}"))?;
+    if !out.status.success() {
+        return Err("Geçersiz tar.gz güncelleme arşivi.".to_string());
+    }
+    let listing = String::from_utf8_lossy(&out.stdout);
+    for entry in listing.lines() {
+        let p = Path::new(entry);
+        if entry.starts_with('/')
+            || entry.starts_with('\\')
+            || p.components().any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err("Güvenlik hatası: Güncelleme arşivinde yol geçişi (Tar Slip) tespit edildi.".to_string());
+        }
+    }
+    Ok(())
+}
+
 /// Downloads the target release binary for the detected installation kind and starts the update.
 pub fn download_and_install_update(
     download_url: &str,
@@ -560,15 +705,32 @@ pub fn download_and_install_update_with_progress<F>(
 where
     F: FnMut(UpdateProgress),
 {
-    let allowed_prefix = "https://github.com/keqingexe/Sora-Browser/releases/download/";
-    if !download_url.starts_with(allowed_prefix) || download_url.chars().any(|c| c.is_control()) {
-        return Err("Güvenilmeyen güncelleme adresi reddedildi.".to_string());
+    validate_update_download_url(download_url)?;
+
+    // Require that the download URL matches the last verified GitHub Releases API check
+    // so IPC callers cannot redirect the updater to an unverified asset.
+    let (verified_url, expected_sha256) = {
+        let cache = updater_cache()
+            .lock()
+            .map_err(|_| "Updater cache lock poisoned".to_string())?;
+        (
+            cache.last_verified_download_url.clone(),
+            cache.last_remote_sha256.clone(),
+        )
+    };
+    let Some(cached_url) = verified_url else {
+        return Err("Önce güncelleme kontrolü yapılmalıdır.".to_string());
+    };
+    if cached_url != download_url {
+        return Err("Güncelleme URL'si doğrulanmış son sürümle eşleşmiyor.".to_string());
     }
+
     let updates_dir = sora_storage::resolve_user_data_dir().join("Updates");
     fs::create_dir_all(&updates_dir).map_err(|e| format!("Güncelleme klasörü oluşturulamadı: {e}"))?;
     let safe_name = Path::new(asset_name)
         .file_name()
         .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
         .unwrap_or("sora-update");
     let dest_path = updates_dir.join(safe_name);
     let _ = fs::remove_file(&dest_path);
@@ -589,6 +751,8 @@ where
     let mut child = Command::new("curl")
         .args([
             "-fsSL",
+            "--proto",
+            "=https",
             "-H",
             "User-Agent: SoraBrowser-Updater",
             "-o",
@@ -636,9 +800,36 @@ where
     };
 
     if !status.success() {
+        let _ = fs::remove_file(&dest_path);
         updater_log("HATA: GitHub Release dosyası indirilemedi.");
         return Err("GitHub Release dosyası indirilemedi.".to_string());
     }
+
+    // Verify SHA-256 integrity before executing or installing the downloaded artifact
+    let actual_sha256 = compute_file_sha256(&dest_path)?;
+    match expected_sha256 {
+        Some(expected) => {
+            if ring::constant_time::verify_slices_are_equal(
+                actual_sha256.as_bytes(),
+                expected.as_bytes(),
+            )
+            .is_err()
+            {
+                let _ = fs::remove_file(&dest_path);
+                updater_log(&format!(
+                    "GÜVENLİK HATASI: SHA-256 uyuşmazlığı! beklenen={expected} bulunan={actual_sha256}"
+                ));
+                return Err("Güvenlik hatası: İndirilen güncelleme dosyasının SHA-256 özeti doğrulanamadı.".to_string());
+            }
+            updater_log(&format!("SHA-256 doğrulandı: {actual_sha256}"));
+        }
+        None => {
+            let _ = fs::remove_file(&dest_path);
+            updater_log("GÜVENLİK HATASI: Sürüm için SHA-256 özeti bulunamadı, kurulum reddedildi.");
+            return Err("Güvenlik hatası: Sürümde doğrulanabilir SHA-256 özeti bulunamadığı için kurulum iptal edildi.".to_string());
+        }
+    }
+
     let size = fs::metadata(&dest_path).map(|m| m.len()).unwrap_or(total_bytes);
     on_progress(UpdateProgress {
         percent: 100,
@@ -707,7 +898,7 @@ where
                     .map(|s| s.success())
                     .unwrap_or(false)
                     || Command::new("pkexec")
-                        .args(["rpm", "-Uvh", "--force", &path_str])
+                        .args(["rpm", "-Uvh", &path_str])
                         .status()
                         .map(|s| s.success())
                         .unwrap_or(false);
@@ -727,6 +918,7 @@ where
             #[cfg(target_os = "linux")]
             {
                 use std::os::unix::fs::PermissionsExt;
+                verify_tar_archive_safe(&dest_path)?;
                 let install_dir = env::current_exe()
                     .ok()
                     .and_then(|p| p.parent().map(|d| d.to_path_buf()))
@@ -739,6 +931,7 @@ where
                 let _ = fs::create_dir_all(&staging);
                 let extracted = Command::new("tar")
                     .args([
+                        "--no-same-owner",
                         "-xzf",
                         &dest_path.to_string_lossy(),
                         "-C",
@@ -749,12 +942,22 @@ where
                     .unwrap_or(false);
                 let mut src_root: Option<PathBuf> = None;
                 if extracted {
-                    if staging.join("sora-app").exists() {
+                    if staging.join("sora-app").is_file()
+                        && !fs::symlink_metadata(staging.join("sora-app"))
+                            .map(|m| m.file_type().is_symlink())
+                            .unwrap_or(true)
+                    {
                         src_root = Some(staging.clone());
                     } else if let Ok(entries) = fs::read_dir(&staging) {
                         for entry in entries.flatten() {
                             let p = entry.path();
-                            if p.is_dir() && p.join("sora-app").exists() {
+                            let candidate = p.join("sora-app");
+                            if p.is_dir()
+                                && candidate.is_file()
+                                && !fs::symlink_metadata(&candidate)
+                                    .map(|m| m.file_type().is_symlink())
+                                    .unwrap_or(true)
+                            {
                                 src_root = Some(p);
                                 break;
                             }
@@ -902,5 +1105,24 @@ mod tests {
             "Sora-Browser-2.2.6-linux-amd64.deb",
             InstallKind::LinuxLocalOpt
         ));
+    }
+
+    #[test]
+    fn rejects_traversal_and_untrusted_update_urls() {
+        assert!(validate_update_download_url(
+            "https://github.com/keqingexe/Sora-Browser/releases/download/v2.2.7/Sora-Browser-2.2.7-linux-amd64.deb"
+        ).is_ok());
+        assert!(validate_update_download_url(
+            "https://github.com/keqingexe/Sora-Browser/releases/download/../../../../attacker/repo/releases/download/v1/evil.deb"
+        ).is_err());
+        assert!(validate_update_download_url(
+            "https://github.com/keqingexe/Sora-Browser/releases/download/%2e%2e/evil.deb"
+        ).is_err());
+        assert!(validate_update_download_url(
+            "http://github.com/keqingexe/Sora-Browser/releases/download/v2.2.7/a.deb"
+        ).is_err());
+        assert!(validate_update_download_url(
+            "https://evil.com/keqingexe/Sora-Browser/releases/download/v2.2.7/a.deb"
+        ).is_err());
     }
 }
