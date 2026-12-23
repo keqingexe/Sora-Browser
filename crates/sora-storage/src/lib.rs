@@ -143,23 +143,12 @@ pub fn extract_root_domain(raw: &str) -> String {
         return host.to_string();
     }
 
-    let parts: Vec<&str> = host.split('.').filter(|p| !p.is_empty()).collect();
-    if parts.len() <= 2 {
-        return parts.join(".");
+    if let Some(domain) = psl::domain(host.as_bytes()) {
+        if let Ok(s) = std::str::from_utf8(domain.as_bytes()) {
+            return s.to_string();
+        }
     }
-
-    let last_two = format!("{}.{}", parts[parts.len() - 2], parts[parts.len() - 1]);
-    let multi_tlds = [
-        "com.tr", "net.tr", "org.tr", "gov.tr", "edu.tr", "gen.tr", "web.tr",
-        "co.uk", "org.uk", "ac.uk", "gov.uk",
-        "com.br", "com.au", "co.jp", "co.kr", "co.in", "com.mx", "com.cn", "com.tw",
-        "co.nz", "co.za", "com.sg", "com.my", "com.ar", "com.pl", "com.ua", "com.ru",
-    ];
-    if multi_tlds.contains(&last_two.as_str()) && parts.len() >= 3 {
-        format!("{}.{}.{}", parts[parts.len() - 3], parts[parts.len() - 2], parts[parts.len() - 1])
-    } else {
-        last_two
-    }
+    host.to_string()
 }
 
 pub fn vault_keystream_byte(seed: u64, idx: usize) -> u8 {
@@ -262,37 +251,92 @@ fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
 }
 
 fn random_bytes(buf: &mut [u8]) {
-    #[cfg(unix)]
-    if let Ok(mut f) = fs::File::open("/dev/urandom") {
-        use std::io::Read as _;
-        if f.read_exact(buf).is_ok() {
-            return;
-        }
-    }
-    let mut seed = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos() as u64
-        ^ ((std::process::id() as u64) << 32);
-    for (i, b) in buf.iter_mut().enumerate() {
-        *b = vault_keystream_byte(seed, i);
-        seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    }
+    use ring::rand::{SecureRandom, SystemRandom};
+    SystemRandom::new()
+        .fill(buf)
+        .expect("OS CSPRNG unavailable for cryptographic randomness");
 }
 
-fn load_or_create_vault_master_key() -> [u8; 32] {
+#[cfg(target_os = "linux")]
+fn try_load_keyring_master_key() -> Option<zeroize::Zeroizing<[u8; 32]>> {
+    let out = std::process::Command::new("secret-tool")
+        .args(["lookup", "application", "sora-browser", "key", "vault-master-v3"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let hex_str = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let bytes = hex_decode(&hex_str).ok()?;
+    if bytes.len() == 32 {
+        let mut key = zeroize::Zeroizing::new([0u8; 32]);
+        key.copy_from_slice(&bytes);
+        return Some(key);
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn try_store_keyring_master_key(key: &[u8; 32]) -> bool {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+    let hex_key = zeroize::Zeroizing::new(hex_encode(key));
+    let Ok(mut child) = Command::new("secret-tool")
+        .args([
+            "store",
+            "--label=Sora Browser Vault Master Key",
+            "application",
+            "sora-browser",
+            "key",
+            "vault-master-v3",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        if stdin.write_all(hex_key.as_bytes()).is_err() {
+            return false;
+        }
+    }
+    child.wait().map(|s| s.success()).unwrap_or(false)
+}
+
+fn load_or_create_vault_master_key() -> zeroize::Zeroizing<[u8; 32]> {
     let dir = resolve_user_data_dir();
     let _ = fs::create_dir_all(&dir);
     let key_path = dir.join(".vault.key");
+
+    // 1. Prefer OS keyring on Linux when available
+    #[cfg(target_os = "linux")]
+    if let Some(k) = try_load_keyring_master_key() {
+        return k;
+    }
+
+    // 2. Existing local 0600 key file (also migrates seamlessly into OS keyring if available)
     if let Ok(bytes) = fs::read(&key_path) {
         if bytes.len() == 32 {
-            let mut key = [0u8; 32];
+            let mut key = zeroize::Zeroizing::new([0u8; 32]);
             key.copy_from_slice(&bytes);
+            #[cfg(target_os = "linux")]
+            {
+                let _ = try_store_keyring_master_key(&key);
+            }
             return key;
         }
     }
-    let mut key = [0u8; 32];
-    random_bytes(&mut key);
+
+    let mut key = zeroize::Zeroizing::new([0u8; 32]);
+    random_bytes(&mut *key);
+
+    #[cfg(target_os = "linux")]
+    if try_store_keyring_master_key(&key) {
+        return key;
+    }
+
     #[cfg(unix)]
     {
         use std::io::Write as _;
@@ -304,50 +348,65 @@ fn load_or_create_vault_master_key() -> [u8; 32] {
             .mode(0o600)
             .open(&key_path)
         {
-            let _ = f.write_all(&key);
+            let _ = f.write_all(&*key);
         }
     }
     #[cfg(not(unix))]
     {
-        let _ = fs::write(&key_path, &key);
+        let _ = fs::write(&key_path, &*key);
     }
     key
 }
 
 fn encrypt_vault_secret(plain: &str) -> String {
+    use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
     let master = load_or_create_vault_master_key();
-    let mut nonce = [0u8; 16];
-    random_bytes(&mut nonce);
-    let enc_key = hmac_sha256(&master, b"sora-vault-v2-enc");
-    let mac_key = hmac_sha256(&master, b"sora-vault-v2-mac");
+    let enc_key_bytes = zeroize::Zeroizing::new(hmac_sha256(&*master, b"sora-vault-v3-aes256gcm"));
+    let unbound = UnboundKey::new(&AES_256_GCM, &*enc_key_bytes)
+        .expect("AES-256-GCM key length is 32 bytes");
+    let aead_key = LessSafeKey::new(unbound);
 
-    let plain_bytes = plain.as_bytes();
-    let mut ct = Vec::with_capacity(plain_bytes.len());
-    let mut block_idx: u32 = 0;
-    let mut offset = 0;
-    while offset < plain_bytes.len() {
-        let mut ctr_in = Vec::with_capacity(16 + 4);
-        ctr_in.extend_from_slice(&nonce);
-        ctr_in.extend_from_slice(&block_idx.to_be_bytes());
-        let ks = hmac_sha256(&enc_key, &ctr_in);
-        for k in ks {
-            if offset >= plain_bytes.len() {
-                break;
-            }
-            ct.push(plain_bytes[offset] ^ k);
-            offset += 1;
-        }
-        block_idx = block_idx.wrapping_add(1);
-    }
+    let mut nonce_bytes = [0u8; 12];
+    random_bytes(&mut nonce_bytes);
+    let nonce = Nonce::assume_unique_for_key(nonce_bytes);
 
-    let mut mac_in = Vec::with_capacity(16 + ct.len());
-    mac_in.extend_from_slice(&nonce);
-    mac_in.extend_from_slice(&ct);
-    let tag = hmac_sha256(&mac_key, &mac_in);
-    format!("v2:{}:{}:{}", hex_encode(&nonce), hex_encode(&tag), hex_encode(&ct))
+    let mut in_out = plain.as_bytes().to_vec();
+    aead_key
+        .seal_in_place_append_tag(nonce, Aad::from(b"sora-vault-v3"), &mut in_out)
+        .expect("AES-256-GCM seal failed");
+    format!("v3:{}:{}", hex_encode(&nonce_bytes), hex_encode(&in_out))
 }
 
 fn decrypt_vault_secret(stored: &str) -> String {
+    if let Some(rest) = stored.strip_prefix("v3:") {
+        use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
+        let Some((nonce_hex, ct_hex)) = rest.split_once(':') else {
+            return String::new();
+        };
+        let (Ok(nonce_vec), Ok(mut ct)) = (hex_decode(nonce_hex), hex_decode(ct_hex)) else {
+            return String::new();
+        };
+        if nonce_vec.len() != 12 || ct.len() < 16 {
+            return String::new();
+        }
+        let mut nonce_arr = [0u8; 12];
+        nonce_arr.copy_from_slice(&nonce_vec);
+        let master = load_or_create_vault_master_key();
+        let enc_key_bytes = zeroize::Zeroizing::new(hmac_sha256(&*master, b"sora-vault-v3-aes256gcm"));
+        let Ok(unbound) = UnboundKey::new(&AES_256_GCM, &*enc_key_bytes) else {
+            return String::new();
+        };
+        let aead_key = LessSafeKey::new(unbound);
+        let Ok(pt) = aead_key.open_in_place(
+            Nonce::assume_unique_for_key(nonce_arr),
+            Aad::from(b"sora-vault-v3"),
+            &mut ct,
+        ) else {
+            return String::new();
+        };
+        return String::from_utf8(pt.to_vec()).unwrap_or_default();
+    }
+
     if let Some(rest) = stored.strip_prefix("v2:") {
         let mut parts = rest.splitn(3, ':');
         let (Some(nonce_hex), Some(tag_hex), Some(ct_hex)) =
@@ -364,18 +423,14 @@ fn decrypt_vault_secret(stored: &str) -> String {
             return String::new();
         }
         let master = load_or_create_vault_master_key();
-        let enc_key = hmac_sha256(&master, b"sora-vault-v2-enc");
-        let mac_key = hmac_sha256(&master, b"sora-vault-v2-mac");
+        let enc_key = zeroize::Zeroizing::new(hmac_sha256(&*master, b"sora-vault-v2-enc"));
+        let mac_key = zeroize::Zeroizing::new(hmac_sha256(&*master, b"sora-vault-v2-mac"));
 
         let mut mac_in = Vec::with_capacity(16 + ct.len());
         mac_in.extend_from_slice(&nonce);
         mac_in.extend_from_slice(&ct);
-        let expected_tag = hmac_sha256(&mac_key, &mac_in);
-        let mut diff = 0u8;
-        for (a, b) in tag.iter().zip(expected_tag.iter()) {
-            diff |= a ^ b;
-        }
-        if diff != 0 {
+        let expected_tag = hmac_sha256(&*mac_key, &mac_in);
+        if ring::constant_time::verify_slices_are_equal(&tag, &expected_tag).is_err() {
             return String::new();
         }
 
@@ -386,7 +441,7 @@ fn decrypt_vault_secret(stored: &str) -> String {
             let mut ctr_in = Vec::with_capacity(16 + 4);
             ctr_in.extend_from_slice(&nonce);
             ctr_in.extend_from_slice(&block_idx.to_be_bytes());
-            let ks = hmac_sha256(&enc_key, &ctr_in);
+            let ks = hmac_sha256(&*enc_key, &ctr_in);
             for k in ks {
                 if offset >= ct.len() {
                     break;
@@ -453,6 +508,11 @@ impl SqliteStorage {
         }
         let conn = Connection::open(path)?;
         conn.execute_batch(SCHEMA_SQL)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        }
         Ok(Self {
             conn,
             db_path: Some(path.to_path_buf()),
@@ -675,53 +735,42 @@ impl SqliteStorage {
     }
 
     pub fn export_encrypted_backup(&self, passphrase: &str) -> Result<String, String> {
+        use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
+        use ring::pbkdf2;
+        use std::num::NonZeroU32;
+
         let plain = self.export_backup_json()?;
         if passphrase.trim().is_empty() {
             return Ok(plain);
         }
         let mut salt = [0u8; 16];
         random_bytes(&mut salt);
-        let mut dk = hmac_sha256(passphrase.as_bytes(), &salt);
-        for round in 0u32..10_000 {
-            let mut buf = [0u8; 36];
-            buf[..32].copy_from_slice(&dk);
-            buf[32..].copy_from_slice(&round.to_be_bytes());
-            dk = hmac_sha256(passphrase.as_bytes(), &buf);
-        }
-        let enc_key = hmac_sha256(&dk, b"sora-sync-v2-enc");
-        let mac_key = hmac_sha256(&dk, b"sora-sync-v2-mac");
-        let mut nonce = [0u8; 16];
-        random_bytes(&mut nonce);
-
-        let plain_bytes = plain.as_bytes();
-        let mut ct = Vec::with_capacity(plain_bytes.len());
-        let mut block_idx: u32 = 0;
-        let mut offset = 0;
-        while offset < plain_bytes.len() {
-            let mut ctr_in = [0u8; 20];
-            ctr_in[..16].copy_from_slice(&nonce);
-            ctr_in[16..].copy_from_slice(&block_idx.to_be_bytes());
-            let ks = hmac_sha256(&enc_key, &ctr_in);
-            for k in ks {
-                if offset >= plain_bytes.len() {
-                    break;
-                }
-                ct.push(plain_bytes[offset] ^ k);
-                offset += 1;
-            }
-            block_idx = block_idx.wrapping_add(1);
-        }
-        let mut mac_in = Vec::with_capacity(32 + ct.len());
-        mac_in.extend_from_slice(&salt);
-        mac_in.extend_from_slice(&nonce);
-        mac_in.extend_from_slice(&ct);
-        let tag = hmac_sha256(&mac_key, &mac_in);
+        let mut dk = zeroize::Zeroizing::new([0u8; 32]);
+        pbkdf2::derive(
+            pbkdf2::PBKDF2_HMAC_SHA256,
+            NonZeroU32::new(600_000).unwrap(),
+            &salt,
+            passphrase.as_bytes(),
+            &mut *dk,
+        );
+        let unbound = UnboundKey::new(&AES_256_GCM, &*dk)
+            .map_err(|_| "Yedek şifreleme anahtarı oluşturulamadı.".to_string())?;
+        let aead_key = LessSafeKey::new(unbound);
+        let mut nonce_bytes = [0u8; 12];
+        random_bytes(&mut nonce_bytes);
+        let mut in_out = plain.as_bytes().to_vec();
+        aead_key
+            .seal_in_place_append_tag(
+                Nonce::assume_unique_for_key(nonce_bytes),
+                Aad::from(&salt[..]),
+                &mut in_out,
+            )
+            .map_err(|_| "Yedek şifreleme başarısız.".to_string())?;
         Ok(format!(
-            "SORA-SYNC-V2:{}:{}:{}:{}",
+            "SORA-SYNC-V3:{}:{}:{}",
             hex_encode(&salt),
-            hex_encode(&nonce),
-            hex_encode(&tag),
-            hex_encode(&ct)
+            hex_encode(&nonce_bytes),
+            hex_encode(&in_out)
         ))
     }
 
@@ -731,7 +780,46 @@ impl SqliteStorage {
         passphrase: &str,
     ) -> Result<(usize, usize), String> {
         let trimmed = raw.trim();
-        let json_str = if let Some(body) = trimmed.strip_prefix("SORA-SYNC-V2:") {
+        let json_str = if let Some(body) = trimmed.strip_prefix("SORA-SYNC-V3:") {
+            use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
+            use ring::pbkdf2;
+            use std::num::NonZeroU32;
+
+            let mut parts = body.trim().splitn(3, ':');
+            let (Some(salt_h), Some(nonce_h), Some(ct_h)) =
+                (parts.next(), parts.next(), parts.next())
+            else {
+                return Err("Geçersiz V3 yedek formatı.".to_string());
+            };
+            let salt = hex_decode(salt_h)?;
+            let nonce_vec = hex_decode(nonce_h)?;
+            let mut ct = hex_decode(ct_h)?;
+            if salt.len() != 16 || nonce_vec.len() != 12 || ct.len() < 16 {
+                return Err("Bozuk V3 yedek başlığı.".to_string());
+            }
+            let mut nonce_arr = [0u8; 12];
+            nonce_arr.copy_from_slice(&nonce_vec);
+            let mut dk = zeroize::Zeroizing::new([0u8; 32]);
+            pbkdf2::derive(
+                pbkdf2::PBKDF2_HMAC_SHA256,
+                NonZeroU32::new(600_000).unwrap(),
+                &salt,
+                passphrase.as_bytes(),
+                &mut *dk,
+            );
+            let unbound = UnboundKey::new(&AES_256_GCM, &*dk)
+                .map_err(|_| "Şifre yanlış veya yedek dosyası bozuk.".to_string())?;
+            let aead_key = LessSafeKey::new(unbound);
+            let pt = aead_key
+                .open_in_place(
+                    Nonce::assume_unique_for_key(nonce_arr),
+                    Aad::from(&salt[..]),
+                    &mut ct,
+                )
+                .map_err(|_| "Şifre yanlış veya yedek dosyası bozuk.".to_string())?;
+            String::from_utf8(pt.to_vec())
+                .map_err(|_| "Şifre yanlış veya yedek dosyası bozuk.".to_string())?
+        } else if let Some(body) = trimmed.strip_prefix("SORA-SYNC-V2:") {
             let mut parts = body.trim().splitn(4, ':');
             let (Some(salt_h), Some(nonce_h), Some(tag_h), Some(ct_h)) =
                 (parts.next(), parts.next(), parts.next(), parts.next())
@@ -978,16 +1066,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn vault_v2_roundtrip_and_tamper_detection() {
+    fn vault_v3_roundtrip_and_tamper_detection() {
         let secret = "Sora!Pass#2026_üğişçö";
         let enc1 = encrypt_vault_secret(secret);
         let enc2 = encrypt_vault_secret(secret);
-        assert!(enc1.starts_with("v2:"));
+        assert!(enc1.starts_with("v3:"));
         assert_ne!(enc1, enc2, "random nonce must produce distinct ciphertexts");
         assert_eq!(decrypt_vault_secret(&enc1), secret);
         assert_eq!(decrypt_vault_secret(&enc2), secret);
 
-        // Tampering with ciphertext must fail MAC verification and return empty string
+        // Tampering with ciphertext must fail AEAD authentication and return empty string
         let mut tampered = enc1.clone();
         let last = tampered.pop().unwrap();
         tampered.push(if last == '0' { '1' } else { '0' });
@@ -995,8 +1083,30 @@ mod tests {
     }
 
     #[test]
-    fn root_domain_normalization() {
+    fn root_domain_normalization_respects_psl() {
         assert_eq!(extract_root_domain("https://accounts.instagram.com/login"), "instagram.com");
         assert_eq!(extract_root_domain("https://www.mediamarkt.com.tr/"), "mediamarkt.com.tr");
+        // Multi-tenant public suffixes MUST remain distinct
+        assert_eq!(extract_root_domain("https://alice.github.io/login"), "alice.github.io");
+        assert_eq!(extract_root_domain("https://bob.github.io/login"), "bob.github.io");
+        assert_ne!(
+            extract_root_domain("https://alice.github.io"),
+            extract_root_domain("https://bob.github.io")
+        );
+    }
+
+    #[test]
+    fn backup_v3_roundtrip_and_wrong_passphrase() {
+        let mut storage = SqliteStorage::open_in_memory().unwrap();
+        storage
+            .add_bookmark("bm-1", "Example", "https://example.com", "Genel")
+            .unwrap();
+        let sealed = storage.export_encrypted_backup("StrongPass!2026").unwrap();
+        assert!(sealed.starts_with("SORA-SYNC-V3:"));
+
+        let mut target = SqliteStorage::open_in_memory().unwrap();
+        assert!(target.import_backup_data(&sealed, "WrongPass").is_err());
+        let (bms, _) = target.import_backup_data(&sealed, "StrongPass!2026").unwrap();
+        assert_eq!(bms, 1);
     }
 }

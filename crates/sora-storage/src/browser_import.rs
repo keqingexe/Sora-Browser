@@ -429,10 +429,24 @@ fn copy_sqlite_temp(src: &Path, tag: &str) -> Option<PathBuf> {
         let sidecar_src = PathBuf::from(format!("{}{ext}", src.display()));
         if sidecar_src.exists() {
             let sidecar_dst = PathBuf::from(format!("{}{ext}", dst.display()));
-            let _ = fs::copy(&sidecar_src, &sidecar_dst);
+            if fs::copy(&sidecar_src, &sidecar_dst).is_ok() {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = fs::set_permissions(&sidecar_dst, fs::Permissions::from_mode(0o600));
+                }
+            }
         }
     }
     Some(dst)
+}
+
+fn remove_sqlite_temp(tmp: &Path) {
+    let _ = fs::remove_file(tmp);
+    for ext in ["-wal", "-shm"] {
+        let sidecar = PathBuf::from(format!("{}{ext}", tmp.display()));
+        let _ = fs::remove_file(sidecar);
+    }
 }
 
 fn extract_host(url: &str) -> String {
@@ -636,12 +650,12 @@ print(json.dumps(results))
     out
 }
 
-/// Decrypts Chromium Linux `v10` ("peanuts") / `v11` (libsecret) password blobs using
-/// `python3` + `openssl` (no extra Rust crates required).
+/// Decrypts Chromium Linux `v10` ("peanuts") / `v11` (libsecret) password blobs in-process
+/// via `libcrypto.so` (`EVP_aes_128_cbc`) so keys NEVER appear in `/proc/<pid>/cmdline`.
 #[cfg(target_os = "linux")]
 fn decrypt_chromium_linux_logins(db_path: &Path, browser_id: &str) -> Vec<(String, String, String)> {
     const PY_SCRIPT: &str = r#"
-import hashlib, json, sqlite3, subprocess, sys
+import ctypes, hashlib, json, sqlite3, subprocess, sys
 
 db_path, browser_id = sys.argv[1], sys.argv[2]
 
@@ -666,26 +680,56 @@ def get_keyring_secret(bid):
             pass
     return None
 
+libcrypto = None
+for lib in ("libcrypto.so.3", "libcrypto.so.1.1", "libcrypto.so", "/usr/lib/x86_64-linux-gnu/libcrypto.so.3", "/usr/lib64/libcrypto.so.3"):
+    try:
+        libcrypto = ctypes.CDLL(lib)
+        break
+    except OSError:
+        continue
+
+if libcrypto is not None:
+    libcrypto.EVP_CIPHER_CTX_new.restype = ctypes.c_void_p
+    libcrypto.EVP_CIPHER_CTX_free.argtypes = [ctypes.c_void_p]
+    libcrypto.EVP_aes_128_cbc.restype = ctypes.c_void_p
+    libcrypto.EVP_DecryptInit_ex.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
+    libcrypto.EVP_DecryptInit_ex.restype = ctypes.c_int
+    libcrypto.EVP_DecryptUpdate.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_int), ctypes.c_char_p, ctypes.c_int]
+    libcrypto.EVP_DecryptUpdate.restype = ctypes.c_int
+    libcrypto.EVP_DecryptFinal_ex.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_int)]
+    libcrypto.EVP_DecryptFinal_ex.restype = ctypes.c_int
+
 key_v10 = hashlib.pbkdf2_hmac("sha1", b"peanuts", b"saltysalt", 1, 16)
 sec_v11 = get_keyring_secret(browser_id)
 key_v11 = hashlib.pbkdf2_hmac("sha1", sec_v11, b"saltysalt", 1, 16) if sec_v11 else None
-iv_hex = (b" " * 16).hex()
+iv = b" " * 16
 
 def dec_aes_cbc(blob, key):
-    if not key or len(blob) <= 3:
+    if libcrypto is None or not key or len(blob) <= 3:
         return ""
     ct = blob[3:]
+    ctx = libcrypto.EVP_CIPHER_CTX_new()
+    if not ctx:
+        return ""
     try:
-        r = subprocess.run(
-            ["openssl", "enc", "-d", "-aes-128-cbc", "-K", key.hex(), "-iv", iv_hex],
-            input=ct, capture_output=True, timeout=2
-        )
-        if r.returncode == 0 and r.stdout:
-            s = r.stdout.decode("utf-8", errors="ignore")
-            if s and all(ord(c) >= 32 or c in "\t" for c in s):
-                return s
+        if libcrypto.EVP_DecryptInit_ex(ctx, libcrypto.EVP_aes_128_cbc(), None, key, iv) != 1:
+            return ""
+        out_buf = ctypes.create_string_buffer(len(ct) + 32)
+        out_len1 = ctypes.c_int(0)
+        if libcrypto.EVP_DecryptUpdate(ctx, out_buf, ctypes.byref(out_len1), ct, len(ct)) != 1:
+            return ""
+        out_len2 = ctypes.c_int(0)
+        tail_ptr = ctypes.cast(ctypes.addressof(out_buf) + out_len1.value, ctypes.c_char_p)
+        if libcrypto.EVP_DecryptFinal_ex(ctx, tail_ptr, ctypes.byref(out_len2)) != 1:
+            return ""
+        raw_pt = out_buf.raw[:out_len1.value + out_len2.value]
+        s = raw_pt.decode("utf-8", errors="ignore")
+        if s and all(ord(c) >= 32 or c in "\t" for c in s):
+            return s
     except Exception:
         pass
+    finally:
+        libcrypto.EVP_CIPHER_CTX_free(ctx)
     return ""
 
 results = []
@@ -792,7 +836,7 @@ pub fn import_from_browser(
                     }
                 }
             }
-            let _ = fs::remove_file(&tmp);
+            remove_sqlite_temp(&tmp);
         }
 
         // 3. Plaintext Cookies SQLite (non-OS-keychain entries)
@@ -831,7 +875,7 @@ pub fn import_from_browser(
                         }
                     }
                 }
-                let _ = fs::remove_file(&tmp);
+                remove_sqlite_temp(&tmp);
             }
         }
 
@@ -883,7 +927,7 @@ pub fn import_from_browser(
                     }
                 }
             }
-            let _ = fs::remove_file(&tmp);
+            remove_sqlite_temp(&tmp);
         }
     } else {
         // Firefox / Zen Browser
@@ -926,7 +970,7 @@ pub fn import_from_browser(
                     }
                 }
             }
-            let _ = fs::remove_file(&tmp);
+            remove_sqlite_temp(&tmp);
         }
 
         // 3. Firefox Cookies (unencrypted SQLite, unpartitioned only + SameSite + Expiry + deduplication)
@@ -964,7 +1008,7 @@ pub fn import_from_browser(
                     }
                 }
             }
-            let _ = fs::remove_file(&tmp);
+            remove_sqlite_temp(&tmp);
         }
 
         // 4. Firefox / Zen Passwords (logins.json + key4.db via isolated libnss3.so)
