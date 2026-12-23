@@ -50,10 +50,27 @@ struct OpenHidDevice {
 #[cfg(target_os = "linux")]
 static OPEN_HID_DEVICES: OnceLock<Mutex<HashMap<String, OpenHidDevice>>> = OnceLock::new();
 
-static APPROVED_HID_DEVICES: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+static APPROVED_HID_GRANTS: OnceLock<Mutex<HashMap<(String, String), String>>> = OnceLock::new();
 
-fn approved_hid_set() -> &'static Mutex<std::collections::HashSet<String>> {
-    APPROVED_HID_DEVICES.get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+const MAX_HID_REPORT_BYTES: usize = 4096;
+
+fn approved_hid_grants() -> &'static Mutex<HashMap<(String, String), String>> {
+    APPROVED_HID_GRANTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn normalize_hid_origin(raw: &str) -> String {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    if let Ok(parsed) = url::Url::parse(&trimmed) {
+        if matches!(parsed.scheme(), "https" | "http") {
+            if let Some(host) = parsed.host_str() {
+                return match parsed.port() {
+                    Some(p) => format!("{}://{}:{}", parsed.scheme(), host, p),
+                    None => format!("{}://{}", parsed.scheme(), host),
+                };
+            }
+        }
+    }
+    String::new()
 }
 
 pub fn normalize_hid_dev_name(device_id: &str) -> Result<String, String> {
@@ -67,21 +84,67 @@ pub fn normalize_hid_dev_name(device_id: &str) -> Result<String, String> {
     Ok(dev_name.to_string())
 }
 
-pub fn approve_hid_device(device_id: &str) {
+fn generate_hid_grant_token() -> String {
+    use ring::rand::{SecureRandom, SystemRandom};
+    let rng = SystemRandom::new();
+    let mut bytes = [0u8; 32];
+    rng.fill(&mut bytes)
+        .expect("OS CSPRNG unavailable for HID grant token");
+    let mut hex = String::with_capacity(64);
+    for b in bytes {
+        hex.push_str(&format!("{b:02x}"));
+    }
+    hex
+}
+
+pub fn approve_hid_device_for_origin(origin: &str, device_id: &str) -> Result<String, String> {
+    let norm_origin = normalize_hid_origin(origin);
+    if norm_origin.is_empty() {
+        return Err("Invalid WebHID origin".to_string());
+    }
+    let dev_name = normalize_hid_dev_name(device_id)?;
+    let token = generate_hid_grant_token();
+    let mut map = approved_hid_grants()
+        .lock()
+        .map_err(|_| "HID grant lock poisoned".to_string())?;
+    map.insert((norm_origin, dev_name), token.clone());
+    Ok(token)
+}
+
+pub fn revoke_hid_device_for_origin(origin: &str, device_id: &str) {
+    let norm_origin = normalize_hid_origin(origin);
     if let Ok(dev_name) = normalize_hid_dev_name(device_id) {
-        if let Ok(mut set) = approved_hid_set().lock() {
-            set.insert(dev_name);
+        if let Ok(mut map) = approved_hid_grants().lock() {
+            map.remove(&(norm_origin, dev_name));
         }
     }
+}
+
+pub fn verify_hid_grant(origin: &str, device_id: &str, token: &str) -> Result<String, String> {
+    let norm_origin = normalize_hid_origin(origin);
+    if norm_origin.is_empty() || token.is_empty() {
+        return Err("Forbidden: missing WebHID origin or grant token".to_string());
+    }
+    let dev_name = normalize_hid_dev_name(device_id)?;
+    let map = approved_hid_grants()
+        .lock()
+        .map_err(|_| "HID grant lock poisoned".to_string())?;
+    let Some(expected) = map.get(&(norm_origin, dev_name.clone())) else {
+        return Err("HID device not approved for this origin".to_string());
+    };
+    if ring::constant_time::verify_slices_are_equal(expected.as_bytes(), token.as_bytes()).is_err() {
+        return Err("Forbidden: invalid WebHID grant token".to_string());
+    }
+    Ok(dev_name)
 }
 
 pub fn is_hid_device_approved(device_id: &str) -> bool {
     let Ok(dev_name) = normalize_hid_dev_name(device_id) else {
         return false;
     };
-    approved_hid_set()
+    approved_hid_grants()
         .lock()
-        .map(|s| s.contains(&dev_name))
+        .map(|m| m.keys().any(|(_, d)| d == &dev_name))
         .unwrap_or(false)
 }
 
@@ -326,7 +389,7 @@ pub fn open_device(device_id: &str) -> Result<(), String> {
         let fd = unsafe { open(c_path.as_ptr(), O_RDWR | O_NONBLOCK) };
         if fd < 0 {
             return Err(format!(
-                "Cannot open {path} (udev permission required). Run: sudo chmod a+rw {path}"
+                "Cannot open {path} (udev permission required). Configure a udev rule with TAG+=\"uaccess\" for your device."
             ));
         }
 
@@ -409,6 +472,9 @@ pub fn close_device(device_id: &str) -> Result<(), String> {
 }
 
 pub fn send_report(device_id: &str, report_id: u8, data: &[u8]) -> Result<(), String> {
+    if data.len() > MAX_HID_REPORT_BYTES {
+        return Err("HID report payload exceeds maximum allowed size".to_string());
+    }
     #[cfg(target_os = "linux")]
     {
         let dev_name = normalize_hid_dev_name(device_id)?;
@@ -435,6 +501,9 @@ pub fn send_report(device_id: &str, report_id: u8, data: &[u8]) -> Result<(), St
 }
 
 pub fn send_feature_report(device_id: &str, report_id: u8, data: &[u8]) -> Result<(), String> {
+    if data.len() > MAX_HID_REPORT_BYTES {
+        return Err("HID feature report payload exceeds maximum allowed size".to_string());
+    }
     #[cfg(target_os = "linux")]
     {
         let dev_name = normalize_hid_dev_name(device_id)?;

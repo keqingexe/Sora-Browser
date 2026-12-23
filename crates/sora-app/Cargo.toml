@@ -16,6 +16,8 @@ webview-fallback = ["dep:tao", "dep:wry", "dep:gtk"]
 [dependencies]
 cef = { version = "158", optional = true }
 rust-embed = "8"
+ring = "0.17"
+url = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tao = { version = "0.30", optional = true }

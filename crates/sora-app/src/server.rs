@@ -6,13 +6,40 @@
 use crate::assets::{mime_type_for, EmbeddedUiAssets};
 use crate::default_browser;
 use crate::runtime::RuntimeHandle;
+use std::collections::HashSet;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
+use std::net::{IpAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use sora_ipc::IpcCommand;
 
 pub type IpcHook = Arc<dyn Fn(IpcCommand) + Send + Sync>;
+
+const MAX_CONCURRENT_CONNECTIONS: usize = 64;
+static ACTIVE_CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
+static ALLOWED_LOCAL_FILES: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+
+pub fn allow_local_file_path(path: &Path) {
+    let canon = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if !is_sensitive_local_path(&canon) {
+        if let Ok(mut set) = ALLOWED_LOCAL_FILES
+            .get_or_init(|| Mutex::new(HashSet::new()))
+            .lock()
+        {
+            set.insert(canon);
+        }
+    }
+}
+
+fn is_local_file_allowed(canon: &Path) -> bool {
+    ALLOWED_LOCAL_FILES
+        .get_or_init(|| Mutex::new(HashSet::new()))
+        .lock()
+        .map(|set| set.contains(canon))
+        .unwrap_or(false)
+}
 
 pub fn spawn_embedded_server(runtime: RuntimeHandle) -> Result<u16, String> {
     spawn_embedded_server_with_hook(runtime, None, false)
@@ -36,63 +63,86 @@ pub fn spawn_embedded_server_with_hook(
 
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
+            let prev = ACTIVE_CONNECTIONS.fetch_add(1, Ordering::AcqRel);
+            if prev >= MAX_CONCURRENT_CONNECTIONS {
+                ACTIVE_CONNECTIONS.fetch_sub(1, Ordering::AcqRel);
+                drop(stream);
+                continue;
+            }
             let rt = runtime.clone();
             let hook = ipc_hook.clone();
-            thread::spawn(move || handle_connection(stream, rt, hook, inject_cef_bridge));
+            thread::spawn(move || {
+                handle_connection(stream, port, rt, hook, inject_cef_bridge);
+                ACTIVE_CONNECTIONS.fetch_sub(1, Ordering::AcqRel);
+            });
         }
     });
 
     Ok(port)
 }
 
+fn generate_csprng_hex_32() -> String {
+    use ring::rand::{SecureRandom, SystemRandom};
+    let rng = SystemRandom::new();
+    let mut bytes = [0u8; 32];
+    rng.fill(&mut bytes)
+        .expect("OS CSPRNG unavailable for Sora session token");
+    let mut hex = String::with_capacity(64);
+    for b in bytes {
+        hex.push_str(&format!("{b:02x}"));
+    }
+    hex
+}
+
 pub fn ipc_session_token() -> &'static str {
-    static TOKEN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    TOKEN.get_or_init(|| {
-        let mut bytes = [0u8; 32];
-        let mut filled = false;
-        #[cfg(unix)]
-        if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
-            use std::io::Read as _;
-            if f.read_exact(&mut bytes).is_ok() {
-                filled = true;
+    static TOKEN: OnceLock<String> = OnceLock::new();
+    TOKEN.get_or_init(generate_csprng_hex_32)
+}
+
+pub fn ui_bootstrap_secret() -> &'static str {
+    static BOOT: OnceLock<String> = OnceLock::new();
+    BOOT.get_or_init(generate_csprng_hex_32)
+}
+
+fn extract_header<'a>(request: &'a str, target_name: &str) -> Option<&'a str> {
+    let header_block = request.split("\r\n\r\n").next().unwrap_or("");
+    for line in header_block.lines().skip(1) {
+        if let Some((name, val)) = line.split_once(':') {
+            if name.trim().eq_ignore_ascii_case(target_name) {
+                return Some(val.trim());
             }
         }
-        if !filled {
-            let nanos = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos();
-            let pid = std::process::id() as u128;
-            let mut state = nanos ^ (pid.wrapping_mul(0x9E37_79B9_7F4A_7C15));
-            for b in &mut bytes {
-                state ^= state >> 30;
-                state = state.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-                state ^= state >> 27;
-                *b = (state & 0xFF) as u8;
-            }
-        }
-        let mut hex = String::with_capacity(64);
-        for b in bytes {
-            hex.push_str(&format!("{b:02x}"));
-        }
-        hex
-    })
+    }
+    None
 }
 
 fn has_valid_ipc_token(request: &str) -> bool {
     let expected = ipc_session_token().as_bytes();
-    let header_block = request.split("\r\n\r\n").next().unwrap_or("");
-    for line in header_block.lines().skip(1) {
-        if let Some((name, val)) = line.split_once(':') {
-            if name.trim().eq_ignore_ascii_case("x-sora-token") {
-                let got = val.trim().as_bytes();
-                if got.len() == expected.len() {
-                    let mut diff = 0u8;
-                    for (a, b) in got.iter().zip(expected.iter()) {
-                        diff |= a ^ b;
-                    }
-                    return diff == 0;
-                }
+    let Some(val) = extract_header(request, "x-sora-token") else {
+        return false;
+    };
+    ring::constant_time::verify_slices_are_equal(val.as_bytes(), expected).is_ok()
+}
+
+fn has_valid_loopback_host(request: &str, expected_port: u16) -> bool {
+    let Some(host) = extract_header(request, "host") else {
+        return false;
+    };
+    let lower = host.to_ascii_lowercase();
+    lower == format!("127.0.0.1:{expected_port}")
+        || lower == format!("localhost:{expected_port}")
+        || lower == format!("[::1]:{expected_port}")
+}
+
+fn has_valid_ui_bootstrap(path: &str) -> bool {
+    let Some((_, query)) = path.split_once('?') else {
+        return false;
+    };
+    let expected = ui_bootstrap_secret().as_bytes();
+    for pair in query.split('&') {
+        if let Some(val) = pair.strip_prefix("ui_boot=") {
+            if ring::constant_time::verify_slices_are_equal(val.as_bytes(), expected).is_ok() {
+                return true;
             }
         }
     }
@@ -104,6 +154,13 @@ fn cef_ui_bridge_script(system_locale: &str) -> String {
     let escaped_token = serde_json::to_string(ipc_session_token()).unwrap_or_else(|_| "\"\"".to_string());
     format!(
         r#"<script>(function(){{
+  try {{
+    const u = new URL(window.location.href);
+    if (u.searchParams.has('ui_boot')) {{
+      u.searchParams.delete('ui_boot');
+      window.history.replaceState(null, '', u.pathname + (u.search ? u.search : '') + u.hash);
+    }}
+  }} catch (_) {{}}
   const SORA_TOKEN = {escaped_token};
   window.__SORA_IPC_TOKEN__ = SORA_TOKEN;
   if (window.__SORA_IPC__) return;
@@ -225,34 +282,72 @@ fn send_forbidden(stream: &mut TcpStream, msg: &str) {
     let _ = stream.write_all(body.as_bytes());
 }
 
-fn is_ssrf_blocked_url(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    let rest = lower
-        .strip_prefix("https://")
-        .or_else(|| lower.strip_prefix("http://"))
-        .unwrap_or("");
-    let auth = rest.split('/').next().unwrap_or("");
-    let host = if let Some(b) = auth.strip_prefix('[') {
-        b.split(']').next().unwrap_or("")
-    } else {
-        auth.split(':').next().unwrap_or("")
+fn is_non_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || o[0] == 0
+                || (o[0] == 100 && (64..=127).contains(&o[1])) // CGNAT 100.64.0.0/10
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+                || (o[0] == 198 && (o[1] == 18 || o[1] == 19)) // Benchmarking
+        }
+        IpAddr::V6(v6) => {
+            if let Some(mapped_v4) = v6.to_ipv4_mapped() {
+                return is_non_public_ip(IpAddr::V4(mapped_v4));
+            }
+            let seg0 = v6.segments()[0];
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (seg0 & 0xfe00) == 0xfc00 // Unique local fc00::/7
+                || (seg0 & 0xffc0) == 0xfe80 // Link-local fe80::/10
+        }
+    }
+}
+
+fn is_ssrf_blocked_url(raw_url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(raw_url) else {
+        return true;
     };
-    host.is_empty()
-        || host == "localhost"
-        || host == "::1"
-        || host == "0.0.0.0"
-        || host.ends_with(".local")
-        || host.starts_with("127.")
-        || host.starts_with("10.")
-        || host.starts_with("169.254.")
-        || host.starts_with("192.168.")
-        || (host.starts_with("172.")
-            && host
-                .split('.')
-                .nth(1)
-                .and_then(|o| o.parse::<u8>().ok())
-                .map(|o| (16..=31).contains(&o))
-                .unwrap_or(false))
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return true;
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return true;
+    }
+    let Some(host_str) = parsed.host_str() else {
+        return true;
+    };
+    let lower = host_str.to_ascii_lowercase();
+    if lower.is_empty()
+        || lower == "localhost"
+        || lower.ends_with(".localhost")
+        || lower.ends_with(".local")
+        || lower.ends_with(".internal")
+    {
+        return true;
+    }
+    if let Ok(ip) = host_str.trim_matches(['[', ']']).parse::<IpAddr>() {
+        return is_non_public_ip(ip);
+    }
+    let port = parsed.port_or_known_default().unwrap_or(443);
+    let Ok(addrs) = (host_str, port).to_socket_addrs() else {
+        return true;
+    };
+    let mut resolved_any = false;
+    for addr in addrs {
+        resolved_any = true;
+        if is_non_public_ip(addr.ip()) {
+            return true;
+        }
+    }
+    !resolved_any
 }
 
 fn is_sensitive_local_path(p: &std::path::Path) -> bool {
@@ -263,12 +358,28 @@ fn is_sensitive_local_path(p: &std::path::Path) -> bool {
         || s.starts_with("/dev/")
         || s.contains("/.ssh/")
         || s.contains("/.gnupg/")
+        || s.contains("/.aws/")
+        || s.contains("/.kube/")
+        || s.contains("/.config/google-chrome/")
+        || s.contains("/.mozilla/")
         || s.ends_with("/.vault.key")
         || s.ends_with("/sora_data.db")
+        || s.ends_with("/.netrc")
+}
+
+fn is_allowed_hid_cors_origin(origin: &str) -> bool {
+    let norm = crate::hid_bridge::normalize_hid_origin(origin);
+    if norm.is_empty() {
+        return false;
+    }
+    norm.starts_with("https://")
+        || norm.starts_with("http://localhost")
+        || norm.starts_with("http://127.0.0.1")
 }
 
 fn handle_connection(
     mut stream: TcpStream,
+    server_port: u16,
     runtime: RuntimeHandle,
     ipc_hook: Option<IpcHook>,
     inject_cef_bridge: bool,
@@ -276,6 +387,10 @@ fn handle_connection(
     let Some(request) = read_http_request(&mut stream) else {
         return;
     };
+    if !has_valid_loopback_host(&request, server_port) {
+        send_forbidden(&mut stream, "Forbidden: invalid Host header");
+        return;
+    }
     let first_line = request.lines().next().unwrap_or("");
     let mut parts = first_line.split_whitespace();
     let method = parts.next().unwrap_or("GET");
@@ -283,12 +398,18 @@ fn handle_connection(
 
     if method == "OPTIONS" {
         if path.starts_with("/api/hid/") {
-            let resp = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Allow-Headers: Content-Type\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\n\r\n";
-            let _ = stream.write_all(resp.as_bytes());
-        } else {
-            let resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n";
-            let _ = stream.write_all(resp.as_bytes());
+            if let Some(origin) = extract_header(&request, "origin") {
+                if is_allowed_hid_cors_origin(origin) {
+                    let resp = format!(
+                        "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: {origin}\r\nVary: Origin\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Allow-Headers: Content-Type, X-Sora-Hid-Token\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\n\r\n"
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                    return;
+                }
+            }
         }
+        let resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n";
+        let _ = stream.write_all(resp.as_bytes());
         return;
     }
 
@@ -339,6 +460,7 @@ fn handle_connection(
         let picked = crate::default_browser::pick_open_file("PDF Dosyası Seç (.pdf)");
         let body = match picked {
             Some(p) => {
+                allow_local_file_path(&p);
                 let p_str = p.to_string_lossy().to_string();
                 let url = if p_str.starts_with('/') {
                     format!("file://{p_str}")
@@ -381,7 +503,11 @@ fn handle_connection(
             } else {
                 std::process::Command::new("curl")
                     .args([
-                        "-fsSL",
+                        "-fsS",
+                        "--proto",
+                        "=http,https",
+                        "--max-filesize",
+                        "52428800",
                         "--max-time",
                         "25",
                         "-A",
@@ -395,7 +521,7 @@ fn handle_connection(
                         if o.status.success() {
                             Ok(o.stdout)
                         } else {
-                            Err("Uzak belge sunucusu yanıt vermedi.".to_string())
+                            Err("Uzak belge sunucusu yanıt vermedi veya yönlendirme/boyut sınırı aşıldı.".to_string())
                         }
                     })
             }
@@ -412,8 +538,8 @@ fn handle_connection(
                 .or_else(|| resolve_local_file_case_insensitive(&stripped))
             {
                 let canon = std::fs::canonicalize(&resolved).unwrap_or(resolved);
-                if is_sensitive_local_path(&canon) {
-                    Err("Güvenlik: hassas sistem dosyası okunamaz.".to_string())
+                if is_sensitive_local_path(&canon) || !is_local_file_allowed(&canon) {
+                    Err("Güvenlik: yalnızca kullanıcı tarafından açılan yerel dosyalara erişilebilir.".to_string())
                 } else {
                     std::fs::read(&canon)
                         .map_err(|e| format!("Yerel belge okunamadı ({}): {e}", canon.display()))
@@ -481,12 +607,50 @@ fn handle_connection(
 
     // Native WebHID Bridge endpoints (`/api/hid/*`) for ATK Hub, VGN, Wooting, VIA, QMK, etc.
     if path.starts_with("/api/hid/") {
+        if path == "/api/hid/devices" {
+            if !has_valid_ipc_token(&request) {
+                send_forbidden(&mut stream, "Forbidden: HID enumeration requires Sora UI token");
+                return;
+            }
+            let response_json = serde_json::json!({
+                "ok": true,
+                "devices": crate::hid_bridge::list_hid_devices()
+            })
+            .to_string();
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
+                response_json.len()
+            );
+            let _ = stream.write_all(header.as_bytes());
+            let _ = stream.write_all(response_json.as_bytes());
+            return;
+        }
+
+        let origin = extract_header(&request, "origin").unwrap_or("");
+        let hid_token = extract_header(&request, "x-sora-hid-token").unwrap_or("");
+        if !is_allowed_hid_cors_origin(origin) {
+            send_forbidden(&mut stream, "Forbidden: invalid WebHID Origin");
+            return;
+        }
+
         let body = request.split("\r\n\r\n").nth(1).unwrap_or("").trim();
         let req_val: serde_json::Value = serde_json::from_str(body).unwrap_or(serde_json::json!({}));
         let device_id = req_val
             .get("deviceId")
             .and_then(|v| v.as_str())
             .unwrap_or("");
+
+        if let Err(err) = crate::hid_bridge::verify_hid_grant(origin, device_id, hid_token) {
+            let err_json = serde_json::json!({ "ok": false, "error": err }).to_string();
+            let header = format!(
+                "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: {origin}\r\nVary: Origin\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: {}\r\n\r\n",
+                err_json.len()
+            );
+            let _ = stream.write_all(header.as_bytes());
+            let _ = stream.write_all(err_json.as_bytes());
+            return;
+        }
+
         let report_id = req_val
             .get("reportId")
             .and_then(|v| v.as_u64())
@@ -496,17 +660,13 @@ fn handle_connection(
             .and_then(|v| v.as_array())
             .map(|arr| {
                 arr.iter()
+                    .take(4097)
                     .filter_map(|x| x.as_u64().map(|n| n as u8))
                     .collect()
             })
             .unwrap_or_default();
 
         let response_json = match path {
-            "/api/hid/devices" => serde_json::json!({
-                "ok": true,
-                "devices": crate::hid_bridge::list_hid_devices()
-            })
-            .to_string(),
             "/api/hid/open" => match crate::hid_bridge::open_device(device_id) {
                 Ok(()) => serde_json::json!({ "ok": true }).to_string(),
                 Err(err) => serde_json::json!({ "ok": false, "error": err }).to_string(),
@@ -515,6 +675,11 @@ fn handle_connection(
                 Ok(()) => serde_json::json!({ "ok": true }).to_string(),
                 Err(err) => serde_json::json!({ "ok": false, "error": err }).to_string(),
             },
+            "/api/hid/forget" => {
+                let _ = crate::hid_bridge::close_device(device_id);
+                crate::hid_bridge::revoke_hid_device_for_origin(origin, device_id);
+                serde_json::json!({ "ok": true }).to_string()
+            }
             "/api/hid/send-report" => {
                 match crate::hid_bridge::send_report(device_id, report_id, &data_bytes) {
                     Ok(()) => serde_json::json!({ "ok": true }).to_string(),
@@ -542,7 +707,7 @@ fn handle_connection(
         };
 
         let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: {}\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: {origin}\r\nVary: Origin\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: {}\r\n\r\n",
             response_json.len()
         );
         let _ = stream.write_all(header.as_bytes());
@@ -660,8 +825,13 @@ fn handle_connection(
                             }
                             bytes = html.into_bytes();
                         }
+                        let extra_csp = if rel.ends_with(".html") || rel.ends_with(".htm") {
+                            "Content-Security-Policy: sandbox allow-scripts allow-forms\r\n"
+                        } else {
+                            ""
+                        };
                         let header = format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
+                            "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\n{extra_csp}X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
                             bytes.len()
                         );
                         let _ = stream.write_all(header.as_bytes());
@@ -688,10 +858,16 @@ fn handle_connection(
         clean_path.trim_start_matches('/')
     };
 
-    let file = EmbeddedUiAssets::get(asset_path).or_else(|| EmbeddedUiAssets::get("index.html"));
+    let exact_file = EmbeddedUiAssets::get(asset_path);
+    let is_html_doc = exact_file.is_none() || asset_path == "index.html" || mime_type_for(asset_path).starts_with("text/html");
+    let file = exact_file.or_else(|| EmbeddedUiAssets::get("index.html"));
     if let Some(content) = file {
-        let mime = mime_type_for(asset_path);
-        let bytes: Vec<u8> = if inject_cef_bridge && (asset_path == "index.html" || mime.starts_with("text/html")) {
+        let mime = if is_html_doc { "text/html; charset=utf-8" } else { mime_type_for(asset_path) };
+        if inject_cef_bridge && is_html_doc && !has_valid_ui_bootstrap(path) {
+            send_forbidden(&mut stream, "Forbidden: missing or invalid UI bootstrap secret");
+            return;
+        }
+        let bytes: Vec<u8> = if inject_cef_bridge && is_html_doc {
             let mut html = String::from_utf8_lossy(&content.data).to_string();
             let bridge = cef_ui_bridge_script(&default_browser::system_locale());
             if let Some(pos) = html.find("<head>") {
@@ -703,8 +879,13 @@ fn handle_connection(
         } else {
             content.data.to_vec()
         };
+        let security_headers = if is_html_doc {
+            "X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'\r\n"
+        } else {
+            "X-Content-Type-Options: nosniff\r\n"
+        };
         let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\n{security_headers}Cache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
             bytes.len()
         );
         let _ = stream.write_all(header.as_bytes());

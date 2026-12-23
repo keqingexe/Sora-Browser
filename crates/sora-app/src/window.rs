@@ -38,9 +38,12 @@ use wry::{WebViewBuilderExtUnix, WebViewExtUnix};
 
 fn build_ui_ipc_bridge_script(locale: &str) -> String {
     let escaped_locale = serde_json::to_string(locale).unwrap_or_else(|_| "\"en-US\"".to_string());
+    let escaped_token = serde_json::to_string(crate::server::ipc_session_token())
+        .unwrap_or_else(|_| "\"\"".to_string());
     format!(
         r#"
 (function() {{
+  window.__SORA_IPC_TOKEN__ = {escaped_token};
   const uiListeners = new Set();
   const downloadListeners = new Set();
   const historyListeners = new Set();
