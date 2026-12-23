@@ -261,7 +261,10 @@ impl SoraRuntime {
                 | WindowCommand::SetDownloadsPopover { .. }
                 | WindowCommand::CloseDownloadsPopover
                 | WindowCommand::ClosePasswordPopover
-                | WindowCommand::NewWindow { .. } => Ok(json!({ "ok": true })),
+                | WindowCommand::NewWindow { .. }
+                | WindowCommand::OpenGlance { .. }
+                | WindowCommand::CloseGlance
+                | WindowCommand::PromoteGlanceToTab => Ok(json!({ "ok": true })),
             },
 
             IpcCommand::Tab(tab_cmd) => match tab_cmd {
@@ -371,7 +374,9 @@ impl SoraRuntime {
                 TabCommand::Stop { .. } => Ok(json!({ "ok": true })),
                 TabCommand::Zoom { .. } => Ok(json!({ "ok": true })),
                 TabCommand::ToggleReaderMode { .. } => Ok(json!({ "ok": true })),
-                TabCommand::ToggleForceDark { .. } => Ok(json!({ "ok": true })),
+                TabCommand::ToggleForceDark { .. } | TabCommand::ExtractPageText { .. } => {
+                    Ok(json!({ "ok": true }))
+                }
             },
 
             IpcCommand::Bookmark(bm_cmd) => match bm_cmd {
@@ -720,8 +725,20 @@ impl SoraRuntime {
                     bass_boost,
                 } => {
                     self.media_session.tab_id = Some(tab_id);
-                    self.media_session.volume_percent = gain_percent.min(300);
+                    self.media_session.volume_percent = gain_percent.min(400);
                     self.media_session.bass_boost = bass_boost;
+                    Ok(json!({ "media": self.media_session }))
+                }
+                MediaCommand::SetEqualizer {
+                    tab_id,
+                    bands,
+                    preset,
+                } => {
+                    self.media_session.tab_id = Some(tab_id);
+                    self.media_session.eq_bands = bands.map(|b| b.clamp(-12, 12));
+                    if !preset.is_empty() {
+                        self.media_session.eq_preset = preset;
+                    }
                     Ok(json!({ "media": self.media_session }))
                 }
                 MediaCommand::SetMuted { tab_id, muted } => {

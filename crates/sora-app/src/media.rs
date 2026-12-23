@@ -15,6 +15,8 @@ pub struct MediaSessionState {
     pub is_playing: bool,
     pub volume_percent: u16,
     pub bass_boost: bool,
+    pub eq_bands: [i8; 5],
+    pub eq_preset: String,
     pub audio_only: bool,
     pub muted: bool,
 }
@@ -28,6 +30,8 @@ impl MediaSessionState {
             is_playing: false,
             volume_percent: 100,
             bass_boost: false,
+            eq_bands: [0, 0, 0, 0, 0],
+            eq_preset: "flat".to_string(),
             audio_only: false,
             muted: false,
         }

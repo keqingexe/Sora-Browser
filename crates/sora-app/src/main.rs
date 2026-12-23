@@ -9,6 +9,7 @@
 //! 4. `rust-embed` UI asset + `sora-ipc` JSON-RPC loopback server
 //! 5. Frameless native OS window with isolated multi-tab views (`--headless` for CLI checks)
 
+mod ai;
 mod assets;
 #[cfg(feature = "cef-native")]
 mod cef_window;

@@ -102,6 +102,9 @@ pub fn sora_audio_engine_script() -> &'static str {
   let audioCtx = null;
   let gainNode = null;
   let bassNode = null;
+  let eqNodes = [];
+  const EQ_FREQS = [60, 230, 910, 3600, 14000];
+  let currentEq = [0, 0, 0, 0, 0];
   const hookedElements = new WeakSet();
   let currentGain = 1.0;
   let currentBass = false;
@@ -118,10 +121,24 @@ pub fn sora_audio_engine_script() -> &'static str {
       bassNode.frequency.value = 150;
       bassNode.gain.value = currentBass ? 9 : 0;
 
+      eqNodes = EQ_FREQS.map((freq, idx) => {
+        const node = audioCtx.createBiquadFilter();
+        node.type = idx === 0 ? 'lowshelf' : idx === EQ_FREQS.length - 1 ? 'highshelf' : 'peaking';
+        node.frequency.value = freq;
+        if (node.type === 'peaking') node.Q.value = 1.1;
+        node.gain.value = currentEq[idx] || 0;
+        return node;
+      });
+
       gainNode = audioCtx.createGain();
       gainNode.gain.value = currentGain;
 
-      bassNode.connect(gainNode);
+      let prev = bassNode;
+      for (const n of eqNodes) {
+        prev.connect(n);
+        prev = n;
+      }
+      prev.connect(gainNode);
       gainNode.connect(audioCtx.destination);
     }
     if (audioCtx.state === 'suspended') {
@@ -181,10 +198,10 @@ pub fn sora_audio_engine_script() -> &'static str {
 
   const controller = {
     setVolume(percent, bassBoost) {
-      currentGain = Math.max(0, Math.min(300, Number(percent) || 100)) / 100;
+      currentGain = Math.max(0, Math.min(400, Number(percent) || 100)) / 100;
       currentBass = Boolean(bassBoost);
       const media = allMediaElements();
-      if (currentGain !== 1.0 || currentBass) {
+      if (currentGain !== 1.0 || currentBass || currentEq.some((v) => v !== 0)) {
         media.forEach(attachElement);
       }
       if (gainNode) gainNode.gain.value = currentGain;
@@ -194,6 +211,19 @@ pub fn sora_audio_engine_script() -> &'static str {
           el.volume = Math.min(1, currentGain);
         }
       });
+    },
+    setEqualizer(bands) {
+      if (!Array.isArray(bands) || bands.length !== 5) return;
+      currentEq = bands.map((v) => Math.max(-12, Math.min(12, Number(v) || 0)));
+      const media = allMediaElements();
+      if (currentEq.some((v) => v !== 0) || currentGain !== 1.0 || currentBass) {
+        media.forEach(attachElement);
+      }
+      if (eqNodes.length === 5) {
+        eqNodes.forEach((node, idx) => {
+          node.gain.value = currentEq[idx];
+        });
+      }
     },
     setMuted(muted) {
       currentMuted = Boolean(muted);

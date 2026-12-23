@@ -431,6 +431,82 @@ fn handle_connection(
         return;
     }
 
+    // Local Ollama & BYOK AI Sidebar endpoints (token-protected loopback only)
+    if path == "/api/ai/config" {
+        if !has_valid_ipc_token(&request) {
+            send_forbidden(&mut stream, "Forbidden: missing or invalid X-Sora-Token");
+            return;
+        }
+        let body = if method == "POST" {
+            let body_str = request.split("\r\n\r\n").nth(1).unwrap_or("");
+            match serde_json::from_str::<crate::ai::AiConfigUpdate>(body_str) {
+                Ok(upd) => {
+                    let mut cfg = crate::ai::AiConfig::load();
+                    cfg.apply_update(upd);
+                    match cfg.save() {
+                        Ok(()) => serde_json::json!({ "ok": true, "config": cfg.to_public() }).to_string(),
+                        Err(e) => serde_json::json!({ "ok": false, "error": e }).to_string(),
+                    }
+                }
+                Err(e) => serde_json::json!({ "ok": false, "error": format!("Geçersiz ayar verisi: {e}") }).to_string(),
+            }
+        } else {
+            let cfg = crate::ai::AiConfig::load();
+            serde_json::json!({ "ok": true, "config": cfg.to_public() }).to_string()
+        };
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(header.as_bytes());
+        let _ = stream.write_all(body.as_bytes());
+        return;
+    }
+
+    if method == "GET" && path == "/api/ai/ollama-models" {
+        if !has_valid_ipc_token(&request) {
+            send_forbidden(&mut stream, "Forbidden: missing or invalid X-Sora-Token");
+            return;
+        }
+        let cfg = crate::ai::AiConfig::load();
+        let body = match crate::ai::list_ollama_models(&cfg.ollama_url) {
+            Ok(models) => serde_json::json!({ "ok": true, "models": models }).to_string(),
+            Err(e) => serde_json::json!({ "ok": false, "models": [], "error": e }).to_string(),
+        };
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(header.as_bytes());
+        let _ = stream.write_all(body.as_bytes());
+        return;
+    }
+
+    if method == "POST" && path == "/api/ai/chat" {
+        if !has_valid_ipc_token(&request) {
+            send_forbidden(&mut stream, "Forbidden: missing or invalid X-Sora-Token");
+            return;
+        }
+        let body_str = request.split("\r\n\r\n").nth(1).unwrap_or("");
+        let body = match serde_json::from_str::<crate::ai::AiChatRequest>(body_str) {
+            Ok(chat_req) => {
+                let cfg = crate::ai::AiConfig::load();
+                match crate::ai::run_chat_completion(&cfg, &chat_req) {
+                    Ok(reply) => serde_json::json!({ "ok": true, "reply": reply }).to_string(),
+                    Err(e) => serde_json::json!({ "ok": false, "error": e }).to_string(),
+                }
+            }
+            Err(e) => serde_json::json!({ "ok": false, "error": format!("Geçersiz sohbet isteği: {e}") }).to_string(),
+        };
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(header.as_bytes());
+        let _ = stream.write_all(body.as_bytes());
+        return;
+    }
+
     // Reliable startup/relaunch file & URL queue for React UI mount (`/api/pending-open`)
     if path == "/api/pending-open" {
         if !has_valid_ipc_token(&request) {

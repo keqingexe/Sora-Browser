@@ -183,6 +183,8 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
   const [bassBoost, setBassBoost] = useState<boolean>(false);
   const [muted, setMuted] = useState<boolean>(false);
   const [audioOnly, setAudioOnly] = useState<boolean>(false);
+  const [eqBands, setEqBands] = useState<[number, number, number, number, number]>([0, 0, 0, 0, 0]);
+  const [eqPreset, setEqPreset] = useState<string>('flat');
 
   useEffect(() => {
     document.documentElement.style.background = 'transparent';
@@ -805,6 +807,90 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
               </span>
             </button>
           ))}
+        </div>
+
+        {/* Sora Audio Studio 2.0 — 5-Band Real-Time Equalizer */}
+        <div className="sora-pop-tile rounded-xl px-3 py-2.5">
+          <div className="mb-2 flex items-center justify-between gap-1">
+            <span className="text-[11px] font-medium text-[var(--v-muted)]">Studio EQ (5 Bant)</span>
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  { id: 'flat', label: 'Düz', bands: [0, 0, 0, 0, 0] },
+                  { id: 'music', label: 'Müzik', bands: [3, 1, 0, 2, 4] },
+                  { id: 'bass', label: 'Bas', bands: [7, 4, 0, -1, 1] },
+                  { id: 'podcast', label: 'Ses', bands: [-3, 1, 4, 3, -1] },
+                  { id: 'game', label: 'Oyun', bands: [4, 1, -1, 3, 5] },
+                ] as const
+              ).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    const next: [number, number, number, number, number] = [
+                      p.bands[0],
+                      p.bands[1],
+                      p.bands[2],
+                      p.bands[3],
+                      p.bands[4],
+                    ];
+                    setEqPreset(p.id);
+                    setEqBands(next);
+                    soraIpc.send({
+                      domain: 'media',
+                      payload: { action: 'setEqualizer', tab_id: mediaTabId, bands: next, preset: p.id },
+                    });
+                  }}
+                  className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-medium transition-colors ${
+                    eqPreset === p.id
+                      ? 'sora-accent-gradient'
+                      : 'bg-white/[0.06] text-[var(--v-muted)] hover:bg-white/[0.12] hover:text-[var(--v-text)]'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-5 gap-1.5">
+            {(['60Hz', '230Hz', '910Hz', '3.6k', '14k'] as const).map((lbl, idx) => {
+              const val = eqBands[idx];
+              return (
+                <div key={lbl} className="flex flex-col items-center gap-1">
+                  <span className="font-mono text-[9px] tabular-nums text-[var(--v-accent-to)]">
+                    {val > 0 ? `+${val}` : val}
+                  </span>
+                  <input
+                    type="range"
+                    min={-12}
+                    max={12}
+                    step={1}
+                    value={val}
+                    aria-label={`${lbl} EQ`}
+                    onChange={(e) => {
+                      const next: [number, number, number, number, number] = [...eqBands] as [
+                        number,
+                        number,
+                        number,
+                        number,
+                        number,
+                      ];
+                      next[idx] = Number(e.target.value);
+                      setEqBands(next);
+                      setEqPreset('custom');
+                      soraIpc.send({
+                        domain: 'media',
+                        payload: { action: 'setEqualizer', tab_id: mediaTabId, bands: next, preset: 'custom' },
+                      });
+                    }}
+                    className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-white/10 accent-[#FF5E5B]"
+                  />
+                  <span className="font-mono text-[8.5px] text-[var(--v-muted)]/75">{lbl}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
         {/* Transport */}

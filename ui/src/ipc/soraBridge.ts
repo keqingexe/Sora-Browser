@@ -66,6 +66,9 @@ export type IpcCommand =
   | { domain: 'window'; payload: { action: 'closeDownloadsPopover' } }
   | { domain: 'window'; payload: { action: 'closePasswordPopover' } }
   | { domain: 'window'; payload: { action: 'newWindow'; incognito: boolean } }
+  | { domain: 'window'; payload: { action: 'openGlance'; url: string } }
+  | { domain: 'window'; payload: { action: 'closeGlance' } }
+  | { domain: 'window'; payload: { action: 'promoteGlanceToTab' } }
   | { domain: 'settings'; payload: { action: 'checkWidevine' } }
   | { domain: 'settings'; payload: { action: 'installWidevine' } }
   | { domain: 'password'; payload: { action: 'list' } }
@@ -104,6 +107,7 @@ export type IpcCommand =
   | { domain: 'tab'; payload: { action: 'print'; tab_id: string } }
   | { domain: 'tab'; payload: { action: 'toggleReaderMode'; tab_id: string } }
   | { domain: 'tab'; payload: { action: 'toggleForceDark'; tab_id: string; enabled: boolean } }
+  | { domain: 'tab'; payload: { action: 'extractPageText'; tab_id: string } }
   | { domain: 'history'; payload: { action: 'recordVisit'; url: string; title: string } }
   | { domain: 'history'; payload: { action: 'togglePinSite'; site_id: string } }
   | { domain: 'history'; payload: { action: 'removeSite'; site_id: string } }
@@ -177,6 +181,15 @@ export type IpcCommand =
         tab_id: string;
         gain_percent: number;
         bass_boost: boolean;
+      };
+    }
+  | {
+      domain: 'media';
+      payload: {
+        action: 'setEqualizer';
+        tab_id: string;
+        bands: [number, number, number, number, number];
+        preset?: string;
       };
     }
   | { domain: 'media'; payload: { action: 'setMuted'; tab_id: string; muted: boolean } }

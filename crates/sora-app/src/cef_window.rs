@@ -196,6 +196,8 @@ struct CefAppState {
     popover_view: Option<BrowserView>,
     popover_kind: Option<String>,
     popover_bounds: Rect,
+    glance_view: Option<BrowserView>,
+    glance_url: Option<String>,
     tab_views: HashMap<String, BrowserView>,
     orphaned_download_views: HashMap<String, BrowserView>,
     tab_urls: HashMap<String, String>,
@@ -238,6 +240,8 @@ impl Default for CefAppState {
                 width: 360,
                 height: 320,
             },
+            glance_view: None,
+            glance_url: None,
             tab_views: HashMap::new(),
             orphaned_download_views: HashMap::new(),
             tab_urls: HashMap::new(),
@@ -688,7 +692,8 @@ fn sync_cef_layout_and_tabs() {
             .get(&st.active_tab_id)
             .map(|u| is_external_web_url(u) && !is_pdf_url(u))
             .unwrap_or(false);
-        let should_show_content = active_is_external && !st.overlay_focused;
+        let should_show_content =
+            active_is_external && !st.overlay_focused && st.glance_url.is_none();
 
         let vp = st.viewport;
         let tab_rect = Rect {
@@ -704,6 +709,16 @@ fn sync_cef_layout_and_tabs() {
                 bv.set_bounds(Some(&tab_rect));
             }
             bv.set_visible(if show { 1 } else { 0 });
+        }
+
+        if let Some(ref gv) = st.glance_view {
+            if st.glance_url.is_some() {
+                let (_, content_rect) = compute_glance_rects(w, h);
+                gv.set_bounds(Some(&content_rect));
+                gv.set_visible(1);
+            } else {
+                gv.set_visible(0);
+            }
         }
 
         if let Some(ref pv) = st.popover_view {
@@ -725,8 +740,8 @@ fn sync_cef_layout_and_tabs() {
                     _ => Rect {
                         x: pop_x,
                         y: 46,
-                        width: 340,
-                        height: 320,
+                        width: 360,
+                        height: 440,
                     },
                 };
                 pv.set_bounds(Some(&pop_rect));
@@ -736,6 +751,172 @@ fn sync_cef_layout_and_tabs() {
             }
         }
     });
+}
+
+/// Computes `(frame_rect, web_content_rect)` for the centered Glance floating preview.
+/// `frame_rect` includes the 46px React header strip above `web_content_rect`.
+fn compute_glance_rects(win_w: i32, win_h: i32) -> (Rect, Rect) {
+    const HEADER_H: i32 = 46;
+    let w = win_w.max(640);
+    let h = win_h.max(480);
+    let max_w = (w - 64).max(360);
+    let max_h = (h - 84).max(280);
+    let frame_w = ((w as f64 * 0.80).round() as i32).clamp(480.min(max_w), max_w);
+    let frame_h = ((h as f64 * 0.82).round() as i32).clamp(360.min(max_h), max_h);
+    let frame_x = ((w - frame_w) / 2).max(16);
+    let frame_y = ((h - frame_h) / 2).max(44);
+    let frame_rect = Rect {
+        x: frame_x,
+        y: frame_y,
+        width: frame_w,
+        height: frame_h,
+    };
+    let content_rect = Rect {
+        x: frame_x + 1,
+        y: frame_y + HEADER_H,
+        width: (frame_w - 2).max(100),
+        height: (frame_h - HEADER_H - 1).max(100),
+    };
+    (frame_rect, content_rect)
+}
+
+fn emit_glance_ui_state() {
+    let payload = CEF_STATE.with(|c| {
+        let st = c.borrow();
+        let Some(ref url) = st.glance_url else {
+            return json!({ "type": "glance-state", "open": false });
+        };
+        let b = st.window.as_ref().map(|w| w.bounds()).unwrap_or(Rect {
+            x: 0,
+            y: 0,
+            width: 1360,
+            height: 860,
+        });
+        let (frame_rect, _) = compute_glance_rects(b.width, b.height);
+        json!({
+            "type": "glance-state",
+            "open": true,
+            "url": url,
+            "rect": {
+                "x": frame_rect.x,
+                "y": frame_rect.y,
+                "width": frame_rect.width,
+                "height": frame_rect.height,
+            }
+        })
+    });
+    emit_cef_ui_event("ui", payload);
+}
+
+fn open_glance_preview(raw_url: &str) {
+    let url = raw_url.trim();
+    if !is_external_web_url(url) {
+        return;
+    }
+    let (existing_gv, win_opt) = CEF_STATE.with(|c| {
+        let mut st = c.borrow_mut();
+        st.popover_kind = None;
+        st.glance_url = Some(url.to_string());
+        (st.glance_view.clone(), st.window.clone())
+    });
+
+    if let Some(gv) = existing_gv {
+        if let Some(browser) = gv.browser() {
+            if let Some(frame) = browser.main_frame() {
+                let u = CefString::from(url);
+                frame.load_url(Some(&u));
+            }
+        }
+    } else if let Some(win) = win_opt {
+        let mut client = SoraTabClient::new("__glance__".to_string());
+        let u = CefString::from(url);
+        let settings = BrowserSettings::default();
+        let mut delegate = SoraBrowserViewDelegate::new();
+        if let Some(gv) = cef::browser_view_create(
+            Some(&mut client),
+            Some(&u),
+            Some(&settings),
+            None,
+            None,
+            Some(&mut delegate),
+        ) {
+            let mut view: View = (&gv).into();
+            win.add_child_view(Some(&mut view));
+            CEF_STATE.with(|c| {
+                c.borrow_mut().glance_view = Some(gv);
+            });
+        }
+    }
+
+    sync_cef_layout_and_tabs();
+    emit_glance_ui_state();
+}
+
+fn close_glance_preview() {
+    let gv_opt = CEF_STATE.with(|c| {
+        let mut st = c.borrow_mut();
+        st.glance_url = None;
+        st.glance_view.clone()
+    });
+    if let Some(gv) = gv_opt {
+        gv.set_visible(0);
+        if let Some(browser) = gv.browser() {
+            if let Some(frame) = browser.main_frame() {
+                let blank = CefString::from("about:blank");
+                frame.load_url(Some(&blank));
+            }
+        }
+    }
+    sync_cef_layout_and_tabs();
+    emit_glance_ui_state();
+}
+
+fn promote_glance_to_tab() {
+    let url_opt = CEF_STATE.with(|c| {
+        let st = c.borrow();
+        st.glance_view
+            .as_ref()
+            .and_then(|gv| gv.browser())
+            .and_then(|b| b.main_frame())
+            .map(|f| CefString::from(&f.url()).to_string())
+            .filter(|u| is_external_web_url(u))
+            .or_else(|| st.glance_url.clone())
+    });
+    close_glance_preview();
+    if let Some(url) = url_opt {
+        if is_external_web_url(&url) {
+            emit_cef_ui_event("ui", json!({ "type": "open-url-new-tab", "url": url }));
+        }
+    }
+}
+
+wrap_task! {
+    struct CefOpenGlanceTask {
+        url: String,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            open_glance_preview(&self.url);
+        }
+    }
+}
+
+fn cef_glance_alt_click_script() -> &'static str {
+    r#"(function(){
+  if (window.__SORA_GLANCE_HOOK__) return;
+  window.__SORA_GLANCE_HOOK__ = true;
+  document.addEventListener('click', function(e) {
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+    const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a || !a.href) return;
+    if (/^https?:\/\//i.test(a.href)) {
+      e.preventDefault();
+      e.stopPropagation();
+      console.info('__SORA_GLANCE__:' + a.href);
+    }
+  }, true);
+})();"#
 }
 
 fn ensure_tab_browser_view(tab_id: &str, url: &str) {
@@ -1126,7 +1307,7 @@ wrap_task! {
             match self.kind.as_str() {
                 "hid" => show_floating_popover("hid", (main_w - 406).max(20), 50, 390, 355),
                 "downloads" => show_floating_popover("downloads", 252, (main_h - 332).max(48), 350, 318),
-                _ => show_floating_popover("media", 252, 46, 340, 320),
+                _ => show_floating_popover("media", 252, 46, 360, 440),
             }
         }
     }
@@ -1213,7 +1394,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                         }
                     }
                     let dx = (sidebar_width.round() as i32 + 12).max(64);
-                    show_floating_popover("media", dx, 46, 340, 320);
+                    show_floating_popover("media", dx, 46, 360, 440);
                 } else {
                     hide_floating_popover();
                 }
@@ -1252,6 +1433,15 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     }
                     let _ = cmd.spawn();
                 }
+            }
+            WindowCommand::OpenGlance { url } => {
+                open_glance_preview(&url);
+            }
+            WindowCommand::CloseGlance => {
+                close_glance_preview();
+            }
+            WindowCommand::PromoteGlanceToTab => {
+                promote_glance_to_tab();
             }
         },
         IpcCommand::Tab(tab_cmd) => match tab_cmd {
@@ -1541,6 +1731,47 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     }
                 });
             }
+            TabCommand::ExtractPageText { tab_id } => {
+                let js = r#"(function(){
+                  try {
+                    const sel = (window.getSelection && window.getSelection().toString() || '').trim();
+                    const raw = sel.length > 40 ? sel : ((document.body && document.body.innerText) || '');
+                    const clean = raw.replace(/\s+/g, ' ').trim().slice(0, 12000);
+                    console.info('__SORA_PAGE_CTX__:' + JSON.stringify({
+                      title: document.title || '',
+                      url: location.href || '',
+                      text: clean
+                    }));
+                  } catch(_) {}
+                })();"#;
+                let sent = CEF_STATE.with(|c| {
+                    let st = c.borrow();
+                    let target = st
+                        .tab_views
+                        .get(&tab_id)
+                        .or_else(|| st.tab_views.get(&st.active_tab_id));
+                    if let Some(bv) = target {
+                        if let Some(frame) = bv.browser().and_then(|b| b.main_frame()) {
+                            let code = CefString::from(js);
+                            let u = CefString::from("");
+                            frame.execute_java_script(Some(&code), Some(&u), 0);
+                            return true;
+                        }
+                    }
+                    false
+                });
+                if !sent {
+                    emit_cef_ui_event(
+                        "ui",
+                        json!({
+                            "type": "page-context",
+                            "title": "",
+                            "url": "",
+                            "text": ""
+                        }),
+                    );
+                }
+            }
             TabCommand::FindInPage {
                 tab_id,
                 query,
@@ -1704,6 +1935,22 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                         sora_media_engine_script(),
                         gain_percent,
                         bass_boost
+                    ),
+                ),
+                MediaCommand::SetEqualizer {
+                    tab_id,
+                    bands,
+                    ..
+                } => (
+                    Some(tab_id),
+                    format!(
+                        "{};window.__SORA_MEDIA__?.setEqualizer([{},{},{},{},{}]);",
+                        sora_media_engine_script(),
+                        bands[0].clamp(-12, 12),
+                        bands[1].clamp(-12, 12),
+                        bands[2].clamp(-12, 12),
+                        bands[3].clamp(-12, 12),
+                        bands[4].clamp(-12, 12),
                     ),
                 ),
                 MediaCommand::SetMuted { tab_id, muted } => (
@@ -3599,6 +3846,37 @@ wrap_display_handler! {
                 }
                 return 1;
             }
+            if let Some(glance_raw) = msg.strip_prefix("__SORA_GLANCE__:") {
+                let target = glance_raw.trim();
+                if is_external_web_url(target) {
+                    let mut task = CefOpenGlanceTask::new(target.to_string());
+                    let _ = cef::post_task(ThreadId::UI, Some(&mut task));
+                }
+                return 1;
+            }
+            if let Some(ctx_raw) = msg.strip_prefix("__SORA_PAGE_CTX__:") {
+                if let Ok(val) = serde_json::from_str::<Value>(ctx_raw) {
+                    let title = val.get("title").and_then(|v| v.as_str()).unwrap_or("");
+                    let url = val.get("url").and_then(|v| v.as_str()).unwrap_or("");
+                    let text: String = val
+                        .get("text")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .chars()
+                        .take(12_000)
+                        .collect();
+                    emit_cef_ui_event(
+                        "ui",
+                        json!({
+                            "type": "page-context",
+                            "title": title,
+                            "url": url,
+                            "text": text,
+                        }),
+                    );
+                }
+                return 1;
+            }
             if msg.starts_with("__SORA_NOTIFY_PERM__:") {
                 // Never auto-grant notification permissions from untrusted page console messages.
                 // Users manage notification permissions explicitly in Settings.
@@ -3877,6 +4155,9 @@ wrap_load_handler! {
                 let media_js = CefString::from(sora_media_engine_script());
                 let u = CefString::from("");
                 frame.execute_java_script(Some(&media_js), Some(&u), 0);
+
+                let glance_js = CefString::from(cef_glance_alt_click_script());
+                frame.execute_java_script(Some(&glance_js), Some(&u), 0);
 
                 // Re-sync real OS Notification + Sound bridge with live SQLite permission
                 let perm = lookup_notification_permission(&url);
@@ -4307,6 +4588,7 @@ const CMD_COPY_MEDIA_ADDR: i32 = 26505;
 const CMD_SEARCH_SELECTION: i32 = 26506;
 const CMD_COPY_PAGE_URL: i32 = 26507;
 const CMD_INSPECT_ELEMENT: i32 = 26508;
+const CMD_OPEN_LINK_GLANCE: i32 = 26509;
 
 fn percent_encode_query(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len() * 2);
@@ -4457,6 +4739,7 @@ wrap_context_menu_handler! {
             // 1. Link actions
             if !link_url.is_empty() {
                 add(CMD_OPEN_LINK_NEW_TAB, "Bağlantıyı yeni sekmede aç");
+                add(CMD_OPEN_LINK_GLANCE, "Glance ile önizle (Alt+Tık)");
                 add(CMD_COPY_LINK_ADDR, "Bağlantı adresini kopyala");
                 need_sep = true;
             }
@@ -4554,6 +4837,13 @@ wrap_context_menu_handler! {
                             "ui",
                             json!({ "type": "open-url-new-tab", "url": url }),
                         );
+                    }
+                    1
+                }
+                CMD_OPEN_LINK_GLANCE => {
+                    let url = CefString::from(&params.link_url()).to_string();
+                    if is_external_web_url(&url) {
+                        open_glance_preview(&url);
                     }
                     1
                 }
@@ -4977,6 +5267,10 @@ wrap_window_delegate! {
                 record_cef_window_geometry(w, new_bounds, false);
             }
             sync_cef_layout_and_tabs();
+            let has_glance = CEF_STATE.with(|c| c.borrow().glance_url.is_some());
+            if has_glance {
+                emit_glance_ui_state();
+            }
         }
 
         fn on_window_closing(&self, window: Option<&mut Window>) {
@@ -4994,9 +5288,11 @@ wrap_window_delegate! {
                 st.download_tab.clear();
                 let pop = st.popover_view.take();
                 st.popover_kind = None;
+                let glance = st.glance_view.take();
+                st.glance_url = None;
                 let ui = st.ui_view.take();
                 let win = st.window.take();
-                (tabs, orphans, dl_cbs, pop, ui, win)
+                (tabs, orphans, dl_cbs, pop, glance, ui, win)
             });
             drop(drained);
             cef::quit_message_loop();

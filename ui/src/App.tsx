@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppWindow, Copy, Minus, PanelLeft, Square, X } from 'lucide-react';
+import { AppWindow, Copy, ExternalLink, Eye, Lock, Minus, PanelLeft, Sparkles, Square, X } from 'lucide-react';
 import { ZenSidebar } from './components/ZenSidebar';
+import { AiSidebar } from './components/AiSidebar';
+import type { AiPageContext } from './components/AiSidebar';
 import { BookmarkDrawer } from './components/BookmarkDrawer';
 import { CommandPalette } from './components/CommandPalette';
 import { DevicePickerModal } from './components/DevicePickerModal';
@@ -345,6 +347,13 @@ export const App: React.FC = () => {
     isMaximized: false,
     isMinimized: false,
   });
+  const [glanceState, setGlanceState] = useState<{
+    open: boolean;
+    url: string;
+    rect: { x: number; y: number; width: number; height: number };
+  } | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiPageContext, setAiPageContext] = useState<AiPageContext | null>(null);
   const [installedExtensions, setInstalledExtensions] = useState<InstalledExtension[]>([]);
   const [extensionError, setExtensionError] = useState<string | null>(null);
   const [crxInstalling, setCrxInstalling] = useState(false);
@@ -432,6 +441,10 @@ export const App: React.FC = () => {
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (glanceState?.open) {
+          setGlanceState(null);
+          soraIpc.send({ domain: 'window', payload: { action: 'closeGlance' } });
+        }
         if (mediaOpen) setMediaOpen(false);
         if (downloadsOpen) setDownloadsOpen(false);
       }
@@ -442,7 +455,7 @@ export const App: React.FC = () => {
       window.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [mediaOpen, downloadsOpen]);
+  }, [mediaOpen, downloadsOpen, glanceState]);
 
   // Persist pinned tabs across restarts
   useEffect(() => {
@@ -531,6 +544,24 @@ export const App: React.FC = () => {
       } else if ((ev as { type?: string }).type === 'window-state') {
         const nextMax = Boolean((ev as { isMaximized?: boolean }).isMaximized);
         setWindowState((s) => (s.isMaximized === nextMax ? s : { ...s, isMaximized: nextMax }));
+      } else if ((ev as { type?: string }).type === 'glance-state') {
+        const g = ev as {
+          open?: boolean;
+          url?: string;
+          rect?: { x: number; y: number; width: number; height: number };
+        };
+        if (g.open && g.url && g.rect) {
+          setGlanceState({ open: true, url: g.url, rect: g.rect });
+        } else {
+          setGlanceState(null);
+        }
+      } else if ((ev as { type?: string }).type === 'page-context') {
+        const ctx = ev as { title?: string; url?: string; text?: string };
+        setAiPageContext({
+          title: ctx.title || '',
+          url: ctx.url || '',
+          text: ctx.text || '',
+        });
       } else if ((ev as { type?: string }).type === 'check-pending-open') {
         void fetch('/api/pending-open', { cache: 'no-store' })
           .then((r) => r.json())
@@ -1565,8 +1596,23 @@ export const App: React.FC = () => {
           <span className="h-1 w-6 rounded-full bg-white/[0.14] transition-colors group-hover:bg-white/[0.26]" />
         </div>
 
-        {/* Right: Minimize, Maximize/Restore & Close Controls */}
+        {/* Right: Sora AI Toggle + Minimize, Maximize/Restore & Close Controls */}
         <div className="sora-no-drag flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setAiOpen((v) => !v)}
+            title="Sora AI (Yerel Ollama / API)"
+            aria-label="Sora AI"
+            className={`mr-1 inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium transition-colors ${
+              aiOpen
+                ? 'sora-accent-gradient shadow-sm'
+                : 'text-[var(--v-muted)] hover:bg-white/[0.10] hover:text-[var(--v-text)]'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>AI</span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -1960,6 +2006,15 @@ export const App: React.FC = () => {
           />
           </main>
         </div>
+
+        <AiSidebar
+          isOpen={aiOpen}
+          activeTabId={activeTab.id}
+          activeTabTitle={activeTab.title}
+          activeTabUrl={activeTab.url}
+          pageContext={aiPageContext}
+          onClose={() => setAiOpen(false)}
+        />
       </div>
 
       {/* Overlays & Popovers */}
@@ -2224,6 +2279,70 @@ export const App: React.FC = () => {
         onCloseTab={handleCloseTab}
         onSleepInactive={handleSleepInactiveTabs}
       />
+
+      {/* Glance Floating Link Preview Overlay (Alt+Click or Context Menu) */}
+      {glanceState?.open && (
+        <div
+          onClick={() => {
+            setGlanceState(null);
+            soraIpc.send({ domain: 'window', payload: { action: 'closeGlance' } });
+          }}
+          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              left: glanceState.rect.x,
+              top: glanceState.rect.y,
+              width: glanceState.rect.width,
+              height: glanceState.rect.height,
+            }}
+            className="fixed flex flex-col overflow-hidden rounded-2xl border border-white/15 bg-[var(--v-surface)]/95 shadow-[0_24px_80px_rgba(0,0,0,0.65)]"
+          >
+            <div className="flex h-[46px] shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[var(--v-surface)] px-3.5">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[var(--v-accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--v-accent-solid)]">
+                  <Eye className="h-3 w-3" />
+                  Glance
+                </span>
+                {glanceState.url.startsWith('https://') && (
+                  <Lock className="h-3 w-3 shrink-0 text-emerald-400" />
+                )}
+                <span className="truncate font-mono text-xs text-[var(--v-muted)]" title={glanceState.url}>
+                  {glanceState.url}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGlanceState(null);
+                    soraIpc.send({ domain: 'window', payload: { action: 'promoteGlanceToTab' } });
+                  }}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-white/[0.08] px-2.5 text-xs font-medium text-[var(--v-text)] transition-colors hover:bg-[var(--v-accent-solid)] hover:text-[var(--v-accent-contrast)]"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>Tam Sekmede Aç</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGlanceState(null);
+                    soraIpc.send({ domain: 'window', payload: { action: 'closeGlance' } });
+                  }}
+                  title="Kapat (Esc)"
+                  aria-label="Glance kapat"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-[#E81123] hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+            {/* Native CEF glance_view renders directly over this inner container */}
+            <div className="flex-1 bg-[#0b0c10]" />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

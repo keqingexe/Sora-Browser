@@ -1329,6 +1329,7 @@ pub fn run_frameless_window(
                         IpcCommand::Media(media_cmd) => {
                             let target_view = match media_cmd {
                                 MediaCommand::SetVolumeBoost { tab_id, .. }
+                                | MediaCommand::SetEqualizer { tab_id, .. }
                                 | MediaCommand::SetMuted { tab_id, .. }
                                 | MediaCommand::SetAudioOnly { tab_id, .. }
                                 | MediaCommand::TogglePip { tab_id }
@@ -1347,6 +1348,17 @@ pub fn run_frameless_window(
                                         let js = format!(
                                             "window.__SORA_MEDIA__?.setVolume({}, {})",
                                             gain_percent, bass_boost
+                                        );
+                                        let _ = view.evaluate_script(&js);
+                                    }
+                                    MediaCommand::SetEqualizer { bands, .. } => {
+                                        let js = format!(
+                                            "window.__SORA_MEDIA__?.setEqualizer([{},{},{},{},{}])",
+                                            bands[0].clamp(-12, 12),
+                                            bands[1].clamp(-12, 12),
+                                            bands[2].clamp(-12, 12),
+                                            bands[3].clamp(-12, 12),
+                                            bands[4].clamp(-12, 12),
                                         );
                                         let _ = view.evaluate_script(&js);
                                     }

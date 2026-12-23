@@ -66,6 +66,11 @@ pub enum WindowCommand {
         #[serde(default)]
         incognito: bool,
     },
+    OpenGlance {
+        url: String,
+    },
+    CloseGlance,
+    PromoteGlanceToTab,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +110,7 @@ pub enum TabCommand {
     Print { tab_id: String },
     ToggleReaderMode { tab_id: String },
     ToggleForceDark { tab_id: String, enabled: bool },
+    ExtractPageText { tab_id: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -258,6 +264,12 @@ pub enum MediaCommand {
         tab_id: String,
         gain_percent: u16,
         bass_boost: bool,
+    },
+    SetEqualizer {
+        tab_id: String,
+        bands: [i8; 5],
+        #[serde(default)]
+        preset: String,
     },
     SetMuted {
         tab_id: String,
