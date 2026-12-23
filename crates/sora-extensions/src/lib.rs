@@ -57,106 +57,296 @@ pub fn extract_extension_id(input: &str) -> Option<String> {
     None
 }
 
-/// Strips the CRX2/CRX3 binary header (`Cr24...`) to locate the embedded ZIP archive (`PK\x03\x04`).
-pub fn strip_crx_header(raw: &[u8]) -> Result<&[u8], String> {
-    if raw.len() >= 4 && &raw[0..4] == b"PK\x03\x04" {
-        return Ok(raw);
+fn read_proto_varint(buf: &[u8], pos: &mut usize) -> Option<u64> {
+    let mut val = 0u64;
+    let mut shift = 0u32;
+    while *pos < buf.len() && shift < 64 {
+        let b = buf[*pos];
+        *pos += 1;
+        val |= ((b & 0x7F) as u64) << shift;
+        if (b & 0x80) == 0 {
+            return Some(val);
+        }
+        shift += 7;
     }
+    None
+}
+
+fn parse_proto_fields(buf: &[u8]) -> Vec<(u32, &[u8])> {
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    while pos < buf.len() {
+        let Some(tag) = read_proto_varint(buf, &mut pos) else { break };
+        let field_num = (tag >> 3) as u32;
+        let wire_type = (tag & 0x07) as u8;
+        match wire_type {
+            0 => {
+                if read_proto_varint(buf, &mut pos).is_none() {
+                    break;
+                }
+            }
+            1 => {
+                if pos + 8 > buf.len() { break; }
+                pos += 8;
+            }
+            2 => {
+                let Some(len) = read_proto_varint(buf, &mut pos) else { break };
+                let len = len as usize;
+                if pos.checked_add(len).map(|e| e > buf.len()).unwrap_or(true) {
+                    break;
+                }
+                out.push((field_num, &buf[pos..pos + len]));
+                pos += len;
+            }
+            5 => {
+                if pos + 4 > buf.len() { break; }
+                pos += 4;
+            }
+            _ => break,
+        }
+    }
+    out
+}
+
+fn encode_crx_id_from_16(bytes: &[u8]) -> String {
+    let mut s = String::with_capacity(32);
+    for &b in bytes.iter().take(16) {
+        s.push((b'a' + (b >> 4)) as char);
+        s.push((b'a' + (b & 0x0F)) as char);
+    }
+    s
+}
+
+/// Extracts the inner BIT STRING payload from a DER-encoded SubjectPublicKeyInfo (SPKI).
+fn extract_spki_bitstring(spki: &[u8]) -> Option<&[u8]> {
+    fn read_der_tlv(data: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+        let &tag = data.first()?;
+        let &len_b = data.get(1)?;
+        let (len, hdr_len) = if (len_b & 0x80) == 0 {
+            (len_b as usize, 2usize)
+        } else {
+            let nbytes = (len_b & 0x7F) as usize;
+            if nbytes == 0 || nbytes > 4 || data.len() < 2 + nbytes {
+                return None;
+            }
+            let mut l = 0usize;
+            for &b in &data[2..2 + nbytes] {
+                l = (l << 8) | (b as usize);
+            }
+            (l, 2 + nbytes)
+        };
+        if data.len() < hdr_len + len {
+            return None;
+        }
+        Some((tag, &data[hdr_len..hdr_len + len], &data[hdr_len + len..]))
+    }
+    let (seq_tag, seq_val, _) = read_der_tlv(spki)?;
+    if seq_tag != 0x30 {
+        return None;
+    }
+    let (_alg_tag, _alg_val, rest) = read_der_tlv(seq_val)?;
+    let (bit_tag, bit_val, _) = read_der_tlv(rest)?;
+    if bit_tag != 0x03 || bit_val.is_empty() || bit_val[0] != 0 {
+        return None;
+    }
+    Some(&bit_val[1..])
+}
+
+/// Verifies a CRX3 cryptographic signature (RSA-PKCS1-SHA256 or ECDSA-P256-SHA256)
+/// and checks that the signing public key derives `expected_ext_id` (when provided).
+fn verify_crx3_header(
+    header_bytes: &[u8],
+    zip_bytes: &[u8],
+    expected_ext_id: Option<&str>,
+) -> Result<(), String> {
+    let fields = parse_proto_fields(header_bytes);
+    let signed_header_data = fields
+        .iter()
+        .find(|(num, _)| *num == 10000)
+        .map(|(_, data)| *data)
+        .ok_or_else(|| "CRX3 imzalı başlık verisi (signed_header_data) eksik.".to_string())?;
+
+    let signed_fields = parse_proto_fields(signed_header_data);
+    let crx_id_bytes = signed_fields
+        .iter()
+        .find(|(num, _)| *num == 1)
+        .map(|(_, data)| *data)
+        .filter(|d| d.len() == 16)
+        .ok_or_else(|| "CRX3 crx_id alanı geçersiz.".to_string())?;
+    let header_ext_id = encode_crx_id_from_16(crx_id_bytes);
+
+    if let Some(expected) = expected_ext_id {
+        if header_ext_id != expected.to_ascii_lowercase() {
+            return Err("Güvenlik hatası: CRX3 paket kimliği istenen eklenti ID'si ile eşleşmiyor.".to_string());
+        }
+    }
+
+    let mut signed_payload = Vec::with_capacity(16 + 4 + signed_header_data.len() + zip_bytes.len());
+    signed_payload.extend_from_slice(b"CRX3 SignedData\x00");
+    signed_payload.extend_from_slice(&(signed_header_data.len() as u32).to_le_bytes());
+    signed_payload.extend_from_slice(signed_header_data);
+    signed_payload.extend_from_slice(zip_bytes);
+
+    let mut verified_matching_key = false;
+    for (num, proof_bytes) in &fields {
+        if *num != 2 && *num != 3 {
+            continue;
+        }
+        let proof_fields = parse_proto_fields(proof_bytes);
+        let pubkey = proof_fields.iter().find(|(n, _)| *n == 1).map(|(_, d)| *d);
+        let sig = proof_fields.iter().find(|(n, _)| *n == 2).map(|(_, d)| *d);
+        let (Some(pubkey), Some(sig)) = (pubkey, sig) else {
+            continue;
+        };
+        let key_digest = ring::digest::digest(&ring::digest::SHA256, pubkey);
+        let key_ext_id = encode_crx_id_from_16(&key_digest.as_ref()[..16]);
+        if key_ext_id != header_ext_id {
+            continue;
+        }
+        let Some(raw_key) = extract_spki_bitstring(pubkey) else {
+            continue;
+        };
+        let alg: &'static dyn ring::signature::VerificationAlgorithm = if *num == 2 {
+            &ring::signature::RSA_PKCS1_2048_8192_SHA256
+        } else {
+            &ring::signature::ECDSA_P256_SHA256_ASN1
+        };
+        if ring::signature::UnparsedPublicKey::new(alg, raw_key)
+            .verify(&signed_payload, sig)
+            .is_ok()
+        {
+            verified_matching_key = true;
+            break;
+        }
+    }
+
+    if !verified_matching_key {
+        return Err("Güvenlik hatası: CRX3 kriptografik imzası doğrulanamadı.".to_string());
+    }
+    Ok(())
+}
+
+/// Strips the CRX2/CRX3 binary header (`Cr24...`) to locate the embedded ZIP archive (`PK\x03\x04`).
+/// For CRX3 packages, cryptographically verifies the signature and extension ID.
+pub fn verify_and_strip_crx<'a>(raw: &'a [u8], expected_ext_id: Option<&str>) -> Result<&'a [u8], String> {
     if raw.len() < 16 || &raw[0..4] != b"Cr24" {
+        if expected_ext_id.is_none() && raw.len() >= 4 && &raw[0..4] == b"PK\x03\x04" {
+            return Ok(raw);
+        }
         return Err("Geçersiz CRX dosyası (Cr24 başlığı bulunamadı).".to_string());
     }
     let version = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);
-    let zip_offset = if version == 3 {
+    if version == 3 {
         let header_len = u32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]) as usize;
-        12 + header_len
-    } else if version == 2 {
+        let zip_offset = 12usize
+            .checked_add(header_len)
+            .ok_or_else(|| "CRX3 başlık uzunluğu taşması.".to_string())?;
+        if zip_offset >= raw.len() {
+            return Err("CRX başlık uzunluğu dosya boyutunu aşıyor.".to_string());
+        }
+        let header_bytes = &raw[12..zip_offset];
+        let zip_bytes = &raw[zip_offset..];
+        verify_crx3_header(header_bytes, zip_bytes, expected_ext_id)?;
+        return Ok(zip_bytes);
+    }
+    if expected_ext_id.is_some() {
+        return Err("Güvenlik hatası: Chrome Web Store eklentileri geçerli CRX3 imzası gerektirir.".to_string());
+    }
+    if version == 2 {
         let pub_len = u32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]) as usize;
         let sig_len = u32::from_le_bytes([raw[12], raw[13], raw[14], raw[15]]) as usize;
-        16 + pub_len + sig_len
-    } else {
-        raw.windows(4)
-            .position(|w| w == b"PK\x03\x04")
-            .ok_or_else(|| "CRX içinde ZIP arşivi bulunamadı.".to_string())?
-    };
-
-    if zip_offset >= raw.len() {
-        return Err("CRX başlık uzunluğu dosya boyutunu aşıyor.".to_string());
+        let zip_offset = 16usize
+            .checked_add(pub_len)
+            .and_then(|v| v.checked_add(sig_len))
+            .ok_or_else(|| "CRX2 başlık uzunluğu taşması.".to_string())?;
+        if zip_offset >= raw.len() {
+            return Err("CRX başlık uzunluğu dosya boyutunu aşıyor.".to_string());
+        }
+        return Ok(&raw[zip_offset..]);
     }
-    Ok(&raw[zip_offset..])
+    Err("Desteklenmeyen CRX sürümü.".to_string())
 }
 
+pub fn strip_crx_header(raw: &[u8]) -> Result<&[u8], String> {
+    verify_and_strip_crx(raw, None)
+}
+
+const MAX_EXT_FILES: usize = 4096;
+const MAX_EXT_TOTAL_BYTES: u64 = 100 * 1024 * 1024;
+
 fn extract_zip_bytes(zip_bytes: &[u8], dest_dir: &Path) -> Result<(), String> {
+    use std::io::Read as _;
+    let cursor = std::io::Cursor::new(zip_bytes);
+    let mut archive = zip::ZipArchive::new(cursor)
+        .map_err(|e| format!("Geçersiz eklenti ZIP arşivi: {e}"))?;
+
+    if archive.len() > MAX_EXT_FILES {
+        return Err("Güvenlik hatası: Eklenti arşivi izin verilen dosya sayısını aşıyor.".to_string());
+    }
+
+    // First pass: validate EVERY entry before writing a single byte to disk
+    let mut total_uncompressed: u64 = 0;
+    for i in 0..archive.len() {
+        let file = archive
+            .by_index(i)
+            .map_err(|e| format!("ZIP girişi okunamadı: {e}"))?;
+        if file.enclosed_name().is_none() {
+            return Err("Güvenlik hatası: Arşivde geçersiz yol (Zip Slip) tespit edildi.".to_string());
+        }
+        if let Some(mode) = file.unix_mode() {
+            if (mode & 0o170000) == 0o120000 {
+                return Err("Güvenlik hatası: Eklenti arşivinde sembolik bağ (symlink) reddedildi.".to_string());
+            }
+        }
+        total_uncompressed = total_uncompressed.saturating_add(file.size());
+        if total_uncompressed > MAX_EXT_TOTAL_BYTES {
+            return Err("Güvenlik hatası: Eklenti arşivi maksimum boyut sınırını aşıyor.".to_string());
+        }
+    }
+
     let _ = fs::remove_dir_all(dest_dir);
     fs::create_dir_all(dest_dir).map_err(|e| format!("Klasör oluşturulamadı: {e}"))?;
 
-    let tmp_zip = dest_dir.with_extension("zip");
-    fs::write(&tmp_zip, zip_bytes).map_err(|e| format!("Geçici ZIP yazılamadı: {e}"))?;
-
-    // Inspect archive listing first to reject Zip Slip (`..` or absolute paths)
-    #[cfg(not(target_os = "windows"))]
-    {
-        if let Ok(list_out) = Command::new("unzip")
-            .args(["-Z1", &tmp_zip.to_string_lossy()])
-            .output()
-        {
-            if list_out.status.success() {
-                let listing = String::from_utf8_lossy(&list_out.stdout);
-                for entry in listing.lines() {
-                    let p = Path::new(entry);
-                    if entry.starts_with('/')
-                        || entry.starts_with('\\')
-                        || p.components().any(|c| matches!(c, std::path::Component::ParentDir))
-                    {
-                        let _ = fs::remove_file(&tmp_zip);
-                        let _ = fs::remove_dir_all(dest_dir);
-                        return Err("Güvenlik hatası: Arşivde geçersiz yol (Zip Slip) tespit edildi.".to_string());
-                    }
+    let mut written_total: u64 = 0;
+    for i in 0..archive.len() {
+        let mut file = archive
+            .by_index(i)
+            .map_err(|e| format!("ZIP girişi açılamadı: {e}"))?;
+        let Some(rel_path) = file.enclosed_name() else {
+            let _ = fs::remove_dir_all(dest_dir);
+            return Err("Güvenlik hatası: Arşivde geçersiz yol (Zip Slip) tespit edildi.".to_string());
+        };
+        let out_path = dest_dir.join(rel_path);
+        if file.is_dir() {
+            fs::create_dir_all(&out_path)
+                .map_err(|e| format!("Alt klasör oluşturulamadı: {e}"))?;
+        } else {
+            if let Some(parent) = out_path.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("Üst klasör oluşturulamadı: {e}"))?;
+            }
+            let mut out_file = fs::File::create(&out_path)
+                .map_err(|e| format!("Dosya yazılamadı: {e}"))?;
+            let mut buf = [0u8; 16384];
+            loop {
+                let n = file
+                    .read(&mut buf)
+                    .map_err(|e| format!("ZIP verisi okunamadı: {e}"))?;
+                if n == 0 {
+                    break;
                 }
+                written_total = written_total.saturating_add(n as u64);
+                if written_total > MAX_EXT_TOTAL_BYTES {
+                    drop(out_file);
+                    let _ = fs::remove_dir_all(dest_dir);
+                    return Err("Güvenlik hatası: Eklenti çıkarma boyutu sınırı aşıldı.".to_string());
+                }
+                std::io::Write::write_all(&mut out_file, &buf[..n])
+                    .map_err(|e| format!("Dosya yazma hatası: {e}"))?;
             }
         }
     }
-
-    let status = if cfg!(target_os = "windows") {
-        Command::new("tar")
-            .args(["-xf", &tmp_zip.to_string_lossy(), "-C", &dest_dir.to_string_lossy()])
-            .status()
-    } else {
-        Command::new("unzip")
-            .args(["-oq", &tmp_zip.to_string_lossy(), "-d", &dest_dir.to_string_lossy()])
-            .status()
-            .or_else(|_| {
-                Command::new("bsdtar")
-                    .args(["-xf", &tmp_zip.to_string_lossy(), "-C", &dest_dir.to_string_lossy()])
-                    .status()
-            })
-    };
-
-    let _ = fs::remove_file(&tmp_zip);
-
-    // Strip any symlinks extracted inside the extension directory
-    #[cfg(unix)]
-    fn strip_symlinks(dir: &Path) {
-        if let Ok(entries) = fs::read_dir(dir) {
-            for e in entries.flatten() {
-                let p = e.path();
-                if let Ok(meta) = fs::symlink_metadata(&p) {
-                    if meta.file_type().is_symlink() {
-                        let _ = fs::remove_file(&p);
-                    } else if meta.is_dir() {
-                        strip_symlinks(&p);
-                    }
-                }
-            }
-        }
-    }
-    #[cfg(unix)]
-    strip_symlinks(dest_dir);
-
-    match status {
-        Ok(s) if s.success() => Ok(()),
-        Ok(s) => Err(format!("Eklenti arşivi çıkarılamadı (çıkış kodu: {s}).")),
-        Err(e) => Err(format!("ZIP çıkarıcı (unzip/tar) çalıştırılamadı: {e}")),
-    }
+    Ok(())
 }
 
 fn resolve_localized_string(ext_dir: &Path, raw: &str, default_locale: &str) -> String {
@@ -272,31 +462,34 @@ pub fn read_extension_manifest(ext_id: &str, ext_dir: &Path) -> Result<Installed
     })
 }
 
-/// Downloads a `.crx` (CRX3) from Chrome Web Store or installs a local `.crx` file path.
+/// Installs a local `.crx` file explicitly selected by the user via OS file picker.
+pub fn install_local_crx(local_path: &Path) -> Result<InstalledExtensionInfo, String> {
+    if !local_path.exists() || !local_path.is_file() {
+        return Err("Yerel CRX dosyası bulunamadı.".to_string());
+    }
+    let raw = fs::read(local_path).map_err(|e| format!("Yerel CRX okunamadı: {e}"))?;
+    let zip_bytes = verify_and_strip_crx(&raw, None)?;
+    let raw_stem = local_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("local-ext")
+        .to_lowercase();
+    let sanitized: String = raw_stem
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(48)
+        .collect();
+    let safe_stem = if sanitized.is_empty() { "local-ext".to_string() } else { sanitized };
+    let ext_id = extract_extension_id(&safe_stem).unwrap_or(safe_stem);
+    let dest = extensions_root_dir().join(&ext_id);
+    extract_zip_bytes(zip_bytes, &dest)?;
+    read_extension_manifest(&ext_id, &dest)
+}
+
+/// Downloads and cryptographically verifies a `.crx` (CRX3) from Chrome Web Store.
+/// Never reads local filesystem paths (use `install_local_crx` for user-picked local files).
 pub fn install_crx(input: &str) -> Result<InstalledExtensionInfo, String> {
     let trimmed = input.trim();
-    let local_path = Path::new(trimmed);
-
-    if local_path.exists() && local_path.is_file() {
-        let raw = fs::read(local_path).map_err(|e| format!("Yerel CRX okunamadı: {e}"))?;
-        let zip_bytes = strip_crx_header(&raw)?;
-        let raw_stem = local_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("local-ext")
-            .to_lowercase();
-        let sanitized: String = raw_stem
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-            .take(48)
-            .collect();
-        let safe_stem = if sanitized.is_empty() { "local-ext".to_string() } else { sanitized };
-        let ext_id = extract_extension_id(&safe_stem).unwrap_or(safe_stem);
-        let dest = extensions_root_dir().join(&ext_id);
-        extract_zip_bytes(zip_bytes, &dest)?;
-        return read_extension_manifest(&ext_id, &dest);
-    }
-
     let ext_id = extract_extension_id(trimmed)
         .ok_or_else(|| "Geçerli bir Chrome Web Store URL'si veya 32 karakterli Eklenti ID'si girin.".to_string())?;
 
@@ -308,17 +501,22 @@ pub fn install_crx(input: &str) -> Result<InstalledExtensionInfo, String> {
         ("linux", "x86_64")
     };
     let url = format!(
-        "https://clients2.google.com/service/update2/crx?response=redirect&os={os_param}&arch=x64&os_arch={os_arch_param}&nacl_arch=x86-64&prod=chromecrx&prodchannel=stable&prodversion=134.0.6998.205&acceptformat=crx2,crx3&x=id%3D{ext_id}%26uc"
+        "https://clients2.google.com/service/update2/crx?response=redirect&os={os_param}&arch=x64&os_arch={os_arch_param}&nacl_arch=x86-64&prod=chromecrx&prodchannel=stable&prodversion=134.0.6998.205&acceptformat=crx3&x=id%3D{ext_id}%26uc"
     );
     let tmp_crx = extensions_root_dir().join(format!("{ext_id}.crx"));
 
     let status = Command::new("curl")
         .args([
             "-fsSL",
+            "--proto",
+            "=https",
+            "--max-filesize",
+            "104857600",
             "-A",
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.6998.205 Safari/537.36",
             "-o",
             &tmp_crx.to_string_lossy(),
+            "--",
             &url,
         ])
         .status()
@@ -332,7 +530,7 @@ pub fn install_crx(input: &str) -> Result<InstalledExtensionInfo, String> {
     let raw = fs::read(&tmp_crx).map_err(|e| format!("İndirilen CRX okunamadı: {e}"))?;
     let _ = fs::remove_file(&tmp_crx);
 
-    let zip_bytes = strip_crx_header(&raw)?;
+    let zip_bytes = verify_and_strip_crx(&raw, Some(&ext_id))?;
     let dest = extensions_root_dir().join(&ext_id);
     extract_zip_bytes(zip_bytes, &dest)?;
     read_extension_manifest(&ext_id, &dest)

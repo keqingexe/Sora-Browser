@@ -496,7 +496,7 @@ impl SoraRuntime {
                     if let Some(file_path) =
                         default_browser::pick_open_file("Yerel .crx Eklenti Dosyası Seç")
                     {
-                        match sora_extensions::install_crx(&file_path.to_string_lossy()) {
+                        match sora_extensions::install_local_crx(&file_path) {
                             Ok(info) => Ok(json!({ "ok": true, "extension": info })),
                             Err(err) => Err(err),
                         }
