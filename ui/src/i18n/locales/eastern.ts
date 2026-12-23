@@ -263,6 +263,8 @@ export const EASTERN_LOCALES: Record<'ru' | 'uk' | 'el' | 'ar' | 'hi', Translati
     bookmarksImportedDone: 'закладок импортировано!',
     passwordsImportedDone: 'паролей импортировано!',
     importEmptyError: 'В файле не найдено подходящих записей.',
+    clearCookiesBtn: 'Очистить cookie',
+    cookiesClearedMsg: 'Все файлы cookie браузера удалены.',
   },
   uk: {
     newTab: 'Нова вкладка',
@@ -526,6 +528,8 @@ export const EASTERN_LOCALES: Record<'ru' | 'uk' | 'el' | 'ar' | 'hi', Translati
     bookmarksImportedDone: 'закладок імпортовано!',
     passwordsImportedDone: 'паролів імпортовано!',
     importEmptyError: 'У файлі не знайдено дійсних записів.',
+    clearCookiesBtn: 'Очистити cookie',
+    cookiesClearedMsg: 'Усі файли cookie браузера очищено.',
   },
   el: {
     newTab: 'Νέα καρτέλα',
@@ -789,6 +793,8 @@ export const EASTERN_LOCALES: Record<'ru' | 'uk' | 'el' | 'ar' | 'hi', Translati
     bookmarksImportedDone: 'σελιδοδείκτες εισήχθησαν!',
     passwordsImportedDone: 'κωδικοί εισήχθησαν!',
     importEmptyError: 'Δεν βρέθηκαν έγκυρες εγγραφές στο αρχείο.',
+    clearCookiesBtn: 'Εκκαθάριση Cookies',
+    cookiesClearedMsg: 'Όλα τα cookies του προγράμματος περιήγησης διαγράφηκαν.',
   },
   ar: {
     newTab: 'لسان جديد',
@@ -1052,6 +1058,8 @@ export const EASTERN_LOCALES: Record<'ru' | 'uk' | 'el' | 'ar' | 'hi', Translati
     bookmarksImportedDone: 'إشارة تم استيرادها!',
     passwordsImportedDone: 'كلمة مرور تم استيرادها!',
     importEmptyError: 'لم يتم العثور على سجلات صالحة في الملف.',
+    clearCookiesBtn: 'مسح ملفات تعريف الارتباط',
+    cookiesClearedMsg: 'تم مسح جميع ملفات تعريف الارتباط.',
   },
   hi: {
     newTab: 'नया टैब',
@@ -1315,5 +1323,7 @@ export const EASTERN_LOCALES: Record<'ru' | 'uk' | 'el' | 'ar' | 'hi', Translati
     bookmarksImportedDone: 'बुकमार्क इम्पोर्ट हुए!',
     passwordsImportedDone: 'पासवर्ड इम्पोर्ट हुए!',
     importEmptyError: 'फ़ाइल में कोई मान्य प्रविष्टि नहीं मिली।',
+    clearCookiesBtn: 'कुकीज़ साफ़ करें',
+    cookiesClearedMsg: 'सभी ब्राउज़र कुकीज़ साफ़ कर दी गईं।',
   },
 };

@@ -260,6 +260,8 @@ export const EN_TRANSLATIONS = {
   bookmarksImportedDone: 'bookmarks imported!',
   passwordsImportedDone: 'passwords imported!',
   importEmptyError: 'No valid entries found in file.',
+  clearCookiesBtn: 'Clear Cookies',
+  cookiesClearedMsg: 'All browser cookies cleared.',
 } as const;
 
 export type TranslationKey = keyof typeof EN_TRANSLATIONS;

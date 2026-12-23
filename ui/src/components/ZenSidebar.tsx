@@ -60,7 +60,7 @@ interface ZenSidebarProps {
   mediaOpen: boolean;
   onSelectWorkspace: (ws: WorkspaceId) => void;
   onSelectTab: (tabId: string) => void;
-  onCloseTab: (tabId: string) => void;
+  onCloseTab: (tabId: string, forceRemove?: boolean) => void;
   onTogglePinTab: (tabId: string) => void;
   onNewTab: () => void;
   onSaveBookmark: (url: string, title: string, folder: string) => void;
@@ -581,7 +581,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                   if (e.button === 1) {
                     e.preventDefault();
                     e.stopPropagation();
-                    onCloseTab(tab.id);
+                    onCloseTab(tab.id, true);
                   }
                 }}
                 onContextMenu={(e) => {
@@ -603,7 +603,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      onCloseTab(tab.id);
+                      onCloseTab(tab.id, true);
                     }}
                     title={t('closeTab')}
                     className={`absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-md opacity-0 transition-opacity group-hover:opacity-100 ${

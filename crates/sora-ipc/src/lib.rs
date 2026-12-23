@@ -221,6 +221,7 @@ pub enum SettingsCommand {
     ImportFromBrowser {
         browser_id: String,
     },
+    ClearCookies,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

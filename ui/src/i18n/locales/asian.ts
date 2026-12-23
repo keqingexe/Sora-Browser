@@ -263,6 +263,8 @@ export const ASIAN_LOCALES: Record<'ja' | 'ko' | 'zh' | 'id' | 'vi', Translation
     bookmarksImportedDone: '件のブックマークをインポートしました！',
     passwordsImportedDone: '件のパスワードをインポートしました！',
     importEmptyError: '有効なデータが見つかりませんでした。',
+    clearCookiesBtn: 'Cookieを削除',
+    cookiesClearedMsg: 'すべてのCookieを削除しました。',
   },
   ko: {
     newTab: '새 탭',
@@ -526,6 +528,8 @@ export const ASIAN_LOCALES: Record<'ja' | 'ko' | 'zh' | 'id' | 'vi', Translation
     bookmarksImportedDone: '개의 북마크를 가져왔습니다!',
     passwordsImportedDone: '개의 비밀번호를 가져왔습니다!',
     importEmptyError: '파일에서 유효한 항목을 찾을 수 없습니다.',
+    clearCookiesBtn: '쿠키 삭제',
+    cookiesClearedMsg: '모든 브라우저 쿠키가 삭제되었습니다.',
   },
   zh: {
     newTab: '新标签页',
@@ -789,6 +793,8 @@ export const ASIAN_LOCALES: Record<'ja' | 'ko' | 'zh' | 'id' | 'vi', Translation
     bookmarksImportedDone: '条书签已导入！',
     passwordsImportedDone: '条密码已导入！',
     importEmptyError: '文件中未找到有效记录。',
+    clearCookiesBtn: '清除 Cookie',
+    cookiesClearedMsg: '已清除所有浏览器 Cookie。',
   },
   id: {
     newTab: 'Tab Baru',
@@ -1052,6 +1058,8 @@ export const ASIAN_LOCALES: Record<'ja' | 'ko' | 'zh' | 'id' | 'vi', Translation
     bookmarksImportedDone: 'markah berhasil diimpor!',
     passwordsImportedDone: 'kata sandi berhasil diimpor!',
     importEmptyError: 'Tidak ada data valid ditemukan di file.',
+    clearCookiesBtn: 'Hapus Cookie',
+    cookiesClearedMsg: 'Semua cookie browser telah dihapus.',
   },
   vi: {
     newTab: 'Thẻ mới',
@@ -1315,5 +1323,7 @@ export const ASIAN_LOCALES: Record<'ja' | 'ko' | 'zh' | 'id' | 'vi', Translation
     bookmarksImportedDone: 'dấu trang đã được nhập!',
     passwordsImportedDone: 'mật khẩu đã được nhập!',
     importEmptyError: 'Không tìm thấy dữ liệu hợp lệ trong tệp.',
+    clearCookiesBtn: 'Xóa Cookie',
+    cookiesClearedMsg: 'Đã xóa tất cả cookie của trình duyệt.',
   },
 };

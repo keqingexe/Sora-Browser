@@ -263,6 +263,8 @@ export const WESTERN_LOCALES: Record<'de' | 'fr' | 'es' | 'it' | 'pt' | 'nl', Tr
     bookmarksImportedDone: 'Lesezeichen importiert!',
     passwordsImportedDone: 'Passwörter importiert!',
     importEmptyError: 'Keine gültigen Einträge in der Datei gefunden.',
+    clearCookiesBtn: 'Cookies löschen',
+    cookiesClearedMsg: 'Alle Browser-Cookies wurden gelöscht.',
   },
   fr: {
     newTab: 'Nouvel onglet',
@@ -526,6 +528,8 @@ export const WESTERN_LOCALES: Record<'de' | 'fr' | 'es' | 'it' | 'pt' | 'nl', Tr
     bookmarksImportedDone: 'favoris importés !',
     passwordsImportedDone: 'mots de passe importés !',
     importEmptyError: 'Aucune entrée valide trouvée dans le fichier.',
+    clearCookiesBtn: 'Effacer les cookies',
+    cookiesClearedMsg: 'Tous les cookies du navigateur ont été effacés.',
   },
   es: {
     newTab: 'Nueva pestaña',
@@ -789,6 +793,8 @@ export const WESTERN_LOCALES: Record<'de' | 'fr' | 'es' | 'it' | 'pt' | 'nl', Tr
     bookmarksImportedDone: 'marcadores importados!',
     passwordsImportedDone: 'contraseñas importadas!',
     importEmptyError: 'No se encontraron entradas válidas en el archivo.',
+    clearCookiesBtn: 'Borrar cookies',
+    cookiesClearedMsg: 'Se han borrado todas las cookies del navegador.',
   },
   it: {
     newTab: 'Nuova scheda',
@@ -1052,6 +1058,8 @@ export const WESTERN_LOCALES: Record<'de' | 'fr' | 'es' | 'it' | 'pt' | 'nl', Tr
     bookmarksImportedDone: 'preferiti importati!',
     passwordsImportedDone: 'password importate!',
     importEmptyError: 'Nessuna voce valida trovata nel file.',
+    clearCookiesBtn: 'Cancella cookie',
+    cookiesClearedMsg: 'Tutti i cookie del browser sono stati eliminati.',
   },
   pt: {
     newTab: 'Nova aba',
@@ -1315,6 +1323,8 @@ export const WESTERN_LOCALES: Record<'de' | 'fr' | 'es' | 'it' | 'pt' | 'nl', Tr
     bookmarksImportedDone: 'favoritos importados!',
     passwordsImportedDone: 'senhas importadas!',
     importEmptyError: 'Nenhuma entrada válida encontrada no arquivo.',
+    clearCookiesBtn: 'Limpar cookies',
+    cookiesClearedMsg: 'Todos os cookies do navegador foram limpos.',
   },
   nl: {
     newTab: 'Nieuw tabblad',
@@ -1578,5 +1588,7 @@ export const WESTERN_LOCALES: Record<'de' | 'fr' | 'es' | 'it' | 'pt' | 'nl', Tr
     bookmarksImportedDone: 'bladwijzers geïmporteerd!',
     passwordsImportedDone: 'wachtwoorden geïmporteerd!',
     importEmptyError: 'Geen geldige vermeldingen gevonden in het bestand.',
+    clearCookiesBtn: 'Cookies wissen',
+    cookiesClearedMsg: 'Alle browsercookies zijn gewist.',
   },
 };

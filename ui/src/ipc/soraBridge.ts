@@ -166,6 +166,7 @@ export type IpcCommand =
   | { domain: 'settings'; payload: { action: 'getSystemStats' } }
   | { domain: 'settings'; payload: { action: 'detectBrowsers' } }
   | { domain: 'settings'; payload: { action: 'importFromBrowser'; browser_id: string } }
+  | { domain: 'settings'; payload: { action: 'clearCookies' } }
   | { domain: 'device'; payload: { action: 'scan'; kind: string } }
   | { domain: 'device'; payload: { action: 'select'; request_id: string; device_id: string } }
   | { domain: 'device'; payload: { action: 'cancel'; request_id: string } }

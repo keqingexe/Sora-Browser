@@ -347,6 +347,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       });
   }, []);
 
+  const [clearingCookies, setClearingCookies] = useState(false);
+
+  const handleClearCookies = async () => {
+    if (clearingCookies) return;
+    setClearingCookies(true);
+    setBrowserImportMsg(null);
+    try {
+      await soraIpc.request({ domain: 'settings', payload: { action: 'clearCookies' } });
+      setBrowserImportMsg(`✓ ${t('cookiesClearedMsg')}`);
+    } finally {
+      setClearingCookies(false);
+    }
+  };
+
   const handleOneClickBrowserImport = async () => {
     if (!selectedBrowserId || importingBrowser) return;
     setImportingBrowser(true);
@@ -1091,6 +1105,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </button>
                     <button
                       type="button"
+                      disabled={clearingCookies}
+                      onClick={handleClearCookies}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-300 transition-colors hover:bg-rose-500/20 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {clearingCookies ? '...' : t('clearCookiesBtn')}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => window.dispatchEvent(new CustomEvent('sora-open-task-manager'))}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3 py-2 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
                     >
@@ -1280,7 +1303,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="text-sm font-medium text-[var(--v-text)]">
-                    {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.2.6'})
+                    {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.2.7'})
                   </div>
                   <div className="text-xs text-[var(--v-muted)]">
                     {updateProgress

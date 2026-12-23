@@ -845,7 +845,7 @@ fn show_floating_popover(kind: &str, dx: i32, dy: i32, w: i32, h: i32) {
 }
 
 fn show_password_popover_at_top(h: i32) {
-    let w = 376;
+    let w = 304;
     let main_w = CEF_STATE.with(|c| {
         c.borrow()
             .window
@@ -871,25 +871,93 @@ fn cef_password_manager_script() -> &'static str {
     return cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '1') > 0.05;
   }
 
-  function findLoginPair() {
-    var pwInputs = Array.prototype.slice.call(document.querySelectorAll('input[type="password"]')).filter(isVisible);
-    if (!pwInputs.length) return null;
-    var pw = pwInputs[0];
-    var scope = pw.form || pw.closest('form, main, section, [role="dialog"]') || document;
-    var allInputs = Array.prototype.slice.call(scope.querySelectorAll('input')).filter(function(el) {
-      if (!isVisible(el) || el === pw) return false;
-      var t = (el.type || 'text').toLowerCase();
-      return t === 'text' || t === 'email' || t === 'tel' || t === 'username' || t === '';
-    });
-    var user = null;
-    for (var i = allInputs.length - 1; i >= 0; i--) {
-      if (allInputs[i].compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING) {
-        user = allInputs[i];
-        break;
-      }
+  function queryAllInputs(root, out) {
+    out = out || [];
+    if (!root || !root.querySelectorAll) return out;
+    var list = root.querySelectorAll('input');
+    for (var i = 0; i < list.length; i++) out.push(list[i]);
+    var all = root.querySelectorAll('*');
+    for (var j = 0; j < all.length; j++) {
+      if (all[j].shadowRoot) queryAllInputs(all[j].shadowRoot, out);
     }
-    if (!user && allInputs.length) user = allInputs[0];
-    return { user: user, pw: pw };
+    return out;
+  }
+
+  function attrText(el) {
+    return (
+      (el.name || '') + ' ' +
+      (el.id || '') + ' ' +
+      (el.placeholder || '') + ' ' +
+      (el.getAttribute('aria-label') || '') + ' ' +
+      (el.getAttribute('autocomplete') || '')
+    ).toLowerCase();
+  }
+
+  function isSearchLike(el) {
+    var t = (el.type || '').toLowerCase();
+    if (t === 'search') return true;
+    if ((el.getAttribute('role') || '').toLowerCase() === 'searchbox') return true;
+    var a = attrText(el);
+    return /\b(search|ara|arama|query|filter|find)\b/.test(a);
+  }
+
+  function isPasswordField(el) {
+    var t = (el.type || '').toLowerCase();
+    if (t === 'password') return true;
+    var ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+    return ac === 'current-password' || ac === 'new-password';
+  }
+
+  function isLoginIdentifierField(el) {
+    if (isSearchLike(el)) return false;
+    var t = (el.type || 'text').toLowerCase();
+    if (t !== 'text' && t !== 'email' && t !== 'tel' && t !== 'username' && t !== '') return false;
+    var ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+    if (ac.indexOf('username') !== -1 || ac.indexOf('email') !== -1 || ac.indexOf('webauthn') !== -1) {
+      return true;
+    }
+    var a = attrText(el);
+    var looksLikeUser = /(user|login|email|e-mail|eposta|e-posta|kullanici|kullanıcı|account|hesap|identifier|phone|telefon|uname|uid)/.test(a);
+    if (t === 'email' || looksLikeUser) {
+      var pageHint = (location.pathname + ' ' + location.hostname + ' ' + document.title).toLowerCase();
+      var onAuthPage = /(login|signin|sign-in|log-in|auth|account|accounts|giris|giriş|oturum|sso|oauth|session|ident)/.test(pageHint);
+      if (onAuthPage) return true;
+      var container = el.form || el.closest('form, [role="dialog"], [class*="login" i], [class*="signin" i], [class*="auth" i]');
+      if (container) return true;
+    }
+    return false;
+  }
+
+  function findLoginPair() {
+    var all = queryAllInputs(document, []).filter(isVisible);
+    if (!all.length) return null;
+
+    var pwInputs = all.filter(isPasswordField);
+    if (pwInputs.length) {
+      var pw = pwInputs[0];
+      var scope = pw.form || pw.closest('form, main, section, [role="dialog"]') || document;
+      var scopeInputs = queryAllInputs(scope, []).filter(function(el) {
+        if (!isVisible(el) || el === pw || isPasswordField(el) || isSearchLike(el)) return false;
+        var t = (el.type || 'text').toLowerCase();
+        return t === 'text' || t === 'email' || t === 'tel' || t === 'username' || t === '';
+      });
+      var user = null;
+      for (var i = scopeInputs.length - 1; i >= 0; i--) {
+        if (scopeInputs[i].compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING) {
+          user = scopeInputs[i];
+          break;
+        }
+      }
+      if (!user && scopeInputs.length) user = scopeInputs[0];
+      return { user: user, pw: pw, stage: 'pw' };
+    }
+
+    // Multi-step login (e.g. Google, Microsoft, X, Apple): username/email step before password
+    var userOnly = all.filter(isLoginIdentifierField);
+    if (userOnly.length) {
+      return { user: userOnly[0], pw: null, stage: 'user' };
+    }
+    return null;
   }
 
   function setNativeValue(el, val) {
@@ -919,18 +987,29 @@ fn cef_password_manager_script() -> &'static str {
     return true;
   };
 
-  var lastDetectedPath = '';
+  var lastDetectedSig = '';
+  var lastDetectedAt = 0;
   var lastSavedSig = '';
   var lastSavedAt = 0;
   var cachedUser = '';
   var cachedPw = '';
+  try { cachedUser = sessionStorage.getItem('__sora_pw_u') || ''; } catch (e) {}
 
-  function notifyDetectIfLogin() {
+  function notifyDetectIfLogin(fromFocus) {
     var pair = findLoginPair();
     if (!pair) return;
-    var key = location.origin + location.pathname;
-    if (lastDetectedPath === key) return;
-    lastDetectedPath = key;
+    var sig = location.origin + location.pathname + '|' + pair.stage;
+    var now = Date.now();
+    if (!fromFocus && lastDetectedSig === sig) return;
+    if (fromFocus && lastDetectedSig === sig && now - lastDetectedAt < 4000) return;
+    // On focus re-trigger, only prompt if the active login field is still empty
+    if (fromFocus) {
+      var activeVal = (pair.pw && pair.pw.value) || (pair.user && pair.user.value) || '';
+      if (pair.pw && pair.pw.value) return;
+      if (!pair.pw && activeVal.length > 0) return;
+    }
+    lastDetectedSig = sig;
+    lastDetectedAt = now;
     console.info('__SORA_PW_DETECT__:' + JSON.stringify({ url: location.href }));
   }
 
@@ -944,6 +1023,7 @@ fn cef_password_manager_script() -> &'static str {
     if (sig === lastSavedSig && now - lastSavedAt < 4000) return;
     lastSavedSig = sig;
     lastSavedAt = now;
+    try { sessionStorage.removeItem('__sora_pw_u'); } catch (e) {}
     console.info('__SORA_PW_SAVE__:' + JSON.stringify({ url: location.href, username: u, password: p }));
   }
 
@@ -952,15 +1032,18 @@ fn cef_password_manager_script() -> &'static str {
     if (!t || t.tagName !== 'INPUT') return;
     var pair = findLoginPair();
     if (!pair) return;
-    if (t === pair.user) cachedUser = t.value || '';
+    if (t === pair.user) {
+      cachedUser = t.value || '';
+      try { if (cachedUser.trim()) sessionStorage.setItem('__sora_pw_u', cachedUser.trim()); } catch (err) {}
+    }
     if (t === pair.pw) cachedPw = t.value || '';
   }, true);
 
   document.addEventListener('focusin', function(e) {
     var t = e.target;
     if (!t || t.tagName !== 'INPUT') return;
-    if ((t.type || '').toLowerCase() === 'password' || findLoginPair()) {
-      notifyDetectIfLogin();
+    if (isPasswordField(t) || isLoginIdentifierField(t)) {
+      notifyDetectIfLogin(true);
     }
   }, true);
 
@@ -970,7 +1053,7 @@ fn cef_password_manager_script() -> &'static str {
 
   document.addEventListener('keydown', function(e) {
     if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT') {
-      if ((e.target.type || '').toLowerCase() === 'password') {
+      if (isPasswordField(e.target)) {
         emitSaveCandidate();
       }
     }
@@ -990,12 +1073,12 @@ fn cef_password_manager_script() -> &'static str {
   var moTimer = null;
   var mo = new MutationObserver(function() {
     if (moTimer) clearTimeout(moTimer);
-    moTimer = setTimeout(notifyDetectIfLogin, 350);
+    moTimer = setTimeout(function() { notifyDetectIfLogin(false); }, 350);
   });
   if (document.documentElement) {
     mo.observe(document.documentElement, { childList: true, subtree: true });
   }
-  setTimeout(notifyDetectIfLogin, 400);
+  setTimeout(function() { notifyDetectIfLogin(false); }, 400);
 })();
 "#
 }
@@ -1740,36 +1823,114 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 });
             }
             SettingsCommand::ImportFromBrowser { browser_id } => {
-                // Inject readable cookies from the chosen browser into CEF's live CookieManager
+                // Inject sanitized cookies from the chosen browser into CEF's live CookieManager.
+                // Delete existing cookies for each imported host first (queued FIFO on CEF IO thread)
+                // so cookies from multiple browsers never mix or conflict (e.g. Google auth).
                 std::thread::spawn(move || {
                     if let Ok(storage) = sora_storage::SqliteStorage::open_in_memory() {
                         if let Ok(report) =
                             sora_storage::browser_import::import_from_browser(&storage, &browser_id)
                         {
                             if let Some(manager) = cef::cookie_manager_get_global_manager(None) {
+                                let mut cleared_hosts = std::collections::HashSet::new();
+                                let mut touches_google = false;
+                                for c in &report.cookies {
+                                    let host_clean = c.host.trim_start_matches('.');
+                                    if host_clean.is_empty() {
+                                        continue;
+                                    }
+                                    let lower = host_clean.to_lowercase();
+                                    if lower == "google.com" || lower.ends_with(".google.com") {
+                                        touches_google = true;
+                                    }
+                                    if cleared_hosts.insert(lower) {
+                                        let https_u = CefString::from(format!("https://{host_clean}/").as_str());
+                                        let http_u = CefString::from(format!("http://{host_clean}/").as_str());
+                                        let _ = manager.delete_cookies(Some(&https_u), None, None);
+                                        let _ = manager.delete_cookies(Some(&http_u), None, None);
+                                    }
+                                }
+                                if touches_google {
+                                    for g in [
+                                        "https://accounts.google.com/",
+                                        "https://www.google.com/",
+                                        "https://google.com/",
+                                    ] {
+                                        let u = CefString::from(g);
+                                        let _ = manager.delete_cookies(Some(&u), None, None);
+                                    }
+                                }
                                 for c in report.cookies {
                                     let host_clean = c.host.trim_start_matches('.');
                                     if host_clean.is_empty() {
                                         continue;
                                     }
                                     let scheme = if c.is_secure { "https" } else { "http" };
-                                    let url_str = format!("{scheme}://{host_clean}{}", c.path);
+                                    let path_str = if c.path.starts_with('/') {
+                                        c.path.as_str()
+                                    } else {
+                                        "/"
+                                    };
+                                    let url_str = format!("{scheme}://{host_clean}{path_str}");
                                     let url_cef = CefString::from(url_str.as_str());
+                                    // Preserve host-only vs domain cookie semantics:
+                                    // empty domain = host-only (required for __Host-* & strict auth cookies)
+                                    let domain_str = if c.host.starts_with('.')
+                                        && !c.name.starts_with("__Host-")
+                                    {
+                                        c.host.as_str()
+                                    } else {
+                                        ""
+                                    };
+                                    let same_site = match c.same_site {
+                                        0 if c.is_secure => cef::CookieSameSite::from(
+                                            cef::sys::cef_cookie_same_site_t::CEF_COOKIE_SAME_SITE_NO_RESTRICTION,
+                                        ),
+                                        1 => cef::CookieSameSite::from(
+                                            cef::sys::cef_cookie_same_site_t::CEF_COOKIE_SAME_SITE_LAX_MODE,
+                                        ),
+                                        2 => cef::CookieSameSite::from(
+                                            cef::sys::cef_cookie_same_site_t::CEF_COOKIE_SAME_SITE_STRICT_MODE,
+                                        ),
+                                        _ => cef::CookieSameSite::from(
+                                            cef::sys::cef_cookie_same_site_t::CEF_COOKIE_SAME_SITE_UNSPECIFIED,
+                                        ),
+                                    };
+                                    let (has_expires, expires) = if c.expiry_unix_secs > 0 {
+                                        let win_us = (c.expiry_unix_secs.saturating_add(11_644_473_600))
+                                            .saturating_mul(1_000_000);
+                                        (1, cef::Basetime { val: win_us })
+                                    } else {
+                                        (0, cef::Basetime { val: 0 })
+                                    };
                                     let cookie = Cookie {
                                         name: CefString::from(c.name.as_str()),
                                         value: CefString::from(c.value.as_str()),
-                                        domain: CefString::from(c.host.as_str()),
-                                        path: CefString::from(c.path.as_str()),
+                                        domain: CefString::from(domain_str),
+                                        path: CefString::from(path_str),
                                         secure: if c.is_secure { 1 } else { 0 },
                                         httponly: if c.is_http_only { 1 } else { 0 },
+                                        has_expires,
+                                        expires,
+                                        same_site,
+                                        priority: cef::CookiePriority::from(
+                                            cef::sys::cef_cookie_priority_t::CEF_COOKIE_PRIORITY_MEDIUM,
+                                        ),
                                         ..Default::default()
                                     };
                                     let _ = manager.set_cookie(Some(&url_cef), Some(&cookie), None);
                                 }
+                                let _ = manager.flush_store(None);
                             }
                         }
                     }
                 });
+            }
+            SettingsCommand::ClearCookies => {
+                if let Some(manager) = cef::cookie_manager_get_global_manager(None) {
+                    let _ = manager.delete_cookies(None, None, None);
+                    let _ = manager.flush_store(None);
+                }
             }
             SettingsCommand::GetNotificationPermissions => {
                 let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
@@ -3082,7 +3243,7 @@ wrap_display_handler! {
                                     })
                                     .collect();
                                 let count = items_json.len().min(3) as i32;
-                                let h = 152 + count * 46;
+                                let h = 104 + count * 38;
                                 if let Ok(mut g) = popover_state_lock().lock() {
                                     g["password"] = json!({
                                         "mode": "autofill",
@@ -3128,7 +3289,7 @@ wrap_display_handler! {
                                     "password": password
                                 });
                             }
-                            show_password_popover_at_top(276);
+                            show_password_popover_at_top(196);
                         }
                     }
                 }

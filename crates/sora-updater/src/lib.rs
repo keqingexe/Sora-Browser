@@ -29,6 +29,7 @@ struct InstalledAssetMarker {
 struct UpdaterEtagCache {
     etag: Option<String>,
     last_result: Option<UpdateCheckResult>,
+    last_remote_version: Option<String>,
     last_remote_asset_id: Option<u64>,
     last_remote_updated_at: Option<String>,
 }
@@ -40,6 +41,7 @@ fn updater_cache() -> &'static Mutex<UpdaterEtagCache> {
         Mutex::new(UpdaterEtagCache {
             etag: None,
             last_result: None,
+            last_remote_version: None,
             last_remote_asset_id: None,
             last_remote_updated_at: None,
         })
@@ -148,11 +150,15 @@ fn version_from_asset_name(name: &str) -> Option<String> {
     None
 }
 
-pub fn mark_latest_asset_installed(version: &str) {
+pub fn mark_latest_asset_installed(fallback_version: &str) {
     if let Ok(cache) = updater_cache().lock() {
         if let Some(id) = cache.last_remote_asset_id {
+            let ver = cache
+                .last_remote_version
+                .as_deref()
+                .unwrap_or(fallback_version);
             let upd = cache.last_remote_updated_at.clone().unwrap_or_default();
-            save_installed_marker(version, id, &upd);
+            save_installed_marker(ver, id, &upd);
         }
     }
 }
@@ -163,6 +169,7 @@ pub enum InstallKind {
     LinuxAppImage,
     LinuxDeb,
     LinuxRpm,
+    LinuxLocalOpt,
     WindowsSetup,
     PortableOrSource,
 }
@@ -205,6 +212,13 @@ pub fn detect_install_kind() -> InstallKind {
             }
             return InstallKind::LinuxDeb;
         }
+        if let Ok(exe) = env::current_exe() {
+            if let Some(parent) = exe.parent() {
+                if parent.ends_with(".local/opt/sora-browser") {
+                    return InstallKind::LinuxLocalOpt;
+                }
+            }
+        }
         InstallKind::PortableOrSource
     }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
@@ -244,14 +258,50 @@ fn asset_matches_kind(name: &str, kind: InstallKind) -> bool {
         InstallKind::LinuxAppImage => lower.ends_with(".appimage"),
         InstallKind::LinuxDeb => lower.ends_with(".deb"),
         InstallKind::LinuxRpm => lower.ends_with(".rpm"),
+        InstallKind::LinuxLocalOpt => lower.ends_with(".tar.gz"),
         InstallKind::WindowsSetup => lower.contains("setup") && lower.ends_with(".exe"),
         InstallKind::PortableOrSource => {
             if cfg!(target_os = "windows") {
                 lower.ends_with(".exe")
             } else {
-                lower.ends_with(".appimage") || lower.ends_with(".deb") || lower.ends_with(".rpm")
+                lower.ends_with(".appimage") || lower.ends_with(".tar.gz")
             }
         }
+    }
+}
+
+/// Evaluates whether an update should be offered given current version, remote version,
+/// remote asset metadata, and the previously saved `installed_asset.json` marker.
+/// Returns `(is_newer, asset_replaced, should_sync_marker)`.
+fn evaluate_update_state(
+    current_version: &str,
+    remote_version: &str,
+    remote_id: Option<u64>,
+    asset_updated_at: &str,
+    marker: Option<&InstalledAssetMarker>,
+) -> (bool, bool, bool) {
+    let cur = parse_semver(current_version);
+    let rem = parse_semver(remote_version);
+    if rem > cur {
+        return (true, false, false);
+    }
+    if cur > rem {
+        // Running a local/dev build newer than GitHub's latest release
+        return (false, false, false);
+    }
+    // Same semver (cur == rem): only treat as "rebuilt asset" if the marker was
+    // recorded for THIS exact version. If the marker is missing or from an older
+    // version (e.g. upgraded locally or via package manager), sync the marker cleanly.
+    let Some(rid) = remote_id else {
+        return (false, false, false);
+    };
+    match marker {
+        Some(m) if parse_semver(&m.version) == cur => {
+            let replaced = m.asset_id != rid
+                || (!asset_updated_at.is_empty() && m.updated_at != asset_updated_at);
+            (false, replaced, false)
+        }
+        _ => (false, false, true),
     }
 }
 
@@ -386,29 +436,24 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         .and_then(version_from_asset_name)
         .unwrap_or_else(|| tag.trim_start_matches(['v', 'V']).to_string());
 
-    let mut asset_replaced = false;
-    let mut marker_desc = "yok (ilk çalıştırma)".to_string();
-    if let Some(remote_id) = asset_id {
-        match load_installed_marker() {
-            Some(marker) => {
-                marker_desc = format!("id={} tarih={}", marker.asset_id, marker.updated_at);
-                if marker.asset_id != remote_id
-                    || (!asset_updated_at.is_empty() && marker.updated_at != asset_updated_at)
-                {
-                    asset_replaced = true;
-                }
-            }
-            None => {
-                // First run baseline: record the current release asset ID so any future
-                // replacement (even under the same version!) triggers an update automatically.
-                if !is_newer_version(current_version, &remote_version) {
-                    save_installed_marker(current_version, remote_id, &asset_updated_at);
-                }
-            }
+    let loaded_marker = load_installed_marker();
+    let marker_desc = match &loaded_marker {
+        Some(m) => format!("v={} id={} tarih={}", m.version, m.asset_id, m.updated_at),
+        None => "yok (ilk çalıştırma)".to_string(),
+    };
+    let (is_newer, asset_replaced, should_sync_marker) = evaluate_update_state(
+        current_version,
+        &remote_version,
+        asset_id,
+        &asset_updated_at,
+        loaded_marker.as_ref(),
+    );
+    if should_sync_marker {
+        if let Some(remote_id) = asset_id {
+            save_installed_marker(current_version, remote_id, &asset_updated_at);
         }
     }
 
-    let is_newer = is_newer_version(current_version, &remote_version);
     let update_available = (is_newer || asset_replaced) && download_url.is_some();
 
     updater_log(&format!(
@@ -445,6 +490,7 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         if let Some(et) = new_etag {
             cache.etag = Some(et);
         }
+        cache.last_remote_version = Some(remote_version);
         cache.last_remote_asset_id = asset_id;
         cache.last_remote_updated_at = Some(asset_updated_at);
         cache.last_result = Some(result.clone());
@@ -677,6 +723,67 @@ where
                 }
             }
         }
+        InstallKind::LinuxLocalOpt => {
+            #[cfg(target_os = "linux")]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let install_dir = env::current_exe()
+                    .ok()
+                    .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+                    .unwrap_or_else(|| {
+                        PathBuf::from(env::var("HOME").unwrap_or_default())
+                            .join(".local/opt/sora-browser")
+                    });
+                let staging = updates_dir.join("staging_local_opt");
+                let _ = fs::remove_dir_all(&staging);
+                let _ = fs::create_dir_all(&staging);
+                let extracted = Command::new("tar")
+                    .args([
+                        "-xzf",
+                        &dest_path.to_string_lossy(),
+                        "-C",
+                        &staging.to_string_lossy(),
+                    ])
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+                let mut src_root: Option<PathBuf> = None;
+                if extracted {
+                    if staging.join("sora-app").exists() {
+                        src_root = Some(staging.clone());
+                    } else if let Ok(entries) = fs::read_dir(&staging) {
+                        for entry in entries.flatten() {
+                            let p = entry.path();
+                            if p.is_dir() && p.join("sora-app").exists() {
+                                src_root = Some(p);
+                                break;
+                            }
+                        }
+                    }
+                }
+                if let Some(root) = src_root {
+                    let new_bin = root.join("sora-app");
+                    let tmp_bin = install_dir.join("sora-app.new");
+                    let target_bin = install_dir.join("sora-app");
+                    if fs::copy(&new_bin, &tmp_bin).is_ok() {
+                        let _ = fs::set_permissions(&tmp_bin, fs::Permissions::from_mode(0o755));
+                        if fs::rename(&tmp_bin, &target_bin).is_ok() {
+                            updater_log(&format!(
+                                "LinuxLocalOpt güncellemesi başarılı: {}",
+                                target_bin.display()
+                            ));
+                            let _ = fs::remove_dir_all(&staging);
+                            let _ = Command::new(&target_bin).spawn();
+                            std::thread::sleep(std::time::Duration::from_millis(300));
+                            std::process::exit(0);
+                        }
+                    }
+                }
+                updater_log("LinuxLocalOpt güncellemesi tamamlanamadı; güncelleme klasörü açılıyor.");
+                let _ = fs::remove_dir_all(&staging);
+                let _ = Command::new("xdg-open").arg(&updates_dir).spawn();
+            }
+        }
         InstallKind::WindowsSetup => {
             #[cfg(target_os = "windows")]
             {
@@ -703,4 +810,97 @@ where
     }
 
     Ok(dest_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_marker_from_older_version_syncs_instead_of_prompting() {
+        let stale = InstalledAssetMarker {
+            version: "2.1.3".to_string(),
+            asset_id: 866977640,
+            updated_at: "2026-12-11T19:49:15Z".to_string(),
+        };
+        let (is_newer, asset_replaced, should_sync) = evaluate_update_state(
+            "2.2.6",
+            "2.2.6",
+            Some(914557152),
+            "2026-12-21T07:20:56Z",
+            Some(&stale),
+        );
+        assert!(!is_newer);
+        assert!(!asset_replaced);
+        assert!(should_sync);
+    }
+
+    #[test]
+    fn local_newer_build_never_prompts_for_older_release() {
+        let marker = InstalledAssetMarker {
+            version: "2.2.6".to_string(),
+            asset_id: 914557152,
+            updated_at: "2026-12-21T07:20:56Z".to_string(),
+        };
+        let (is_newer, asset_replaced, should_sync) = evaluate_update_state(
+            "2.2.7",
+            "2.2.6",
+            Some(914557152),
+            "2026-12-21T07:20:56Z",
+            Some(&marker),
+        );
+        assert!(!is_newer);
+        assert!(!asset_replaced);
+        assert!(!should_sync);
+    }
+
+    #[test]
+    fn newer_remote_version_triggers_update() {
+        let marker = InstalledAssetMarker {
+            version: "2.2.6".to_string(),
+            asset_id: 914557152,
+            updated_at: "2026-12-21T07:20:56Z".to_string(),
+        };
+        let (is_newer, asset_replaced, should_sync) = evaluate_update_state(
+            "2.2.6",
+            "2.2.7",
+            Some(999999999),
+            "2026-12-23T10:00:00Z",
+            Some(&marker),
+        );
+        assert!(is_newer);
+        assert!(!asset_replaced);
+        assert!(!should_sync);
+    }
+
+    #[test]
+    fn rebuilt_same_version_asset_triggers_update_when_marker_matches_version() {
+        let marker = InstalledAssetMarker {
+            version: "2.2.6".to_string(),
+            asset_id: 914557152,
+            updated_at: "2026-12-21T07:20:56Z".to_string(),
+        };
+        let (is_newer, asset_replaced, should_sync) = evaluate_update_state(
+            "2.2.6",
+            "2.2.6",
+            Some(914559999),
+            "2026-12-22T12:00:00Z",
+            Some(&marker),
+        );
+        assert!(!is_newer);
+        assert!(asset_replaced);
+        assert!(!should_sync);
+    }
+
+    #[test]
+    fn local_opt_matches_tar_gz_asset() {
+        assert!(asset_matches_kind(
+            "Sora-Browser-2.2.6-linux-x86_64.tar.gz",
+            InstallKind::LinuxLocalOpt
+        ));
+        assert!(!asset_matches_kind(
+            "Sora-Browser-2.2.6-linux-amd64.deb",
+            InstallKind::LinuxLocalOpt
+        ));
+    }
 }

@@ -263,6 +263,8 @@ export const NORTHERN_LOCALES: Record<'sv' | 'no' | 'da' | 'fi' | 'pl' | 'cs', T
     bookmarksImportedDone: 'bokmärken importerade!',
     passwordsImportedDone: 'lösenord importerade!',
     importEmptyError: 'Inga giltiga poster hittades i filen.',
+    clearCookiesBtn: 'Rensa cookies',
+    cookiesClearedMsg: 'Alla webbläsarcookies har rensats.',
   },
   no: {
     newTab: 'Ny fane',
@@ -526,6 +528,8 @@ export const NORTHERN_LOCALES: Record<'sv' | 'no' | 'da' | 'fi' | 'pl' | 'cs', T
     bookmarksImportedDone: 'bokmerker importert!',
     passwordsImportedDone: 'passord importert!',
     importEmptyError: 'Ingen gyldige oppføringer funnet i filen.',
+    clearCookiesBtn: 'Tøm informasjonskapsler',
+    cookiesClearedMsg: 'Alle informasjonskapsler er slettet.',
   },
   da: {
     newTab: 'Ny fane',
@@ -789,6 +793,8 @@ export const NORTHERN_LOCALES: Record<'sv' | 'no' | 'da' | 'fi' | 'pl' | 'cs', T
     bookmarksImportedDone: 'bogmærker importeret!',
     passwordsImportedDone: 'adgangskoder importeret!',
     importEmptyError: 'Ingen gyldige poster fundet i filen.',
+    clearCookiesBtn: 'Ryd cookies',
+    cookiesClearedMsg: 'Alle browsercookies er blevet ryddet.',
   },
   fi: {
     newTab: 'Uusi välilehti',
@@ -1052,6 +1058,8 @@ export const NORTHERN_LOCALES: Record<'sv' | 'no' | 'da' | 'fi' | 'pl' | 'cs', T
     bookmarksImportedDone: 'kirjanmerkkiä tuotu!',
     passwordsImportedDone: 'salasanaa tuotu!',
     importEmptyError: 'Tiedostosta ei löytynyt kelvollisia merkintöjä.',
+    clearCookiesBtn: 'Tyhjennä evästeet',
+    cookiesClearedMsg: 'Kaikki selaimen evästeet tyhjennetty.',
   },
   pl: {
     newTab: 'Nowa karta',
@@ -1315,6 +1323,8 @@ export const NORTHERN_LOCALES: Record<'sv' | 'no' | 'da' | 'fi' | 'pl' | 'cs', T
     bookmarksImportedDone: 'zakładek zaimportowano!',
     passwordsImportedDone: 'haseł zaimportowano!',
     importEmptyError: 'Nie znaleziono prawidłowych wpisów w pliku.',
+    clearCookiesBtn: 'Wyczyść pliki cookie',
+    cookiesClearedMsg: 'Wszystkie pliki cookie zostały usunięte.',
   },
   cs: {
     newTab: 'Nová karta',
@@ -1578,5 +1588,7 @@ export const NORTHERN_LOCALES: Record<'sv' | 'no' | 'da' | 'fi' | 'pl' | 'cs', T
     bookmarksImportedDone: 'záložek importováno!',
     passwordsImportedDone: 'hesel importováno!',
     importEmptyError: 'V souboru nebyly nalezeny žádné platné záznamy.',
+    clearCookiesBtn: 'Vymazat soubory cookie',
+    cookiesClearedMsg: 'Všechny soubory cookie prohlížeče byly vymazány.',
   },
 };

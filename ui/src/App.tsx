@@ -258,6 +258,11 @@ function loadInitialTabsWithPinned(): BrowserTab[] {
 
 const LEGACY_DEFAULT_BOOKMARK_IDS = new Set(['bm-1', 'bm-2', 'bm-3', 'bm-4']);
 
+function isAutoImportFolder(folder: string): boolean {
+  const f = folder.trim();
+  return f.includes('İçe Aktarılan') || f === 'Imported';
+}
+
 function loadPersistedBookmarks(): BookmarkItem[] {
   if (typeof window === 'undefined') return INITIAL_BOOKMARKS;
   try {
@@ -265,7 +270,13 @@ function loadPersistedBookmarks(): BookmarkItem[] {
     if (!raw) return INITIAL_BOOKMARKS;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return INITIAL_BOOKMARKS;
-    return parsed.filter((item) => item && !LEGACY_DEFAULT_BOOKMARK_IDS.has(item.id));
+    return parsed
+      .filter((item) => item && !LEGACY_DEFAULT_BOOKMARK_IDS.has(item.id))
+      .map((item) =>
+        typeof item.folder === 'string' && isAutoImportFolder(item.folder)
+          ? { ...item, folder: 'Genel' }
+          : item
+      );
   } catch {
     return INITIAL_BOOKMARKS;
   }
@@ -278,7 +289,14 @@ function loadPersistedBookmarkFolders(): string[] {
     if (!raw) return DEFAULT_BOOKMARK_FOLDERS;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_BOOKMARK_FOLDERS;
-    return Array.from(new Set([...DEFAULT_BOOKMARK_FOLDERS, ...parsed.filter((x) => typeof x === 'string' && x.trim())]));
+    return Array.from(
+      new Set([
+        ...DEFAULT_BOOKMARK_FOLDERS,
+        ...parsed.filter(
+          (x): x is string => typeof x === 'string' && Boolean(x.trim()) && !isAutoImportFolder(x)
+        ),
+      ])
+    );
   } catch {
     return DEFAULT_BOOKMARK_FOLDERS;
   }
@@ -1017,7 +1035,7 @@ export const App: React.FC = () => {
   }, []);
 
   const handleCloseTab = useCallback(
-    (tabId: string) => {
+    (tabId: string, forceRemove = false) => {
       const target = tabs.find((t) => t.id === tabId);
       soraIpc.send({ domain: 'tab', payload: { action: 'close', tab_id: tabId } });
       setBlockedLogsByTab((prev) => {
@@ -1027,9 +1045,8 @@ export const App: React.FC = () => {
         return copy;
       });
 
-      // Pinned tabs behave like persistent tab-shortcuts: closing them unloads their webview
-      // to save RAM, without deleting the pinned entry (use Unpin to remove).
-      if (target?.pinned) {
+      // Pinned tabs stay intact unless explicitly removed via their × button / middle-click
+      if (target?.pinned && !forceRemove) {
         const regularTabs = tabs.filter((t) => !t.pinned);
         if (regularTabs.length === 0) {
           const freshTab = createFreshNewTab(activeWorkspace);
@@ -1399,7 +1416,7 @@ export const App: React.FC = () => {
       if (!Array.isArray(items) || items.length === 0) return;
       for (const item of items) {
         if (item.url && (item.url.startsWith('http://') || item.url.startsWith('https://'))) {
-          handleSaveBookmark(item.url, item.title || item.url, item.folder || 'İçe Aktarılanlar');
+          handleSaveBookmark(item.url, item.title || item.url, 'Genel');
         }
       }
     };

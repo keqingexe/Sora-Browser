@@ -669,6 +669,7 @@ impl SoraRuntime {
                         Err(err) => Err(err),
                     }
                 }
+                SettingsCommand::ClearCookies => Ok(json!({ "cleared": true })),
             },
 
             IpcCommand::Password(pw_cmd) => match pw_cmd {

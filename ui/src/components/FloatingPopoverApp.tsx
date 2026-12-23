@@ -288,56 +288,73 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
     const domain = pwPrompt?.domain || '';
     const items = pwPrompt?.items || [];
 
+    const compactHeader = (titleText: string) => (
+      <div className="flex items-center justify-between gap-2 px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="sora-accent-gradient flex h-7 w-7 shrink-0 items-center justify-center rounded-lg shadow-[0_4px_12px_-3px_var(--v-accent-glow)]">
+            <KeyRound className="h-3.5 w-3.5 text-white" />
+          </div>
+          <div className="min-w-0 leading-tight">
+            <div className="truncate text-[12px] font-semibold tracking-[-0.01em] text-[var(--v-text)]">
+              {titleText}
+            </div>
+            {domain && (
+              <div className="truncate text-[10px] text-[var(--v-muted)]">{domain}</div>
+            )}
+          </div>
+        </div>
+        <button
+          type="button"
+          title={t('laterBtn')}
+          onClick={closeCurrent}
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-[var(--v-muted)] transition-all hover:rotate-90 hover:bg-white/[0.12] hover:text-[var(--v-text)] active:scale-90"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      </div>
+    );
+
     if (mode === 'autofill') {
       const chosen = items[selectedPwIdx] || items[0];
       return (
         <motion.div
           key={`pw-autofill-${animKey}`}
-          initial={{ opacity: 0, scale: 0.96, y: -12 }}
+          initial={{ opacity: 0, scale: 0.96, y: -10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           transition={spring}
           className={shellClass}
         >
-          <PopHeader
-            icon={<KeyRound className="h-4 w-4 text-white" />}
-            title={t('autofillPromptTitle')}
-            subtitle={domain}
-            onClose={closeCurrent}
-            closeLabel={t('laterBtn')}
-          />
+          {compactHeader(t('autofillPromptTitle'))}
           <div className="h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
-          <div className="flex flex-1 flex-col justify-between px-4 py-3">
-            <div className="space-y-1.5 overflow-y-auto">
+          <div className="flex flex-1 flex-col justify-between px-3 py-2">
+            <div className="space-y-1 overflow-y-auto">
               {items.slice(0, 3).map((item, idx) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setSelectedPwIdx(idx)}
-                  className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition-all ${
+                  className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-left transition-all ${
                     idx === selectedPwIdx
                       ? 'border-[var(--v-accent-solid)] bg-white/[0.08]'
                       : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]'
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-xs font-medium text-[var(--v-text)]">
+                    <div className="truncate text-[11.5px] font-medium text-[var(--v-text)]">
                       {item.username || domain}
-                    </div>
-                    <div className="truncate font-mono text-[10px] text-[var(--v-muted)]">
-                      ••••••••••
                     </div>
                   </div>
                   {idx === selectedPwIdx && (
-                    <Check className="h-3.5 w-3.5 shrink-0 text-[var(--v-accent-to)]" />
+                    <Check className="h-3 w-3 shrink-0 text-[var(--v-accent-to)]" />
                   )}
                 </button>
               ))}
             </div>
-            <div className="mt-3 flex items-center justify-end gap-2">
+            <div className="mt-2 flex items-center justify-end gap-1.5">
               <button
                 type="button"
                 onClick={closeCurrent}
-                className="rounded-xl border border-white/12 bg-white/[0.05] px-3.5 py-1.5 text-xs font-medium text-[var(--v-muted)] transition-colors hover:bg-white/[0.1] hover:text-[var(--v-text)]"
+                className="rounded-lg border border-white/12 bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-[var(--v-muted)] transition-colors hover:bg-white/[0.1] hover:text-[var(--v-text)]"
               >
                 {t('laterBtn')}
               </button>
@@ -356,7 +373,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                     },
                   });
                 }}
-                className="sora-accent-gradient rounded-xl px-4 py-1.5 text-xs font-semibold text-white shadow-md transition-opacity hover:opacity-90 disabled:opacity-40"
+                className="sora-accent-gradient rounded-lg px-3 py-1 text-[11px] font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40"
               >
                 {t('autofillBtn')}
               </button>
@@ -369,58 +386,43 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
     return (
       <motion.div
         key={`pw-save-${animKey}`}
-        initial={{ opacity: 0, scale: 0.96, y: -12 }}
+        initial={{ opacity: 0, scale: 0.96, y: -10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={spring}
         className={shellClass}
       >
-        <PopHeader
-          icon={<KeyRound className="h-4 w-4 text-white" />}
-          title={t('savePasswordPromptTitle')}
-          subtitle={domain}
-          onClose={closeCurrent}
-          closeLabel={t('laterBtn')}
-        />
+        {compactHeader(t('savePasswordPromptTitle'))}
         <div className="h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
-        <div className="flex flex-1 flex-col justify-between gap-2.5 px-4 py-3">
-          <div className="space-y-2">
-            <div>
-              <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-[var(--v-muted)]">
-                {t('usernameLabel')}
-              </label>
+        <div className="flex flex-1 flex-col justify-between gap-2 px-3 py-2.5">
+          <div className="space-y-1.5">
+            <input
+              type="text"
+              value={pwUserInput}
+              onChange={(e) => setPwUserInput(e.target.value)}
+              placeholder={t('usernameLabel')}
+              className="w-full rounded-lg border border-white/12 bg-black/25 px-2.5 py-1.5 text-[11.5px] text-[var(--v-text)] outline-none focus:border-[var(--v-accent-solid)]"
+            />
+            <div className="flex items-center gap-1 rounded-lg border border-white/12 bg-black/25 px-2 py-0.5 focus-within:border-[var(--v-accent-solid)]">
               <input
-                type="text"
-                value={pwUserInput}
-                onChange={(e) => setPwUserInput(e.target.value)}
-                placeholder={t('vaultUserPlaceholder')}
-                className="w-full rounded-xl border border-white/12 bg-black/25 px-3 py-1.5 text-xs text-[var(--v-text)] outline-none focus:border-[var(--v-accent-solid)]"
+                type={pwVisible ? 'text' : 'password'}
+                value={pwPassInput}
+                onChange={(e) => setPwPassInput(e.target.value)}
+                placeholder={t('passwordLabel')}
+                className="min-w-0 flex-1 bg-transparent px-0.5 text-[11.5px] text-[var(--v-text)] outline-none"
+              />
+              <AnimatedEyeToggle
+                visible={pwVisible}
+                showLabel={t('showPasswordTooltip')}
+                hideLabel={t('hidePasswordTooltip')}
+                onClick={() => setPwVisible((v) => !v)}
               />
             </div>
-            <div>
-              <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-[var(--v-muted)]">
-                {t('passwordLabel')}
-              </label>
-              <div className="flex items-center gap-1 rounded-xl border border-white/12 bg-black/25 px-2 py-1 focus-within:border-[var(--v-accent-solid)]">
-                <input
-                  type={pwVisible ? 'text' : 'password'}
-                  value={pwPassInput}
-                  onChange={(e) => setPwPassInput(e.target.value)}
-                  className="min-w-0 flex-1 bg-transparent px-1 text-xs text-[var(--v-text)] outline-none"
-                />
-                <AnimatedEyeToggle
-                  visible={pwVisible}
-                  showLabel={t('showPasswordTooltip')}
-                  hideLabel={t('hidePasswordTooltip')}
-                  onClick={() => setPwVisible((v) => !v)}
-                />
-              </div>
-            </div>
           </div>
-          <div className="flex items-center justify-end gap-2 pt-1">
+          <div className="flex items-center justify-end gap-1.5">
             <button
               type="button"
               onClick={closeCurrent}
-              className="rounded-xl border border-white/12 bg-white/[0.05] px-3.5 py-1.5 text-xs font-medium text-[var(--v-muted)] transition-colors hover:bg-white/[0.1] hover:text-[var(--v-text)]"
+              className="rounded-lg border border-white/12 bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-[var(--v-muted)] transition-colors hover:bg-white/[0.1] hover:text-[var(--v-text)]"
             >
               {t('laterBtn')}
             </button>
@@ -441,11 +443,11 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                 setPwSavedDone(true);
                 setTimeout(() => closeCurrent(), 350);
               }}
-              className="sora-accent-gradient inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-semibold text-white shadow-md transition-opacity hover:opacity-90 disabled:opacity-40"
+              className="sora-accent-gradient inline-flex items-center gap-1 rounded-lg px-3 py-1 text-[11px] font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40"
             >
               {pwSavedDone ? (
                 <>
-                  <Check className="h-3.5 w-3.5" />
+                  <Check className="h-3 w-3" />
                   {t('savedBtn')}
                 </>
               ) : (

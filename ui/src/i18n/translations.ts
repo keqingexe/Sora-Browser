@@ -323,6 +323,8 @@ const TR_TRANSLATIONS: TranslationDict = {
   bookmarksImportedDone: 'yer imi içe aktarıldı!',
   passwordsImportedDone: 'şifre içe aktarıldı!',
   importEmptyError: 'Dosyada geçerli kayıt bulunamadı.',
+  clearCookiesBtn: 'Çerezleri Temizle',
+  cookiesClearedMsg: 'Tüm tarayıcı çerezleri temizlendi.',
 };
 
 const TRANSLATIONS: Record<LanguageCode, TranslationDict> = {
