@@ -2921,7 +2921,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "sora-app"
-version = "2.2.7"
+version = "2.3.1"
 dependencies = [
  "cef",
  "gtk",
@@ -2943,7 +2943,7 @@ dependencies = [
 
 [[package]]
 name = "sora-cef"
-version = "2.2.7"
+version = "2.3.1"
 dependencies = [
  "serde",
  "sora-ipc",
@@ -2953,7 +2953,7 @@ dependencies = [
 
 [[package]]
 name = "sora-extensions"
-version = "2.2.7"
+version = "2.3.1"
 dependencies = [
  "ring",
  "serde",
@@ -2964,14 +2964,14 @@ dependencies = [
 
 [[package]]
 name = "sora-ipc"
-version = "2.2.7"
+version = "2.3.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "sora-privacy"
-version = "2.2.7"
+version = "2.3.1"
 dependencies = [
  "adblock",
  "serde",
@@ -2979,7 +2979,7 @@ dependencies = [
 
 [[package]]
 name = "sora-storage"
-version = "2.2.7"
+version = "2.3.1"
 dependencies = [
  "directories",
  "psl",
@@ -2992,14 +2992,14 @@ dependencies = [
 
 [[package]]
 name = "sora-tabs"
-version = "2.2.7"
+version = "2.3.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "sora-updater"
-version = "2.2.7"
+version = "2.3.1"
 dependencies = [
  "ring",
  "serde",
