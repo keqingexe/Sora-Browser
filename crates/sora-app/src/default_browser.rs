@@ -361,19 +361,17 @@ pub fn send_os_notification(title: &str, body: &str) {
     }
     #[cfg(target_os = "windows")]
     {
-        let safe_title = title.replace('\'', " ");
-        let safe_body = body.replace('\'', " ");
-        let ps = format!(
-            "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; \
+        let ps = "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; \
              $template = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02); \
              $texts = $template.GetElementsByTagName('text'); \
-             $texts.Item(0).AppendChild($template.CreateTextNode('{safe_title}')) > $null; \
-             $texts.Item(1).AppendChild($template.CreateTextNode('{safe_body}')) > $null; \
+             $texts.Item(0).AppendChild($template.CreateTextNode($env:SORA_NOTIF_TITLE)) > $null; \
+             $texts.Item(1).AppendChild($template.CreateTextNode($env:SORA_NOTIF_BODY)) > $null; \
              $toast = [Windows.UI.Notifications.ToastNotification]::new($template); \
-             [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Sora Browser').Show($toast)"
-        );
+             [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Sora Browser').Show($toast)";
         let _ = Command::new("powershell")
-            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps])
+            .env("SORA_NOTIF_TITLE", title)
+            .env("SORA_NOTIF_BODY", body)
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", ps])
             .spawn();
     }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
@@ -422,12 +420,10 @@ pub fn pick_open_file(title: &str) -> Option<PathBuf> {
     }
     #[cfg(target_os = "windows")]
     {
-        let ps = format!(
-            "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = '{}'; if ($d.ShowDialog() -eq 'OK') {{ $d.FileName }}",
-            title.replace('\'', "")
-        );
+        let ps = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = $env:SORA_DLG_TITLE; if ($d.ShowDialog() -eq 'OK') { $d.FileName }";
         let out = Command::new("powershell")
-            .args(["-NoProfile", "-Command", &ps])
+            .env("SORA_DLG_TITLE", title)
+            .args(["-NoProfile", "-Command", ps])
             .output()
             .ok()?;
         let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -469,13 +465,11 @@ pub fn pick_save_file(title: &str, default_name: &str) -> Option<PathBuf> {
     }
     #[cfg(target_os = "windows")]
     {
-        let ps = format!(
-            "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.SaveFileDialog; $d.Title = '{}'; $d.FileName = '{}'; if ($d.ShowDialog() -eq 'OK') {{ $d.FileName }}",
-            title.replace('\'', ""),
-            default_name.replace('\'', "")
-        );
+        let ps = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.SaveFileDialog; $d.Title = $env:SORA_DLG_TITLE; $d.FileName = $env:SORA_DLG_NAME; if ($d.ShowDialog() -eq 'OK') { $d.FileName }";
         let out = Command::new("powershell")
-            .args(["-NoProfile", "-Command", &ps])
+            .env("SORA_DLG_TITLE", title)
+            .env("SORA_DLG_NAME", default_name)
+            .args(["-NoProfile", "-Command", ps])
             .output()
             .ok()?;
         let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -565,35 +559,7 @@ pub fn create_desktop_shortcut(url: &str, title: &str) -> Result<PathBuf, String
             }
         };
 
-        // Best-effort site favicon download so the desktop shortcut has the real website icon
-        let mut icon_value = "sora-browser".to_string();
-        if !host.is_empty() {
-            let icon_slug: String = host
-                .chars()
-                .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-                .collect();
-            let icons_dir = home_dir().join(".local/share/icons/hicolor/128x128/apps");
-            let _ = fs::create_dir_all(&icons_dir);
-            let icon_path = icons_dir.join(format!("sora-site-{icon_slug}.png"));
-            let favicon_url = format!("https://www.google.com/s2/favicons?domain={host}&sz=128");
-            if let Ok(status) = Command::new("curl")
-                .args([
-                    "-fsSL",
-                    "--max-time",
-                    "5",
-                    "-o",
-                    &icon_path.to_string_lossy(),
-                    &favicon_url,
-                ])
-                .status()
-            {
-                if status.success()
-                    && fs::metadata(&icon_path).map(|m| m.len() > 100).unwrap_or(false)
-                {
-                    icon_value = icon_path.to_string_lossy().to_string();
-                }
-            }
-        }
+        let icon_value = "sora-browser";
 
         let shortcut_path = desktop_dir.join(format!("{safe_file_stem}.desktop"));
         let safe_display: String = display_name
@@ -637,28 +603,26 @@ pub fn create_desktop_shortcut(url: &str, title: &str) -> Result<PathBuf, String
         let exe_path = env::current_exe()
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_else(|_| "sora-app.exe".to_string());
-        let ps_lnk = shortcut_path.to_string_lossy().replace('\'', "''");
-        let ps_exe = exe_path.replace('\'', "''");
-        let ps_url = trimmed_url
+        let safe_url: String = trimmed_url
             .chars()
             .filter(|c| !c.is_control() && *c != '"')
-            .collect::<String>()
-            .replace('\'', "''");
-        let ps_desc = display_name
+            .collect();
+        let safe_desc: String = display_name
             .chars()
             .filter(|c| !c.is_control())
-            .collect::<String>()
-            .replace('\'', "''");
-        let ps = format!(
-            "$ws = New-Object -ComObject WScript.Shell; \
-             $s = $ws.CreateShortcut('{ps_lnk}'); \
-             $s.TargetPath = '{ps_exe}'; \
-             $s.Arguments = '\"{ps_url}\"'; \
-             $s.Description = '{ps_desc} - Sora Browser'; \
-             $s.Save()"
-        );
+            .collect();
+        let ps = "$ws = New-Object -ComObject WScript.Shell; \
+             $s = $ws.CreateShortcut($env:SORA_SC_LNK); \
+             $s.TargetPath = $env:SORA_SC_EXE; \
+             $s.Arguments = '\"' + $env:SORA_SC_URL + '\"'; \
+             $s.Description = $env:SORA_SC_DESC + ' - Sora Browser'; \
+             $s.Save()";
         let status = Command::new("powershell")
-            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps])
+            .env("SORA_SC_LNK", shortcut_path.to_string_lossy().as_ref())
+            .env("SORA_SC_EXE", &exe_path)
+            .env("SORA_SC_URL", &safe_url)
+            .env("SORA_SC_DESC", &safe_desc)
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", ps])
             .status()
             .map_err(|e| format!("Failed to run PowerShell: {e}"))?;
         if status.success() {

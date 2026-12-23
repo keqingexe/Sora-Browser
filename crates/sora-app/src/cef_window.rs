@@ -209,6 +209,7 @@ struct CefAppState {
     download_callbacks: HashMap<String, DownloadItemCallback>,
     download_tab: HashMap<String, String>,
     last_download_emit: Option<Instant>,
+    pending_hid_requests: HashMap<String, String>,
 }
 
 impl Default for CefAppState {
@@ -246,6 +247,7 @@ impl Default for CefAppState {
             download_callbacks: HashMap::new(),
             download_tab: HashMap::new(),
             last_download_emit: None,
+            pending_hid_requests: HashMap::new(),
         }
     }
 }
@@ -510,11 +512,19 @@ fn normalize_cli_target(raw: &str) -> Option<String> {
     if clean.is_empty() || clean.starts_with('-') {
         return None;
     }
-    if is_external_web_url(clean) || clean.to_ascii_lowercase().starts_with("file://") {
+    if is_external_web_url(clean) {
+        return Some(clean.to_string());
+    }
+    if clean.to_ascii_lowercase().starts_with("file://") {
+        let stripped = &clean[7..];
+        if let Some(found) = crate::server::resolve_local_file_case_insensitive(stripped) {
+            crate::server::allow_local_file_path(&found);
+        }
         return Some(clean.to_string());
     }
     if let Some(found) = crate::server::resolve_local_file_case_insensitive(clean) {
         let abs = std::fs::canonicalize(&found).unwrap_or(found);
+        crate::server::allow_local_file_path(&abs);
         let s = abs.to_string_lossy().replace('\\', "/");
         if s.starts_with('/') {
             return Some(format!("file://{s}"));
@@ -814,7 +824,8 @@ fn show_floating_popover(kind: &str, dx: i32, dy: i32, w: i32, h: i32) {
         return;
     }
 
-    let url_str = format!("http://127.0.0.1:{port}/?popover={kind}");
+    let boot = crate::server::ui_bootstrap_secret();
+    let url_str = format!("http://127.0.0.1:{port}/?popover={kind}&ui_boot={boot}");
     let mut client = SoraUiClient::new();
     let u = CefString::from(url_str.as_str());
     let browser_settings = BrowserSettings {
@@ -972,20 +983,6 @@ fn cef_password_manager_script() -> &'static str {
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
-
-  window.__SORA_PW_FILL__ = function(username, password) {
-    var pair = findLoginPair();
-    if (!pair) return false;
-    if (pair.user && username) {
-      pair.user.focus();
-      setNativeValue(pair.user, username);
-    }
-    if (pair.pw && password) {
-      pair.pw.focus();
-      setNativeValue(pair.pw, password);
-    }
-    return true;
-  };
 
   var lastDetectedSig = '';
   var lastDetectedAt = 0;
@@ -1573,10 +1570,44 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     username,
                     password,
                 } => {
+                    let expected_domain = popover_state_lock()
+                        .lock()
+                        .ok()
+                        .and_then(|g| {
+                            g.get("password")
+                                .and_then(|p| p.get("domain"))
+                                .and_then(|d| d.as_str())
+                                .map(|s| s.to_string())
+                        })
+                        .unwrap_or_default();
                     hide_floating_popover();
                     let u_json = serde_json::to_string(&username).unwrap_or_else(|_| "\"\"".to_string());
                     let p_json = serde_json::to_string(&password).unwrap_or_else(|_| "\"\"".to_string());
-                    let js = format!("window.__SORA_PW_FILL__?.({u_json}, {p_json});");
+                    let js = format!(
+                        r#"(function(u, p) {{
+  function isVis(el) {{
+    if (!el || el.disabled || el.readOnly) return false;
+    var r = el.getBoundingClientRect();
+    return r.width >= 10 && r.height >= 10;
+  }}
+  function setVal(el, v) {{
+    var proto = window.HTMLInputElement && window.HTMLInputElement.prototype;
+    var desc = proto && Object.getOwnPropertyDescriptor(proto, 'value');
+    if (desc && desc.set) desc.set.call(el, v); else el.value = v;
+    el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+    el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+  }}
+  var all = Array.from(document.querySelectorAll('input')).filter(isVis);
+  var pw = all.find(function(e) {{ return (e.type || '').toLowerCase() === 'password'; }});
+  var user = all.find(function(e) {{
+    if (e === pw) return false;
+    var t = (e.type || 'text').toLowerCase();
+    return t === 'text' || t === 'email' || t === 'tel' || t === 'username' || t === '';
+  }});
+  if (user && u) {{ user.focus(); setVal(user, u); }}
+  if (pw && p) {{ pw.focus(); setVal(pw, p); }}
+}})({u_json}, {p_json});"#
+                    );
                     CEF_STATE.with(|c| {
                         let st = c.borrow();
                         let target = st
@@ -1585,9 +1616,18 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                             .or_else(|| st.tab_views.get(&st.active_tab_id));
                         if let Some(bv) = target {
                             if let Some(frame) = bv.browser().and_then(|b| b.main_frame()) {
-                                let code = CefString::from(js.as_str());
-                                let u = CefString::from("");
-                                frame.execute_java_script(Some(&code), Some(&u), 0);
+                                let live_url = CefString::from(&frame.url()).to_string();
+                                let live_host = extract_origin_host(&live_url);
+                                let secure_origin = live_url.starts_with("https://")
+                                    || is_local_dev_host(&live_host);
+                                let live_domain = sora_storage::extract_root_domain(&live_url);
+                                let domain_ok = !live_domain.is_empty()
+                                    && (expected_domain.is_empty() || live_domain == expected_domain);
+                                if secure_origin && domain_ok {
+                                    let code = CefString::from(js.as_str());
+                                    let u = CefString::from("");
+                                    frame.execute_java_script(Some(&code), Some(&u), 0);
+                                }
                             }
                         }
                     });
@@ -2056,25 +2096,39 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
             request_id,
             device_id,
         }) => {
+            let trusted_origin = CEF_STATE.with(|c| {
+                c.borrow_mut().pending_hid_requests.remove(&request_id)
+            });
             hide_floating_popover();
             std::thread::spawn(move || {
                 let found = crate::hid_bridge::list_hid_devices()
                     .into_iter()
                     .find(|d| d.id == device_id || d.dev_name == device_id);
-                if let Some(ref dev) = found {
-                    crate::hid_bridge::approve_hid_device(&dev.dev_name);
-                }
-                let req_json = serde_json::to_string(&request_id).unwrap_or_else(|_| "\"\"".to_string());
-                let dev_json = match found {
-                    Some(dev) => serde_json::to_string(&dev).unwrap_or_else(|_| "null".to_string()),
-                    None => "null".to_string(),
+                let dev_json = match (found, trusted_origin) {
+                    (Some(dev), Some(origin)) => {
+                        match crate::hid_bridge::approve_hid_device_for_origin(&origin, &dev.dev_name) {
+                            Ok(grant_token) => {
+                                let mut val = serde_json::to_value(&dev).unwrap_or(json!(null));
+                                if let Some(obj) = val.as_object_mut() {
+                                    obj.insert("grantToken".to_string(), json!(grant_token));
+                                }
+                                val.to_string()
+                            }
+                            Err(_) => "null".to_string(),
+                        }
+                    }
+                    _ => "null".to_string(),
                 };
+                let req_json = serde_json::to_string(&request_id).unwrap_or_else(|_| "\"\"".to_string());
                 let js = format!("window.__SORA_HID_RESOLVE__?.({req_json}, {dev_json});");
                 let mut task = CefActiveTabEvalTask::new(js);
                 let _ = cef::post_task(ThreadId::UI, Some(&mut task));
             });
         }
         IpcCommand::Device(DeviceCommand::Cancel { request_id }) => {
+            CEF_STATE.with(|c| {
+                c.borrow_mut().pending_hid_requests.remove(&request_id);
+            });
             hide_floating_popover();
             let req_json = serde_json::to_string(&request_id).unwrap_or_else(|_| "\"\"".to_string());
             let js = format!("window.__SORA_HID_RESOLVE__?.({req_json}, null);");
@@ -2151,11 +2205,12 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     st.downloads
                         .get(&download_id)
                         .map(|d| d.save_path.clone())
-                        .unwrap_or_else(|| download_id.clone())
                 });
-                std::thread::spawn(move || {
-                    reveal_in_file_manager(&path);
-                });
+                if let Some(path) = path {
+                    std::thread::spawn(move || {
+                        reveal_in_file_manager(&path);
+                    });
+                }
             }
             DownloadCommand::List => {
                 emit_downloads_snapshot(true);
@@ -2247,8 +2302,9 @@ wrap_app! {
                 ("disable-blink-features", Some("AutomationControlled")),
                 (
                     "disable-features",
-                    Some("Vulkan,WaylandColorManagement,GlicActor,ActorUi,ThirdPartyStoragePartitioning,TrackingProtection3pcd"),
+                    Some("Vulkan,WaylandColorManagement,GlicActor,ActorUi"),
                 ),
+                ("force-webrtc-ip-handling-policy", Some("default_public_interface_only")),
                 ("disable-background-mode", None),
             ];
             // Auto-detect Widevine CDM (UserData/WidevineCdm or system Chrome/Brave/Edge)
@@ -2279,7 +2335,7 @@ wrap_app! {
             }
             #[cfg(target_os = "linux")]
             {
-                let sandbox_enabled = std::env::var("SORA_ENABLE_SANDBOX").as_deref() == Ok("1");
+                let sandbox_enabled = std::env::var("SORA_NO_SANDBOX").as_deref() != Ok("1");
                 switches.push(("class", Some("sora-browser")));
                 if !sandbox_enabled {
                     switches.push(("no-sandbox", None));
@@ -2628,12 +2684,20 @@ fn is_local_dev_host(host: &str) -> bool {
     };
     bare == "localhost"
         || bare.ends_with(".localhost")
-        || bare.ends_with(".local")
         || bare == "127.0.0.1"
-        || bare == "0.0.0.0"
         || bare == "::1"
-        || bare.starts_with("192.168.")
-        || bare.starts_with("10.")
+}
+
+fn is_internal_ui_server_url(raw_url: &str, server_port: u16) -> bool {
+    let Ok(parsed) = url::Url::parse(raw_url) else {
+        return false;
+    };
+    let port = parsed.port_or_known_default().unwrap_or(0);
+    if port != server_port {
+        return false;
+    }
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+    host == "127.0.0.1" || host == "localhost" || host == "[::1]" || host == "::1"
 }
 
 fn is_sensitive_auth_url(url: &str) -> bool {
@@ -2667,10 +2731,12 @@ fn cef_webhid_bridge_script(server_port: u16) -> String {
   const pending = new Map();
   const grantedDevices = new Map();
 
-  async function hidPost(endpoint, payload) {{
+  async function hidPost(endpoint, payload, grantToken) {{
+    const headers = {{ 'Content-Type': 'application/json' }};
+    if (grantToken) headers['X-Sora-Hid-Token'] = grantToken;
     const res = await fetch(API + endpoint, {{
       method: 'POST',
-      headers: {{ 'Content-Type': 'application/json' }},
+      headers: headers,
       body: JSON.stringify(payload || {{}})
     }});
     return await res.json();
@@ -2680,6 +2746,7 @@ fn cef_webhid_bridge_script(server_port: u16) -> String {
     constructor(info) {{
       super();
       this._id = info.id;
+      this._grantToken = String(info.grantToken || '');
       this._info = info;
       this.opened = false;
       this.vendorId = Number(info.vendorId || 0);
@@ -2702,7 +2769,7 @@ fn cef_webhid_bridge_script(server_port: u16) -> String {
 
     async open() {{
       if (this.opened) return;
-      const res = await hidPost('/open', {{ deviceId: this._id }});
+      const res = await hidPost('/open', {{ deviceId: this._id }}, this._grantToken);
       if (!res.ok) {{
         throw new DOMException(res.error || 'Failed to open HID device', 'NotAllowedError');
       }}
@@ -2714,11 +2781,13 @@ fn cef_webhid_bridge_script(server_port: u16) -> String {
       this._stopPolling();
       if (!this.opened) return;
       this.opened = false;
-      try {{ await hidPost('/close', {{ deviceId: this._id }}); }} catch (_) {{}}
+      try {{ await hidPost('/close', {{ deviceId: this._id }}, this._grantToken); }} catch (_) {{}}
     }}
 
     async forget() {{
-      await this.close();
+      this._stopPolling();
+      this.opened = false;
+      try {{ await hidPost('/forget', {{ deviceId: this._id }}, this._grantToken); }} catch (_) {{}}
       grantedDevices.delete(this._id);
     }}
 
@@ -2727,7 +2796,7 @@ fn cef_webhid_bridge_script(server_port: u16) -> String {
       this._pollTimer = setInterval(async () => {{
         if (!this.opened) return;
         try {{
-          const res = await hidPost('/poll', {{ deviceId: this._id }});
+          const res = await hidPost('/poll', {{ deviceId: this._id }}, this._grantToken);
           if (res.ok && Array.isArray(res.reports)) {{
             for (const pkt of res.reports) {{
               const bytes = new Uint8Array(pkt.data || []);
@@ -2760,7 +2829,7 @@ fn cef_webhid_bridge_script(server_port: u16) -> String {
         deviceId: this._id,
         reportId: Number(reportId || 0),
         data: Array.from(view)
-      }});
+      }}, this._grantToken);
       if (!res.ok) throw new DOMException(res.error || 'sendReport failed', 'NotAllowedError');
     }}
 
@@ -2772,7 +2841,7 @@ fn cef_webhid_bridge_script(server_port: u16) -> String {
         deviceId: this._id,
         reportId: Number(reportId || 0),
         data: Array.from(view)
-      }});
+      }}, this._grantToken);
       if (!res.ok) throw new DOMException(res.error || 'sendFeatureReport failed', 'NotAllowedError');
     }}
 
@@ -2780,7 +2849,7 @@ fn cef_webhid_bridge_script(server_port: u16) -> String {
       const res = await hidPost('/recv-feature', {{
         deviceId: this._id,
         reportId: Number(reportId || 0)
-      }});
+      }}, this._grantToken);
       if (!res.ok) throw new DOMException(res.error || 'receiveFeatureReport failed', 'NotAllowedError');
       const bytes = new Uint8Array(res.data || []);
       return new DataView(bytes.buffer);
@@ -3138,24 +3207,36 @@ wrap_display_handler! {
             };
             let msg = msg_cef.to_string();
             if let Some(payload_raw) = msg.strip_prefix("__SORA_HID_REQUEST__:") {
+                let trusted_url = browser
+                    .and_then(|b| b.main_frame())
+                    .map(|f| CefString::from(&f.url()).to_string())
+                    .unwrap_or_default();
+                let trusted_origin = crate::hid_bridge::normalize_hid_origin(&trusted_url);
+                if trusted_origin.is_empty() {
+                    return 1;
+                }
                 if let Ok(v) = serde_json::from_str::<Value>(payload_raw) {
                     let request_id = v
                         .get("requestId")
                         .and_then(|x| x.as_str())
                         .unwrap_or("")
                         .to_string();
-                    let origin = v
-                        .get("origin")
-                        .and_then(|x| x.as_str())
-                        .unwrap_or("")
-                        .to_string();
+                    if request_id.is_empty() {
+                        return 1;
+                    }
                     let filters = v.get("filters").cloned().unwrap_or(json!([]));
+                    CEF_STATE.with(|c| {
+                        if let Ok(mut st) = c.try_borrow_mut() {
+                            st.pending_hid_requests
+                                .insert(request_id.clone(), trusted_origin.clone());
+                        }
+                    });
                     std::thread::spawn(move || {
                         let devices = crate::hid_bridge::list_hid_devices();
                         let req_payload = json!({
                             "type": "hid-chooser-open",
                             "requestId": request_id,
-                            "origin": origin,
+                            "origin": trusted_origin,
                             "filters": filters,
                             "devices": devices
                         });
@@ -3166,50 +3247,9 @@ wrap_display_handler! {
                 }
                 return 1;
             }
-            if let Some(origin) = msg.strip_prefix("__SORA_NOTIFY_PERM__:") {
-                let host = extract_origin_host(origin.trim());
-                // NEVER override an explicit "denied" permission back to "granted"!
-                if host.is_empty() || lookup_notification_permission(&host) == "denied" {
-                    return 1;
-                }
-                let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
-                if let Some(rt) = rt {
-                    std::thread::spawn(move || {
-                        let mut is_denied = false;
-                        if let Ok(val) = rt.dispatch(IpcCommand::Settings(
-                            SettingsCommand::GetNotificationPermissions,
-                        )) {
-                            if let Some(arr) = val.get("sites").and_then(|s| s.as_array()) {
-                                for item in arr {
-                                    let o = item.get("origin").and_then(|x| x.as_str()).unwrap_or("");
-                                    let p = item.get("permission").and_then(|x| x.as_str()).unwrap_or("");
-                                    if extract_origin_host(o) == host && p == "denied" {
-                                        is_denied = true;
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                        if is_denied {
-                            return;
-                        }
-                        let _ = rt.dispatch(IpcCommand::Settings(
-                            SettingsCommand::SetNotificationPermission {
-                                origin: host,
-                                permission: "granted".to_string(),
-                            },
-                        ));
-                        if let Ok(val) = rt.dispatch(IpcCommand::Settings(
-                            SettingsCommand::GetNotificationPermissions,
-                        )) {
-                            let sites = val.get("sites").cloned().unwrap_or(json!([]));
-                            emit_cef_ui_event(
-                                "ui",
-                                json!({ "type": "notification-permissions-data", "sites": sites }),
-                            );
-                        }
-                    });
-                }
+            if msg.starts_with("__SORA_NOTIFY_PERM__:") {
+                // Never auto-grant notification permissions from untrusted page console messages.
+                // Users manage notification permissions explicitly in Settings.
                 return 1;
             }
             if let Some(_payload_raw) = msg.strip_prefix("__SORA_PW_DETECT__:") {
@@ -3218,6 +3258,8 @@ wrap_display_handler! {
                     .and_then(|b| b.main_frame())
                     .map(|f| CefString::from(&f.url()).to_string())
                     .unwrap_or_default();
+                let host = extract_origin_host(&trusted_url);
+                let secure_origin = trusted_url.starts_with("https://") || is_local_dev_host(&host);
                 let domain = sora_storage::extract_root_domain(&trusted_url);
                 let is_active = CEF_STATE.with(|c| {
                     let Ok(st) = c.try_borrow() else {
@@ -3227,7 +3269,7 @@ wrap_display_handler! {
                         && !st.overlay_focused
                         && st.popover_kind.as_deref() != Some("password")
                 });
-                if is_active && !domain.is_empty() && is_external_web_url(&trusted_url) {
+                if is_active && secure_origin && !domain.is_empty() && is_external_web_url(&trusted_url) {
                     if let Ok(storage) = sora_storage::SqliteStorage::open_default() {
                         if let Ok(items) = storage.find_passwords_for_domain(&domain) {
                             if !items.is_empty() {
@@ -3264,38 +3306,50 @@ wrap_display_handler! {
                     .and_then(|b| b.main_frame())
                     .map(|f| CefString::from(&f.url()).to_string())
                     .unwrap_or_default();
-                if let Ok(v) = serde_json::from_str::<Value>(payload_raw) {
-                    let url = trusted_url;
-                    let username = v.get("username").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
-                    let password = v.get("password").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                    let domain = sora_storage::extract_root_domain(&url);
-                    if !domain.is_empty() && !password.is_empty() {
-                        let already_saved = sora_storage::SqliteStorage::open_default()
-                            .ok()
-                            .and_then(|s| s.find_passwords_for_domain(&domain).ok())
-                            .map(|items| {
-                                items
-                                    .iter()
-                                    .any(|r| r.username == username && r.password == password)
-                            })
-                            .unwrap_or(false);
-                        if !already_saved {
-                            if let Ok(mut g) = popover_state_lock().lock() {
-                                g["password"] = json!({
-                                    "mode": "save",
-                                    "tabId": self.tab_id,
-                                    "domain": domain,
-                                    "username": username,
-                                    "password": password
-                                });
+                let host = extract_origin_host(&trusted_url);
+                let secure_origin = trusted_url.starts_with("https://") || is_local_dev_host(&host);
+                if secure_origin {
+                    if let Ok(v) = serde_json::from_str::<Value>(payload_raw) {
+                        let url = trusted_url;
+                        let username = v.get("username").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+                        let password = v.get("password").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                        let domain = sora_storage::extract_root_domain(&url);
+                        if !domain.is_empty() && !password.is_empty() {
+                            let already_saved = sora_storage::SqliteStorage::open_default()
+                                .ok()
+                                .and_then(|s| s.find_passwords_for_domain(&domain).ok())
+                                .map(|items| {
+                                    items
+                                        .iter()
+                                        .any(|r| r.username == username && r.password == password)
+                                })
+                                .unwrap_or(false);
+                            if !already_saved {
+                                if let Ok(mut g) = popover_state_lock().lock() {
+                                    g["password"] = json!({
+                                        "mode": "save",
+                                        "tabId": self.tab_id,
+                                        "domain": domain,
+                                        "username": username,
+                                        "password": password
+                                    });
+                                }
+                                show_password_popover_at_top(196);
                             }
-                            show_password_popover_at_top(196);
                         }
                     }
                 }
                 return 1;
             }
             if let Some(payload_raw) = msg.strip_prefix("__SORA_NOTIFY__:") {
+                let trusted_url = browser
+                    .and_then(|b| b.main_frame())
+                    .map(|f| CefString::from(&f.url()).to_string())
+                    .unwrap_or_default();
+                let host = extract_origin_host(&trusted_url);
+                if host.is_empty() || lookup_notification_permission(&trusted_url) != "granted" {
+                    return 1;
+                }
                 if let Ok(v) = serde_json::from_str::<Value>(payload_raw) {
                     let is_user_looking_at_tab = CEF_STATE.with(|c| {
                         let st = c.borrow();
@@ -3310,61 +3364,11 @@ wrap_display_handler! {
                     if is_user_looking_at_tab {
                         return 1;
                     }
-                    let origin = v.get("origin").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                    let host = extract_origin_host(&origin);
-                    if !host.is_empty() && lookup_notification_permission(&host) == "denied" {
-                        return 1;
-                    }
                     let title = v.get("title").and_then(|x| x.as_str()).unwrap_or("Sora Browser").to_string();
                     let body = v.get("body").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                    let rt = CEF_STATE.with(|c| c.borrow().runtime.clone());
                     std::thread::spawn(move || {
-                        let mut blocked = false;
-                        if let Some(ref rt) = rt {
-                            if let Ok(val) = rt.dispatch(IpcCommand::Settings(
-                                SettingsCommand::GetNotificationPermissions,
-                            )) {
-                                if let Some(arr) = val.get("sites").and_then(|s| s.as_array()) {
-                                    let mut found = false;
-                                    for item in arr {
-                                        let o = item.get("origin").and_then(|x| x.as_str()).unwrap_or("");
-                                        let p = item.get("permission").and_then(|x| x.as_str()).unwrap_or("");
-                                        if !host.is_empty() && extract_origin_host(o) == host {
-                                            found = true;
-                                            if p == "denied" {
-                                                blocked = true;
-                                            }
-                                            break;
-                                        }
-                                    }
-                                    if !found && !host.is_empty() {
-                                        let _ = rt.dispatch(IpcCommand::Settings(
-                                            SettingsCommand::SetNotificationPermission {
-                                                origin: host.clone(),
-                                                permission: "granted".to_string(),
-                                            },
-                                        ));
-                                        if let Ok(updated) = rt.dispatch(IpcCommand::Settings(
-                                            SettingsCommand::GetNotificationPermissions,
-                                        )) {
-                                            let sites = updated.get("sites").cloned().unwrap_or(json!([]));
-                                            emit_cef_ui_event(
-                                                "ui",
-                                                json!({ "type": "notification-permissions-data", "sites": sites }),
-                                            );
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if !blocked {
-                            let display_title = if host.is_empty() {
-                                title
-                            } else {
-                                format!("{title} · {host}")
-                            };
-                            trigger_browser_notification(&display_title, &body);
-                        }
+                        let display_title = format!("{title} · {host}");
+                        trigger_browser_notification(&display_title, &body);
                     });
                 }
                 return 1;
@@ -3576,8 +3580,8 @@ wrap_permission_handler! {
                 .map(|s| s.to_string())
                 .unwrap_or_default();
             let host = extract_origin_host(&origin);
-            let allowed = is_local_dev_host(&host)
-                || sora_storage::SqliteStorage::open_default()
+            let allowed = !host.is_empty()
+                && sora_storage::SqliteStorage::open_default()
                     .ok()
                     .and_then(|s| s.get_permission(&host, "media").ok().flatten())
                     .unwrap_or(false);
@@ -3614,15 +3618,19 @@ wrap_permission_handler! {
                 }
                 return 1;
             }
-            let host = extract_origin_host(&origin_raw);
-            if is_local_dev_host(&host) {
-                cb.cont(PermissionRequestResult::ACCEPT);
-            } else {
-                cb.cont(PermissionRequestResult::DENY);
-            }
+            cb.cont(PermissionRequestResult::DENY);
             1
         }
     }
+}
+
+fn is_dangerous_download_filename(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    const DANGEROUS_EXTS: &[&str] = &[
+        ".appimage", ".sh", ".bash", ".zsh", ".desktop", ".crx", ".deb", ".rpm",
+        ".exe", ".msi", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".jar", ".run", ".bin", ".elf",
+    ];
+    DANGEROUS_EXTS.iter().any(|ext| lower.ends_with(ext))
 }
 
 wrap_download_handler! {
@@ -3682,6 +3690,7 @@ wrap_download_handler! {
             let target_str = target_path.to_string_lossy().to_string();
 
             let notify_name = final_filename.clone();
+            let show_dialog = if is_dangerous_download_filename(&final_filename) { 1 } else { 0 };
 
             CEF_STATE.with(|cell| {
                 let Ok(mut st) = cell.try_borrow_mut() else {
@@ -3707,7 +3716,7 @@ wrap_download_handler! {
             });
 
             let cef_target = CefString::from(target_str.as_str());
-            cb.cont(Some(&cef_target), 0);
+            cb.cont(Some(&cef_target), show_dialog);
             emit_downloads_snapshot(true);
             std::thread::spawn(move || {
                 trigger_browser_notification("İndirme Başladı", &notify_name);
@@ -3828,6 +3837,8 @@ wrap_download_handler! {
     }
 }
 
+static INTERNAL_SERVER_PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(47921);
+
 wrap_resource_request_handler! {
     struct SoraTabResourceRequestHandler {
         tab_id: String,
@@ -3845,6 +3856,15 @@ wrap_resource_request_handler! {
                 return ReturnValue::CONTINUE;
             };
             let req_url = CefString::from(&req.url()).to_string();
+            let port = INTERNAL_SERVER_PORT.load(std::sync::atomic::Ordering::Relaxed);
+            if is_internal_ui_server_url(&req_url, port) {
+                let is_hid = url::Url::parse(&req_url)
+                    .map(|u| u.path().starts_with("/api/hid/"))
+                    .unwrap_or(false);
+                if !is_hid {
+                    return ReturnValue::CANCEL;
+                }
+            }
             if req.resource_type() == ResourceType::MAIN_FRAME {
                 return ReturnValue::CONTINUE;
             }
@@ -4259,6 +4279,42 @@ wrap_request_handler! {
     }
 
     impl RequestHandler {
+        fn on_before_browse(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _user_gesture: i32,
+            _is_redirect: i32,
+        ) -> i32 {
+            let Some(req) = request else {
+                return 0;
+            };
+            let url = CefString::from(&req.url()).to_string();
+            let port = INTERNAL_SERVER_PORT.load(std::sync::atomic::Ordering::Relaxed);
+            if is_internal_ui_server_url(&url, port) {
+                return 1;
+            }
+            if url.starts_with("http://") {
+                let host = extract_origin_host(&url);
+                let https_upgrade = cef_shield_cfg()
+                    .lock()
+                    .map(|g| g.https_upgrade)
+                    .unwrap_or(false);
+                if https_upgrade && !host.is_empty() && !is_local_dev_host(&host) {
+                    if let Some(f) = frame {
+                        if f.is_main() != 0 {
+                            let upgraded = format!("https://{}", &url[7..]);
+                            let u = CefString::from(upgraded.as_str());
+                            f.load_url(Some(&u));
+                            return 1;
+                        }
+                    }
+                }
+            }
+            0
+        }
+
         fn on_certificate_error(
             &self,
             _browser: Option<&mut Browser>,
@@ -4469,7 +4525,8 @@ wrap_window_delegate! {
                 });
                 // Pre-create popover_view hidden at the very top Z-order so opening/closing
                 // popovers NEVER triggers add_child_view / FillLayout or shifts the web page!
-                let pop_url = format!("http://127.0.0.1:{port}/?popover=media");
+                let boot = crate::server::ui_bootstrap_secret();
+                let pop_url = format!("http://127.0.0.1:{port}/?popover=media&ui_boot={boot}");
                 let mut pop_client = SoraUiClient::new();
                 let u = CefString::from(pop_url.as_str());
                 let pop_settings = BrowserSettings {
@@ -4627,7 +4684,7 @@ pub fn run_cef_main() -> Result<(), String> {
 
     let is_incognito = std::env::args().any(|a| a == "--incognito")
         || std::env::var("SORA_INCOGNITO").as_deref() == Ok("1");
-    let sandbox_enabled = std::env::var("SORA_ENABLE_SANDBOX").as_deref() == Ok("1");
+    let sandbox_enabled = std::env::var("SORA_NO_SANDBOX").as_deref() != Ok("1");
 
     // 2. Main Browser Process: boot Sora Rust runtime + embedded React UI server with CEF IPC hook
     let (runtime_handle, info) = RuntimeHandle::spawn(is_incognito)?;
@@ -4641,13 +4698,15 @@ pub fn run_cef_main() -> Result<(), String> {
     });
 
     let port = server::spawn_embedded_server_with_hook(runtime_handle.clone(), Some(hook), true)?;
+    INTERNAL_SERVER_PORT.store(port, std::sync::atomic::Ordering::Relaxed);
     CEF_STATE.with(|c| {
         c.borrow_mut().server_port = port;
     });
+    let boot = server::ui_bootstrap_secret();
     let embedded_url = if is_incognito {
-        format!("http://127.0.0.1:{port}/?incognito=1")
+        format!("http://127.0.0.1:{port}/?incognito=1&ui_boot={boot}")
     } else {
-        format!("http://127.0.0.1:{port}/")
+        format!("http://127.0.0.1:{port}/?ui_boot={boot}")
     };
 
     // Background auto-hibernation sweeper (every 60s, sleeps tabs idle >= 15 min)
@@ -4663,7 +4722,7 @@ pub fn run_cef_main() -> Result<(), String> {
     println!("  Sora Browser — Native Rust + CEF 144 Chromium Core");
     println!("  • Active Engine : Real CEF (libcef) GPU Accelerated");
     println!("  • Profile Dir   : {}", info.cache_dir);
-    println!("  • Embedded UI   : {embedded_url}");
+    println!("  • Embedded UI   : http://127.0.0.1:{port}/");
     println!("============================================================");
 
     // If launched with an external URL or local file (e.g. from xdg-open / "Open With Sora Browser" for .pdf/.docx),
