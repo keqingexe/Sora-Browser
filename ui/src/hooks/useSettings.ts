@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { getLogoForTheme } from '../components/MagpieLogo';
 import { magpieIpc } from '../ipc/magpieBridge';
 import type { MagpieSettings } from '../types/browser';
 
@@ -35,6 +36,22 @@ export function useSettings() {
   const [settings, setSettings] = useState<MagpieSettings>(loadSettings);
 
   useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY || !e.newValue) return;
+      try {
+        const parsed = JSON.parse(e.newValue);
+        if (parsed && typeof parsed === 'object') {
+          setSettings({ ...DEFAULT_SETTINGS, ...parsed });
+        }
+      } catch {
+        // Ignore malformed storage events
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
+
+  useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
     } catch {
@@ -43,12 +60,17 @@ export function useSettings() {
 
     if (typeof document !== 'undefined') {
       document.documentElement.dataset.theme = settings.theme;
+      const faviconEl = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+      if (faviconEl) {
+        faviconEl.href = getLogoForTheme(settings.theme);
+      }
     }
 
     magpieIpc.send({
       domain: 'settings',
       payload: {
         action: 'apply',
+        theme: settings.theme,
         httpsOnly: settings.httpsOnly,
         webrtcProtection: settings.webrtcProtection,
         blockThirdPartyCookies: settings.blockThirdPartyCookies,

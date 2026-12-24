@@ -279,7 +279,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       }}
                       className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2 text-left transition-colors ${
                         isSelected
-                          ? 'bg-gradient-to-r from-[#FF5E5B]/25 to-[#FF9966]/20 text-[var(--v-text)] border border-[var(--v-accent-border)]'
+                          ? 'bg-[var(--v-accent-soft)] text-[var(--v-text)] border border-[var(--v-accent-border)]'
                           : 'text-[var(--v-muted)] border border-transparent hover:bg-white/[0.05] hover:text-[var(--v-text)]'
                       }`}
                     >

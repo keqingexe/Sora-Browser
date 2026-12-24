@@ -90,7 +90,7 @@ export const ControlBar: React.FC<ControlBarProps> = ({
           disabled={!canGoForward}
           onClick={onForward}
           title="İleri"
-          className="flex h-[34px] w-[34px] items-center justify-center rounded-lg text-[#F2EFE9] transition-colors hover:bg-[#2C282E] disabled:opacity-30 disabled:hover:bg-transparent"
+          className="flex h-[34px] w-[34px] items-center justify-center rounded-lg text-[var(--v-text)] transition-colors hover:bg-white/[0.08] disabled:opacity-30 disabled:hover:bg-transparent"
         >
           <ArrowRight className="h-[17px] w-[17px]" />
         </button>
@@ -98,20 +98,20 @@ export const ControlBar: React.FC<ControlBarProps> = ({
         <button
           onClick={onReload}
           title={activeTab.isLoading ? 'Durdur' : 'Yenile'}
-          className="flex h-[34px] w-[34px] items-center justify-center rounded-lg text-[#F2EFE9] transition-colors hover:bg-[#2C282E]"
+          className="flex h-[34px] w-[34px] items-center justify-center rounded-lg text-[var(--v-text)] transition-colors hover:bg-white/[0.08]"
         >
           {activeTab.isLoading ? (
-            <X className="h-[17px] w-[17px] text-[#C5A059]" />
+            <X className="h-[17px] w-[17px] text-[var(--v-accent-solid)]" />
           ) : (
             <RotateCw className="h-4 w-4" />
           )}
         </button>
       </div>
 
-      {/* Center: Firefox-Style Clean Address Bar (max-w-3xl flex-1, 38px height, #181619) */}
+      {/* Center: Clean Address Bar */}
       <form
         onSubmit={handleSubmit}
-        className="mx-auto flex h-[38px] max-w-3xl flex-1 items-center gap-2 rounded-lg border border-white/[0.07] bg-[#181619] px-2.5 transition-colors focus-within:border-[#C5A059]/70"
+        className="mx-auto flex h-[38px] max-w-3xl flex-1 items-center gap-2 rounded-lg border border-white/[0.07] bg-[var(--v-input-bg)] px-2.5 transition-colors focus-within:border-[var(--v-accent-border)]"
       >
         <button
           type="button"
@@ -121,8 +121,8 @@ export const ControlBar: React.FC<ControlBarProps> = ({
               ? `Gizlilik Kalkanı Aktif (${blockedTrackers} izleyici engellendi)`
               : 'Gizlilik Kalkanı Kapalı'
           }
-          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-[#2C282E] ${
-            shieldEnabled ? 'text-[#C5A059]' : 'text-[#9E9791]'
+          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-white/[0.08] ${
+            shieldEnabled ? 'text-[var(--v-accent-solid)]' : 'text-[var(--v-muted)]'
           }`}
         >
           {shieldEnabled ? <Shield className="h-4 w-4" /> : <ShieldOff className="h-4 w-4" />}
@@ -134,15 +134,15 @@ export const ControlBar: React.FC<ControlBarProps> = ({
           onChange={(e) => setInputValue(e.target.value)}
           onFocus={(e) => e.currentTarget.select()}
           placeholder="Ara veya adres girin..."
-          className="w-full bg-transparent text-[14px] text-[#F2EFE9] placeholder-[#9E9791] outline-none"
+          className="w-full bg-transparent text-[14px] text-[var(--v-text)] placeholder-[var(--v-muted)] outline-none"
         />
 
         <button
           type="button"
           onClick={onToggleMedia}
           title="Medya & Ses Kontrolleri"
-          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-[#2C282E] ${
-            mediaOpen || activeTab.isAudible ? 'text-[#C5A059]' : 'text-[#9E9791]'
+          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-white/[0.08] ${
+            mediaOpen || activeTab.isAudible ? 'text-[var(--v-accent-solid)]' : 'text-[var(--v-muted)]'
           }`}
         >
           <Headphones className="h-4 w-4" />
@@ -152,11 +152,11 @@ export const ControlBar: React.FC<ControlBarProps> = ({
           type="button"
           onClick={onToggleBookmark}
           title={isBookmarked ? 'Yer İmlerinden Kaldır' : 'Yer İmlerine Ekle'}
-          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-[#2C282E] ${
-            isBookmarked ? 'text-[#C5A059]' : 'text-[#9E9791]'
+          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-white/[0.08] ${
+            isBookmarked ? 'text-[var(--v-accent-solid)]' : 'text-[var(--v-muted)]'
           }`}
         >
-          <Star className={`h-4 w-4 ${isBookmarked ? 'fill-[#C5A059]' : ''}`} />
+          <Star className={`h-4 w-4 ${isBookmarked ? 'fill-[var(--v-accent-solid)]' : ''}`} />
         </button>
       </form>
 
@@ -167,8 +167,8 @@ export const ControlBar: React.FC<ControlBarProps> = ({
           title="Yer İmleri"
           className={`flex h-[34px] w-[34px] items-center justify-center rounded-lg transition-colors ${
             bookmarksOpen
-              ? 'bg-[#7A2035] text-[#F2EFE9]'
-              : 'text-[#F2EFE9] hover:bg-[#2C282E]'
+              ? 'bg-[var(--v-accent-soft)] text-[var(--v-text)]'
+              : 'text-[var(--v-text)] hover:bg-white/[0.08]'
           }`}
         >
           <Bookmark className="h-[17px] w-[17px]" />
@@ -179,8 +179,8 @@ export const ControlBar: React.FC<ControlBarProps> = ({
           title="İndirmeler"
           className={`flex h-[34px] w-[34px] items-center justify-center rounded-lg transition-colors ${
             downloadsOpen
-              ? 'bg-[#7A2035] text-[#F2EFE9]'
-              : 'text-[#F2EFE9] hover:bg-[#2C282E]'
+              ? 'bg-[var(--v-accent-soft)] text-[var(--v-text)]'
+              : 'text-[var(--v-text)] hover:bg-white/[0.08]'
           }`}
         >
           <Download className="h-[17px] w-[17px]" />
@@ -189,7 +189,7 @@ export const ControlBar: React.FC<ControlBarProps> = ({
         <button
           onClick={onOpenExtensions}
           title="Eklentiler"
-          className="flex h-[34px] w-[34px] items-center justify-center rounded-lg text-[#F2EFE9] transition-colors hover:bg-[#2C282E]"
+          className="flex h-[34px] w-[34px] items-center justify-center rounded-lg text-[var(--v-text)] transition-colors hover:bg-white/[0.08]"
         >
           <Puzzle className="h-[17px] w-[17px]" />
         </button>
@@ -197,7 +197,7 @@ export const ControlBar: React.FC<ControlBarProps> = ({
         <button
           onClick={onOpenMenu}
           title="Menü & Ayarlar"
-          className="flex h-[34px] w-[34px] items-center justify-center rounded-lg text-[#F2EFE9] transition-colors hover:bg-[#2C282E]"
+          className="flex h-[34px] w-[34px] items-center justify-center rounded-lg text-[var(--v-text)] transition-colors hover:bg-white/[0.08]"
         >
           <Menu className="h-[18px] w-[18px]" />
         </button>
@@ -213,7 +213,7 @@ export const ControlBar: React.FC<ControlBarProps> = ({
               animate={{ width: `${Math.min(activeTab.loadProgress, 100)}%`, opacity: 1 }}
               exit={{ opacity: 0, transition: { duration: 0.25 } }}
               transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-              className="h-full bg-gradient-to-r from-[#7A2035] to-[#C5A059]"
+              className="h-full magpie-accent-gradient"
             />
           )}
         </AnimatePresence>

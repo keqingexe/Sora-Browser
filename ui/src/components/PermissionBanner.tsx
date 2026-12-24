@@ -48,7 +48,7 @@ export const PermissionBanner: React.FC<PermissionBannerProps> = ({ request, onR
               type="checkbox"
               checked={remember}
               onChange={(e) => setRemember(e.target.checked)}
-              className="accent-[#FF5E5B]"
+              className="accent-[var(--v-accent-solid)]"
             />
             Bu site için kararımı hatırla
           </label>
@@ -62,7 +62,7 @@ export const PermissionBanner: React.FC<PermissionBannerProps> = ({ request, onR
             </button>
             <button
               onClick={() => onRespond(request.requestId, true, remember)}
-              className="rounded-lg magpie-accent-gradient px-3 py-1.5 text-xs font-semibold text-white shadow-md shadow-[#FF5E5B]/25 transition-opacity hover:opacity-90"
+              className="rounded-lg magpie-accent-gradient px-3 py-1.5 text-xs font-semibold shadow-md shadow-[var(--v-accent-glow)] transition-opacity hover:opacity-90"
             >
               İzin Ver
             </button>

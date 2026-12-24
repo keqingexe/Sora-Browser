@@ -2,16 +2,15 @@ import React from 'react';
 import { Reorder } from 'framer-motion';
 import {
   Copy,
-  Globe,
   Minus,
   Plus,
-  Sparkles,
   Square,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { MagpieLogo } from './MagpieLogo';
+import { SiteFavicon } from './SiteFavicon';
 import type { BrowserTab, WindowState } from '../types/browser';
 
 interface TopTabBarProps {
@@ -28,38 +27,6 @@ interface TopTabBarProps {
   onToggleMaximize: () => void;
   onClose: () => void;
 }
-
-const TabFavicon: React.FC<{ url: string; isActive: boolean }> = ({ url, isActive }) => {
-  if (url.startsWith('magpie://')) {
-    return (
-      <Sparkles
-        className={`h-4 w-4 shrink-0 ${isActive ? 'text-[#C5A059]' : 'text-[#9E9791]'}`}
-      />
-    );
-  }
-
-  let hostname = '';
-  try {
-    hostname = new URL(url).hostname;
-  } catch {
-    hostname = '';
-  }
-
-  if (!hostname) {
-    return (
-      <Globe
-        className={`h-4 w-4 shrink-0 ${isActive ? 'text-[#F2EFE9]' : 'text-[#9E9791]'}`}
-      />
-    );
-  }
-
-  const initial = hostname.replace(/^www\./, '')[0]?.toUpperCase() || 'S';
-  return (
-    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-sm bg-white/10 text-[10px] font-bold text-[#F2EFE9] select-none">
-      {initial}
-    </span>
-  );
-};
 
 export const TopTabBar: React.FC<TopTabBarProps> = ({
   tabs,
@@ -86,14 +53,14 @@ export const TopTabBar: React.FC<TopTabBarProps> = ({
         if ((e.target as HTMLElement).closest('.magpie-no-drag')) return;
         onToggleMaximize();
       }}
-      className="magpie-drag-region relative z-30 flex h-[44px] w-full shrink-0 items-center bg-[#141214] px-2"
+      className="magpie-drag-region relative z-30 flex h-[44px] w-full shrink-0 items-center bg-[var(--v-bg)] px-2"
     >
-      {/* Far Left: Aged Brass Magpie Icon */}
+      {/* Far Left: Theme-Aware Magpie Icon */}
       <div className="magpie-no-drag mr-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg">
         <MagpieLogo size={22} />
       </div>
 
-      {/* Center: Floating Firefox Proton Pill Tabs */}
+      {/* Center: Floating Pill Tabs */}
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
         <Reorder.Group
           axis="x"
@@ -114,16 +81,23 @@ export const TopTabBar: React.FC<TopTabBarProps> = ({
                   title={tab.title}
                   className={`group relative my-1.5 flex h-[32px] w-[196px] max-w-[220px] cursor-pointer items-center gap-2 overflow-hidden rounded-lg px-3 transition-colors ${
                     isActive
-                      ? 'bg-[#232024] text-[#F2EFE9] font-medium shadow-sm'
-                      : 'bg-transparent text-[#9E9791] hover:bg-[#1E1B1F] hover:text-[#F2EFE9]'
+                      ? 'bg-[var(--v-surface)] text-[var(--v-text)] font-medium shadow-sm'
+                      : 'bg-transparent text-[var(--v-muted)] hover:bg-white/[0.06] hover:text-[var(--v-text)]'
                   }`}
                 >
-                  {/* 2px #C5A059 Top Brass Line on Active Tab */}
+                  {/* 2px Accent Top Line on Active Tab */}
                   {isActive && (
-                    <span className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-[#C5A059]" />
+                    <span className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] magpie-accent-gradient" />
                   )}
 
-                  <TabFavicon url={tab.url} isActive={isActive} />
+                  <SiteFavicon
+                    url={tab.url}
+                    title={tab.title}
+                    faviconUrl={tab.favicon}
+                    size={16}
+                    sparkleClassName={isActive ? 'text-[var(--v-accent-solid)]' : 'text-[var(--v-muted)]'}
+                    fallbackClassName="text-[10px]"
+                  />
 
                   <span className="min-w-0 flex-1 truncate text-[13px]">{tab.title}</span>
 
@@ -136,12 +110,12 @@ export const TopTabBar: React.FC<TopTabBarProps> = ({
                         onToggleMuteTab(tab.id);
                       }}
                       title={tab.isMuted ? 'Sesi Aç' : 'Sekmeyi Sustur'}
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-[#2C282E]"
+                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-white/[0.09]"
                     >
                       {tab.isMuted ? (
-                        <VolumeX className="h-3.5 w-3.5 text-[#9E9791]" />
+                        <VolumeX className="h-3.5 w-3.5 text-[var(--v-muted)]" />
                       ) : (
-                        <Volume2 className="h-3.5 w-3.5 text-[#C5A059]" />
+                        <Volume2 className="h-3.5 w-3.5 text-[var(--v-accent-solid)]" />
                       )}
                     </button>
                   )}
@@ -156,8 +130,8 @@ export const TopTabBar: React.FC<TopTabBarProps> = ({
                     title="Sekmeyi Kapat"
                     className={`flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors ${
                       isActive
-                        ? 'text-[#9E9791] hover:bg-[#2C282E] hover:text-[#F2EFE9]'
-                        : 'text-[#9E9791] opacity-0 group-hover:opacity-100 hover:bg-[#2C282E] hover:text-[#F2EFE9]'
+                        ? 'text-[var(--v-muted)] hover:bg-white/[0.09] hover:text-[var(--v-text)]'
+                        : 'text-[var(--v-muted)] opacity-0 group-hover:opacity-100 hover:bg-white/[0.09] hover:text-[var(--v-text)]'
                     }`}
                   >
                     <X className="h-3.5 w-3.5" />
@@ -173,7 +147,7 @@ export const TopTabBar: React.FC<TopTabBarProps> = ({
           type="button"
           onClick={onNewTab}
           title="Yeni Sekme (Ctrl+T)"
-          className="magpie-no-drag ml-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#9E9791] transition-colors hover:bg-[#1E1B1F] hover:text-[#F2EFE9]"
+          className="magpie-no-drag ml-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.06] hover:text-[var(--v-text)]"
         >
           <Plus className="h-4 w-4" />
         </button>
@@ -184,7 +158,7 @@ export const TopTabBar: React.FC<TopTabBarProps> = ({
         <button
           onClick={onMinimize}
           aria-label="Küçült"
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#9E9791] transition-colors hover:bg-[#1E1B1F] hover:text-[#F2EFE9]"
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.06] hover:text-[var(--v-text)]"
         >
           <Minus className="h-4 w-4" />
         </button>
@@ -192,7 +166,7 @@ export const TopTabBar: React.FC<TopTabBarProps> = ({
         <button
           onClick={onToggleMaximize}
           aria-label={windowState.isMaximized ? 'Önceki Boyut' : 'Ekranı Kapla'}
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#9E9791] transition-colors hover:bg-[#1E1B1F] hover:text-[#F2EFE9]"
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.06] hover:text-[var(--v-text)]"
         >
           {windowState.isMaximized ? (
             <Copy className="h-3.5 w-3.5" />
@@ -204,7 +178,7 @@ export const TopTabBar: React.FC<TopTabBarProps> = ({
         <button
           onClick={onClose}
           aria-label="Kapat"
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#9E9791] transition-colors hover:bg-[#7A2035] hover:text-[#F2EFE9]"
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-red-500/80 hover:text-white"
         >
           <X className="h-4 w-4" />
         </button>

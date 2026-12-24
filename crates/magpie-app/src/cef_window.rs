@@ -2733,9 +2733,14 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     }
                 });
             }
-            SettingsCommand::Apply { https_only, .. } => {
+            SettingsCommand::Apply {
+                theme, https_only, ..
+            } => {
                 if let Ok(mut guard) = cef_shield_cfg().lock() {
                     guard.https_upgrade = https_only;
+                }
+                if let Some(theme_id) = theme {
+                    apply_window_theme(&theme_id);
                 }
             }
             SettingsCommand::ClearBrowsingData => {
@@ -5447,7 +5452,82 @@ wrap_client! {
     }
 }
 
-const MAGPIE_WINDOW_ICON_PNG: &[u8] = include_bytes!("../assets/magpie-icon-256.png");
+const MAGPIE_ICON_MIDNIGHT_CORAL_PNG: &[u8] =
+    include_bytes!("../assets/magpie-icon-midnight-coral-256.png");
+const MAGPIE_ICON_CYBER_VIOLET_PNG: &[u8] =
+    include_bytes!("../assets/magpie-icon-cyber-violet-256.png");
+const MAGPIE_ICON_EMERALD_GOLD_PNG: &[u8] =
+    include_bytes!("../assets/magpie-icon-emerald-gold-256.png");
+const MAGPIE_ICON_NOIR_CREAM_PNG: &[u8] =
+    include_bytes!("../assets/magpie-icon-noir-cream-256.png");
+
+fn theme_icon_png(theme: &str) -> &'static [u8] {
+    match theme {
+        "cyber-violet" => MAGPIE_ICON_CYBER_VIOLET_PNG,
+        "emerald-gold" => MAGPIE_ICON_EMERALD_GOLD_PNG,
+        "noir-cream" => MAGPIE_ICON_NOIR_CREAM_PNG,
+        _ => MAGPIE_ICON_MIDNIGHT_CORAL_PNG,
+    }
+}
+
+fn theme_bg_color(theme: &str) -> u32 {
+    match theme {
+        "cyber-violet" => 0xFF090712,
+        "emerald-gold" => 0xFF07110E,
+        "noir-cream" => 0xFF121212,
+        _ => 0xFF0B0C10,
+    }
+}
+
+fn sync_linux_menu_icon(theme: &str) {
+    #[cfg(target_os = "linux")]
+    {
+        let png = theme_icon_png(theme);
+        std::thread::spawn(move || {
+            let Some(data_home) = std::env::var_os("XDG_DATA_HOME")
+                .map(std::path::PathBuf::from)
+                .or_else(|| {
+                    std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share"))
+                })
+            else {
+                return;
+            };
+            let icon_dir = data_home.join("icons/hicolor/256x256/apps");
+            if std::fs::create_dir_all(&icon_dir).is_ok() {
+                let _ = std::fs::write(icon_dir.join("magpie-browser.png"), png);
+                let _ = std::fs::write(
+                    icon_dir.join("io.github.keqingexe.MagpieBrowser.png"),
+                    png,
+                );
+                let _ = std::process::Command::new("gtk-update-icon-cache")
+                    .args(["-f", "-t"])
+                    .arg(data_home.join("icons/hicolor"))
+                    .output();
+            }
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = theme;
+    }
+}
+
+fn apply_window_theme(theme: &str) {
+    let png = theme_icon_png(theme);
+    let bg = theme_bg_color(theme);
+    CEF_STATE.with(|c| {
+        if let Some(window) = c.borrow().window.as_ref() {
+            window.set_background_color(bg);
+            if let Some(mut icon) = cef::image_create() {
+                if icon.add_png(1.0, Some(png)) != 0 {
+                    window.set_window_icon(Some(&mut icon));
+                    window.set_window_app_icon(Some(&mut icon));
+                }
+            }
+        }
+    });
+    sync_linux_menu_icon(theme);
+}
 
 wrap_browser_view_delegate! {
     struct MagpieBrowserViewDelegate {}
@@ -5612,7 +5692,7 @@ wrap_window_delegate! {
             let title = CefString::from("Magpie Browser");
             window.set_title(Some(&title));
             if let Some(mut icon) = cef::image_create() {
-                if icon.add_png(1.0, Some(MAGPIE_WINDOW_ICON_PNG)) != 0 {
+                if icon.add_png(1.0, Some(MAGPIE_ICON_MIDNIGHT_CORAL_PNG)) != 0 {
                     window.set_window_icon(Some(&mut icon));
                     window.set_window_app_icon(Some(&mut icon));
                 }

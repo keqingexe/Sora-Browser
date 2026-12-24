@@ -25,14 +25,14 @@ export class ErrorBoundary extends React.Component<
   override render() {
     if (this.state.hasError) {
       return (
-        <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#0B0C10] px-6 text-center text-[#F8FAFC]">
+        <div className="flex h-screen w-screen flex-col items-center justify-center bg-[var(--v-bg)] px-6 text-center text-[var(--v-text)]">
           <h1 className="font-serif text-2xl font-semibold tracking-[0.26em]">MAGPIE</h1>
-          <p className="mt-2 max-w-md text-xs text-[#94A3B8]">
+          <p className="mt-2 max-w-md text-xs text-[var(--v-muted)]">
             Magpie arayüzü oluşturulurken bir çalışma zamanı hatası yakalandı: {this.state.message}
           </p>
           <button
             onClick={() => window.location.reload()}
-            className="mt-5 rounded-xl bg-gradient-to-r from-[#FF5E5B] to-[#FF9966] px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-[#FF5E5B]/25 transition-opacity hover:opacity-90"
+            className="mt-5 rounded-xl magpie-accent-gradient px-4 py-2 text-xs font-semibold shadow-lg shadow-[var(--v-accent-glow)] transition-opacity hover:opacity-90"
           >
             Sayfayı Yenile
           </button>

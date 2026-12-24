@@ -140,7 +140,7 @@ export const MediaControlPopover: React.FC<MediaControlPopoverProps> = ({
               step={5}
               value={isMuted ? 0 : volume}
               onChange={(e) => onVolumeChange(Number(e.target.value), bassBoost)}
-              className="mt-3 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-white/10 accent-[#FF5E5B]"
+              className="mt-3 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-white/10 accent-[var(--v-accent-solid)]"
             />
 
             <div className="mt-1.5 flex justify-between font-mono text-[10px] text-[var(--v-muted)]/70">

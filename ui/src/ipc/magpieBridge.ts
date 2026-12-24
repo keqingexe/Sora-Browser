@@ -154,6 +154,7 @@ export type IpcCommand =
       domain: 'settings';
       payload: {
         action: 'apply';
+        theme?: string;
         httpsOnly: boolean;
         webrtcProtection: boolean;
         blockThirdPartyCookies: boolean;

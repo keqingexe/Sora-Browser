@@ -24,7 +24,6 @@ import {
   Settings,
   Shield,
   ShieldOff,
-  Sparkles,
   Volume2,
   VolumeX,
   X,
@@ -33,6 +32,7 @@ import type { BlockedRequestLog, BookmarkItem, BrowserTab, WorkspaceId } from '.
 import type { UpdateProgressInfo, UpdateStatusInfo, WebStoreDetectionEvent } from '../ipc/magpieBridge';
 import { useTranslation } from '../i18n/LanguageContext';
 import { translateDefaultFolder } from '../i18n/translations';
+import { SiteFavicon } from './SiteFavicon';
 
 interface MagpieSidebarProps {
   collapsed: boolean;
@@ -87,26 +87,18 @@ interface MagpieSidebarProps {
   onOpenGithub: () => void;
 }
 
-const TabFavicon: React.FC<{ url: string; size?: number }> = ({ url }) => {
-  if (url.startsWith('magpie://')) {
-    return <Sparkles className="h-4 w-4 shrink-0" />;
-  }
-  let host = '';
-  try {
-    host = new URL(url).hostname.replace(/^www\./, '');
-  } catch {
-    host = '';
-  }
-  if (!host) {
-    return <Globe className="h-4 w-4 shrink-0" />;
-  }
-  const initial = host[0].toUpperCase();
-  return (
-    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-sm bg-white/10 text-[10px] font-bold text-[var(--v-text)] select-none">
-      {initial}
-    </span>
-  );
-};
+const TabFavicon: React.FC<{ url: string; size?: number; faviconUrl?: string }> = ({
+  url,
+  size = 16,
+  faviconUrl,
+}) => (
+  <SiteFavicon
+    url={url}
+    faviconUrl={faviconUrl}
+    size={size}
+    fallbackClassName="text-[10px]"
+  />
+);
 
 export const MagpieSidebar: React.FC<MagpieSidebarProps> = ({
   collapsed,

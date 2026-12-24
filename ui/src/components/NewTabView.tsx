@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Clock, Globe, Pin, PinOff, Search, Trash2, X } from 'lucide-react';
 import { MagpieLogo } from './MagpieLogo';
+import { SiteFavicon } from './SiteFavicon';
 import { useTranslation } from '../i18n/LanguageContext';
 import type { HistoryEntry, TopSiteItem } from '../types/browser';
 
@@ -16,16 +17,6 @@ interface NewTabViewProps {
   onRemoveHistoryEntry: (id: string) => void;
   onClearHistory: () => void;
 }
-
-const SiteFavicon: React.FC<{ hostname: string; title: string }> = ({ hostname, title }) => {
-  const cleanHost = hostname.replace(/^www\./, '');
-  const initial = (title.trim()[0] || cleanHost[0] || 'S').toUpperCase();
-  return (
-    <span className="font-serif text-2xl font-semibold text-[var(--v-text)] select-none">
-      {initial}
-    </span>
-  );
-};
 
 export const NewTabView: React.FC<NewTabViewProps> = ({
   topSites,
@@ -120,9 +111,9 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
         transition={{ type: 'spring', stiffness: 320, damping: 30 }}
         className="relative z-10 flex w-full max-w-[680px] flex-col items-center"
       >
-        {/* Top Center: Geometric "S" Emblem + Wide-Tracked MAGPIE Wordmark */}
-        <MagpieLogo size={50} />
-        <h1 className="mt-4 font-serif text-3xl font-semibold tracking-[0.34em] text-[var(--v-text)] pl-[0.34em]">
+        {/* Top Center: Theme-Aware Magpie Emblem + Wide-Tracked MAGPIE Wordmark */}
+        <MagpieLogo size={88} />
+        <h1 className="mt-5 font-serif text-3xl font-semibold tracking-[0.34em] text-[var(--v-text)] pl-[0.34em]">
           MAGPIE
         </h1>
 
@@ -138,7 +129,7 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
         >
           <form
             onSubmit={handleSubmit}
-            className="flex h-[52px] w-full items-center gap-3.5 rounded-2xl border border-white/10 bg-[var(--v-input-bg)] px-5 transition-colors duration-200 focus-within:border-[var(--v-accent-solid)] focus-within:shadow-[0_0_20px_rgba(255,94,91,0.2)]"
+            className="flex h-[52px] w-full items-center gap-3.5 rounded-2xl border border-white/10 bg-[var(--v-input-bg)] px-5 transition-colors duration-200 focus-within:border-[var(--v-accent-solid)] focus-within:shadow-[0_0_20px_var(--v-accent-glow)]"
           >
             <Search className="h-[18px] w-[18px] shrink-0 text-[var(--v-muted)]" />
             <div className="relative flex min-w-0 flex-1 items-center">
@@ -286,7 +277,7 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
                     onRemoveSite(site.id);
                   }}
                   title={t('remove')}
-                  className="flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-[var(--v-surface)]/90 text-[var(--v-muted)] backdrop-blur-md transition-colors hover:border-[#FF5E5B] hover:bg-[var(--v-accent-from)] hover:text-[var(--v-accent-contrast)]"
+                  className="flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-[var(--v-surface)]/90 text-[var(--v-muted)] backdrop-blur-md transition-colors hover:border-[var(--v-accent-from)] hover:bg-[var(--v-accent-from)] hover:text-[var(--v-accent-contrast)]"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -297,8 +288,14 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
                 onClick={() => onNavigate(site.url)}
                 className="flex flex-col items-center"
               >
-                <div className="relative flex h-[74px] w-[74px] items-center justify-center rounded-2xl border border-white/10 bg-white/[0.05] backdrop-blur-md transition-all duration-200 hover:-translate-y-1 group-hover:-translate-y-1 group-hover:border-[var(--v-accent-border)] group-hover:bg-white/[0.09] group-hover:shadow-[0_10px_24px_-8px_rgba(255,94,91,0.22)]">
-                  <SiteFavicon hostname={site.hostname} title={site.title} />
+                <div className="relative flex h-[74px] w-[74px] items-center justify-center rounded-2xl border border-white/10 bg-white/[0.05] backdrop-blur-md transition-all duration-200 hover:-translate-y-1 group-hover:-translate-y-1 group-hover:border-[var(--v-accent-border)] group-hover:bg-white/[0.09] group-hover:shadow-[0_10px_24px_-8px_var(--v-accent-glow)]">
+                  <SiteFavicon
+                    url={site.url}
+                    hostname={site.hostname}
+                    title={site.title}
+                    size={36}
+                    fallbackClassName="font-serif text-2xl font-semibold bg-transparent"
+                  />
                   {site.pinned && (
                     <span className="absolute bottom-2 right-2 h-1.5 w-1.5 rounded-full magpie-accent-gradient" />
                   )}

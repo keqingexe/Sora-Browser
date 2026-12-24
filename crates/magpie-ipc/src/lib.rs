@@ -210,6 +210,8 @@ pub enum ExtensionCommand {
 #[serde(tag = "action", rename_all = "camelCase")]
 pub enum SettingsCommand {
     Apply {
+        #[serde(default)]
+        theme: Option<String>,
         #[serde(default, rename = "httpsOnly")]
         https_only: bool,
         #[serde(default, rename = "webrtcProtection")]

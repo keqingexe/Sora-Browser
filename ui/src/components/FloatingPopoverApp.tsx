@@ -1018,7 +1018,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                         payload: { action: 'setEqualizer', tab_id: mediaTabId, bands: next, preset: 'custom' },
                       });
                     }}
-                    className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-white/10 accent-[#FF5E5B]"
+                    className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-white/10 accent-[var(--v-accent-solid)]"
                   />
                   <span className="font-mono text-[8.5px] text-[var(--v-muted)]/75">{lbl}</span>
                 </div>
