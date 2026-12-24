@@ -385,7 +385,8 @@ export const App: React.FC = () => {
     error?: string;
     timestamp: number;
   } | null>(null);
-  const [isDefaultBrowser, setIsDefaultBrowser] = useState<boolean>(true);
+  const [isDefaultBrowser, setIsDefaultBrowser] = useState<boolean>(false);
+  const [defaultBrowserChecked, setDefaultBrowserChecked] = useState<boolean>(false);
   const [defaultBrowserDismissed, setDefaultBrowserDismissed] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem('magpie.defaultBrowserDismissed') === '1';
@@ -526,6 +527,22 @@ export const App: React.FC = () => {
     ? shieldEnabled && !disabledShieldSites[activeSiteHost]
     : shieldEnabled;
 
+  // Re-check default browser status whenever window regains focus or tab becomes visible
+  useEffect(() => {
+    const recheckDefaultBrowser = () => {
+      magpieIpc.send({ domain: 'settings', payload: { action: 'checkDefaultBrowser' } });
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') recheckDefaultBrowser();
+    };
+    window.addEventListener('focus', recheckDefaultBrowser);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('focus', recheckDefaultBrowser);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
   // Listen to live host events from Electron (shield logs, context-menu new tab, extensions)
   useEffect(() => {
     magpieIpc.send({ domain: 'extension', payload: { action: 'list' } });
@@ -591,6 +608,7 @@ export const App: React.FC = () => {
         });
       } else if (ev.type === 'default-browser-status') {
         setIsDefaultBrowser(Boolean(ev.isDefault));
+        setDefaultBrowserChecked(true);
       } else if (ev.type === 'notification-permissions-data' && Array.isArray(ev.sites)) {
         setNotificationPermissions(ev.sites);
       } else if (ev.type === 'play-notification-sound') {
@@ -1686,7 +1704,7 @@ export const App: React.FC = () => {
           installedExtensionIds={installedExtensions.map((e) => e.id)}
           crxInstalling={crxInstalling}
           onInstallWebStoreExt={(extId) => handleInstallCrx(extId)}
-          showDefaultBrowserPrompt={!isDefaultBrowser && !defaultBrowserDismissed}
+          showDefaultBrowserPrompt={defaultBrowserChecked && !isDefaultBrowser && !defaultBrowserDismissed}
           updateStatus={updateStatus}
           updateProgress={updateProgress}
           onInstallUpdate={handleInstallUpdate}

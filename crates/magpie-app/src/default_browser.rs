@@ -69,19 +69,20 @@ fn update_mimeapps_list(desktop_file: &str) {
     }
 
     let mut updated_keys = std::collections::HashSet::new();
-    let mut next_section: Vec<String> = lines[section_start + 1..section_end]
-        .iter()
-        .map(|line| {
-            if let Some((key, _)) = line.split_once('=') {
-                let k = key.trim();
-                if target_mimes.contains(&k) {
-                    updated_keys.insert(k.to_string());
-                    return format!("{k}={desktop_file}");
+    let mut next_section: Vec<String> = Vec::with_capacity(lines.len() + target_mimes.len());
+    for line in &lines[section_start + 1..section_end] {
+        if let Some((key, _)) = line.split_once('=') {
+            let k = key.trim();
+            if target_mimes.contains(&k) {
+                if updated_keys.insert(k.to_string()) {
+                    next_section.push(format!("{k}={desktop_file}"));
                 }
+                // Drop any duplicate entries for the same MIME key in [Default Applications]
+                continue;
             }
-            line.clone()
-        })
-        .collect();
+        }
+        next_section.push(line.clone());
+    }
 
     for mime in target_mimes {
         if !updated_keys.contains(mime) {
@@ -110,26 +111,70 @@ fn check_mimeapps_default() -> bool {
     let Ok(raw) = fs::read_to_string(mimeapps_path) else {
         return false;
     };
-    raw.lines().any(|line| {
-        if let Some((k, v)) = line.split_once('=') {
-            k.trim() == "x-scheme-handler/http" && v.to_lowercase().contains("magpie")
-        } else {
-            false
+    let mut in_default_section = false;
+    let mut http_is_magpie: Option<bool> = None;
+    let mut https_is_magpie: Option<bool> = None;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            in_default_section = trimmed == "[Default Applications]";
+            continue;
         }
-    })
+        if !in_default_section {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            let key = k.trim();
+            let val = v.trim().to_lowercase();
+            let is_magpie = val.contains("magpie");
+            if key == "x-scheme-handler/http" && http_is_magpie.is_none() {
+                http_is_magpie = Some(is_magpie);
+            } else if key == "x-scheme-handler/https" && https_is_magpie.is_none() {
+                https_is_magpie = Some(is_magpie);
+            }
+        }
+    }
+    http_is_magpie.unwrap_or(false) && https_is_magpie.unwrap_or(http_is_magpie.unwrap_or(false))
+}
+
+#[cfg(target_os = "linux")]
+fn query_mime_handler(mime: &str) -> Option<String> {
+    if let Some(out) = run_cmd_stdout("xdg-mime", &["query", "default", mime]) {
+        if !out.is_empty() {
+            return Some(out);
+        }
+    }
+    if let Some(out) = run_cmd_stdout("gio", &["mime", mime]) {
+        // Parse the first line containing ".desktop"
+        if let Some(first_desktop) = out
+            .lines()
+            .next()
+            .and_then(|line| line.split_whitespace().find(|tok| tok.ends_with(".desktop")))
+        {
+            return Some(first_desktop.to_string());
+        }
+    }
+    None
 }
 
 pub fn check_is_default_browser() -> bool {
     #[cfg(target_os = "linux")]
     {
-        if let Some(out) = run_cmd_stdout("xdg-settings", &["get", "default-web-browser"]) {
-            if !out.is_empty() {
-                return out.to_lowercase().contains("magpie");
+        // Primary source of truth: actual HTTP/HTTPS MIME handlers.
+        // Avoid trusting xdg-settings blindly when a desktop reports an unrelated handler.
+        let http = query_mime_handler("x-scheme-handler/http");
+        let https = query_mime_handler("x-scheme-handler/https");
+        if let Some(ref h) = http {
+            let http_ok = h.to_lowercase().contains("magpie");
+            if !http_ok {
+                return false;
             }
+            if let Some(ref hs) = https {
+                return hs.to_lowercase().contains("magpie");
+            }
+            return true;
         }
-        if let Some(out) =
-            run_cmd_stdout("xdg-mime", &["query", "default", "x-scheme-handler/http"])
-        {
+        if let Some(out) = run_cmd_stdout("xdg-settings", &["get", "default-web-browser"]) {
             if !out.is_empty() {
                 return out.to_lowercase().contains("magpie");
             }
@@ -169,16 +214,24 @@ pub fn set_as_default_browser() -> (bool, bool) {
         let _ = fs::create_dir_all(&apps_dir);
         let desktop_path = apps_dir.join(DESKTOP_FILE_NAME);
 
+        let format_exec = |path: &str| {
+            // Avoid wrapping normal paths in quotes: xdg-open's `command -v` breaks on quoted Exec=.
+            if path.contains(' ') {
+                format!("\"{path}\" %U")
+            } else {
+                format!("{path} %U")
+            }
+        };
         let exec_cmd = if let Ok(appimage) = env::var("APPIMAGE") {
             if !appimage.trim().is_empty() {
-                format!("\"{}\" %U", appimage.trim())
+                format_exec(appimage.trim())
             } else {
                 let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("magpie-app"));
-                format!("\"{}\" %U", exe.display())
+                format_exec(&exe.display().to_string())
             }
         } else {
             let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("magpie-app"));
-            format!("\"{}\" %U", exe.display())
+            format_exec(&exe.display().to_string())
         };
 
         let desktop_entry = format!(
