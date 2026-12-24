@@ -314,14 +314,35 @@ fn evaluate_update_state(
 pub const GITHUB_LATEST_RELEASE_WEB: &str =
     "https://github.com/keqingexe/WeaselBrowser/releases/latest";
 
-fn parse_tag_from_release_location(location: &str) -> Option<String> {
+fn parse_raw_tag_from_release_location(location: &str) -> Option<String> {
     let trimmed = location.trim().trim_end_matches('/');
     let (_, tag) = trimmed.rsplit_once("/releases/tag/")?;
-    let clean = tag.trim().trim_start_matches(['v', 'V']);
+    let clean = tag.trim();
     if clean.is_empty() {
         None
     } else {
         Some(clean.to_string())
+    }
+}
+
+fn parse_tag_from_release_location(location: &str) -> Option<String> {
+    let raw = parse_raw_tag_from_release_location(location)?;
+    let clean = raw.trim_start_matches(['v', 'V']);
+    if clean.is_empty() {
+        None
+    } else {
+        Some(clean.to_string())
+    }
+}
+
+fn expected_asset_name_for_kind(version: &str, install_kind: InstallKind) -> Option<String> {
+    match install_kind {
+        InstallKind::LinuxAppImage => Some(format!("Weasel-Browser-{version}-x86_64.AppImage")),
+        InstallKind::LinuxDeb => Some(format!("Weasel-Browser-{version}-linux-amd64.deb")),
+        InstallKind::LinuxRpm => Some(format!("Weasel-Browser-{version}-linux-x86_64.rpm")),
+        InstallKind::LinuxLocalOpt => Some(format!("Weasel-Browser-{version}-linux-x86_64.tar.gz")),
+        InstallKind::WindowsSetup => Some(format!("Weasel-Browser-{version}-win-x64-Setup.exe")),
+        InstallKind::PortableOrSource => None,
     }
 }
 
@@ -354,10 +375,43 @@ fn fallback_check_via_release_redirect(
             None
         }
     })?;
+    let raw_tag = parse_raw_tag_from_release_location(&location)?;
     let remote_version = parse_tag_from_release_location(&location)?;
     let is_newer = is_newer_version(current_version, &remote_version);
+
+    let mut asset_name = None;
+    let mut download_url = None;
+    let mut asset_sha256 = None;
+    if is_newer {
+        if let Some(expected_name) = expected_asset_name_for_kind(&remote_version, install_kind) {
+            let candidate_url = format!(
+                "https://github.com/keqingexe/WeaselBrowser/releases/download/{raw_tag}/{expected_name}"
+            );
+            let sums_url = format!(
+                "https://github.com/keqingexe/WeaselBrowser/releases/download/{raw_tag}/SHA256SUMS.txt"
+            );
+            if validate_update_download_url(&candidate_url).is_ok() {
+                // Verify asset exists and get SHA-256 directly from release assets (bypasses API rate limit)
+                if validate_update_download_url(&sums_url).is_ok() {
+                    asset_sha256 = fetch_expected_sha256_from_sums(&sums_url, &expected_name);
+                }
+                if asset_sha256.is_some() || fetch_remote_content_length(&candidate_url) > 0 {
+                    asset_name = Some(expected_name);
+                    download_url = Some(candidate_url);
+                }
+            }
+        }
+    }
+
+    if let Ok(mut cache) = updater_cache().lock() {
+        cache.last_remote_version = Some(remote_version.clone());
+        cache.last_remote_sha256 = asset_sha256;
+        cache.last_verified_download_url = download_url.clone();
+    }
+
     updater_log(&format!(
-        "Yedek kontrol (web redirect): kurulu={current_version} | uzak={remote_version} => GÜNCELLEME={}",
+        "Yedek kontrol (web redirect): kurulu={current_version} | uzak={remote_version} | dosya={} => GÜNCELLEME={}",
+        asset_name.as_deref().unwrap_or("-"),
         if is_newer { "VAR" } else { "YOK" }
     ));
     Some(UpdateCheckResult {
@@ -365,8 +419,8 @@ fn fallback_check_via_release_redirect(
         latest_version: remote_version,
         update_available: is_newer,
         install_kind,
-        asset_name: None,
-        download_url: None,
+        asset_name,
+        download_url,
         release_url: location,
         error: None,
     })
