@@ -1,6 +1,6 @@
 //! Magpie Browser Smart GitHub Auto-Updater
 //!
-//! - Checks `https://api.github.com/repos/keqingexe/Magpie-Browser/releases/latest` in background
+//! - Checks `https://api.github.com/repos/keqingexe/MagpieBrowser/releases/latest` in background
 //! - Compares against `CARGO_PKG_VERSION`
 //! - Auto-detects install type:
 //!   * Linux `APPIMAGE` env var -> `.AppImage`
@@ -17,7 +17,7 @@ use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
 pub const GITHUB_LATEST_RELEASE_API: &str =
-    "https://api.github.com/repos/keqingexe/Magpie-Browser/releases/latest";
+    "https://api.github.com/repos/keqingexe/MagpieBrowser/releases/latest";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct InstalledAssetMarker {
@@ -324,7 +324,7 @@ pub fn check_for_updates_force(current_version: &str, force: bool) -> UpdateChec
         install_kind,
         asset_name: None,
         download_url: None,
-        release_url: "https://github.com/keqingexe/Magpie-Browser/releases".to_string(),
+        release_url: "https://github.com/keqingexe/MagpieBrowser/releases".to_string(),
         error: None,
     };
 
@@ -448,7 +448,7 @@ pub fn check_for_updates_force(current_version: &str, force: bool) -> UpdateChec
     let release_url = json
         .get("html_url")
         .and_then(|v| v.as_str())
-        .unwrap_or("https://github.com/keqingexe/Magpie-Browser/releases")
+        .unwrap_or("https://github.com/keqingexe/MagpieBrowser/releases")
         .to_string();
 
     let mut asset_name = None;
@@ -640,9 +640,9 @@ pub fn validate_update_download_url(raw_url: &str) -> Result<(), String> {
         return Err("Güncelleme yalnızca github.com üzerinden indirilebilir.".to_string());
     }
     let path = parsed.path();
-    let expected_prefix = "/keqingexe/Magpie-Browser/releases/download/";
+    let expected_prefix = "/keqingexe/MagpieBrowser/releases/download/";
     if !path.starts_with(expected_prefix) {
-        return Err("Güncelleme URL'si resmi Magpie-Browser deposuna ait değil.".to_string());
+        return Err("Güncelleme URL'si resmi MagpieBrowser deposuna ait değil.".to_string());
     }
     let tail = &path[expected_prefix.len()..];
     let segs: Vec<&str> = tail.split('/').collect();
@@ -1154,19 +1154,19 @@ mod tests {
     #[test]
     fn rejects_traversal_and_untrusted_update_urls() {
         assert!(validate_update_download_url(
-            "https://github.com/keqingexe/Magpie-Browser/releases/download/v2.2.7/Magpie-Browser-2.2.7-linux-amd64.deb"
+            "https://github.com/keqingexe/MagpieBrowser/releases/download/v2.2.7/Magpie-Browser-2.2.7-linux-amd64.deb"
         ).is_ok());
         assert!(validate_update_download_url(
-            "https://github.com/keqingexe/Magpie-Browser/releases/download/../../../../attacker/repo/releases/download/v1/evil.deb"
+            "https://github.com/keqingexe/MagpieBrowser/releases/download/../../../../attacker/repo/releases/download/v1/evil.deb"
         ).is_err());
         assert!(validate_update_download_url(
-            "https://github.com/keqingexe/Magpie-Browser/releases/download/%2e%2e/evil.deb"
+            "https://github.com/keqingexe/MagpieBrowser/releases/download/%2e%2e/evil.deb"
         ).is_err());
         assert!(validate_update_download_url(
-            "http://github.com/keqingexe/Magpie-Browser/releases/download/v2.2.7/a.deb"
+            "http://github.com/keqingexe/MagpieBrowser/releases/download/v2.2.7/a.deb"
         ).is_err());
         assert!(validate_update_download_url(
-            "https://evil.com/keqingexe/Magpie-Browser/releases/download/v2.2.7/a.deb"
+            "https://evil.com/keqingexe/MagpieBrowser/releases/download/v2.2.7/a.deb"
         ).is_err());
     }
 }

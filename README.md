@@ -8,7 +8,7 @@
 
 **A privacy-first, open-source Linux desktop web browser built with Rust and CEF 158 — featuring Glance floating link previews, a 5-band Magpie Audio Studio equalizer, a local Ollama & BYOK AI sidebar, vertical workspaces, transparent tracker blocking, Chrome extension support, and modern web hardware drivers.**
 
-[![Version](https://img.shields.io/badge/Version-v2.5.1-FF6B4A?style=for-the-badge)](https://github.com/keqingexe/Magpie-Browser/releases/tag/v2.5.1)
+[![Version](https://img.shields.io/badge/Version-v2.5.1-FF6B4A?style=for-the-badge)](https://github.com/keqingexe/MagpieBrowser/releases/tag/v2.5.1)
 [![License](https://img.shields.io/badge/License-GPL--3.0-10B981?style=for-the-badge)](./LICENSE)
 [![Source](https://img.shields.io/badge/Source-Open--Source-8B5CF6?style=for-the-badge)](#license--distribution)
 [![Platform](https://img.shields.io/badge/Platform-Linux-FF9966?style=for-the-badge)](#installation)
@@ -26,7 +26,7 @@ Created and maintained by **[Yuheng Keqing (`@keqingexe`)](https://github.com/ke
 
 **Magpie Browser** combines a clean, distraction-free desktop workspace with a fast, GPU-accelerated **Rust + CEF 158 (Chromium)** browsing engine and built-in privacy protection. Built around the signature **Midnight Ember & Electric Coral** visual language, Magpie keeps your tabs and workspaces organized, enhances audio and video playback with a dedicated studio equalizer, gives you an optional private AI assistant powered by your own Ollama instance or API key, and shows every blocked tracker at a glance.
 
-> **Open-Source (GPL-3.0):** Magpie Browser is free and open-source software licensed under the **GNU General Public License v3.0**. Official Linux packages are built via GitHub Actions and published directly on **[Releases](https://github.com/keqingexe/Magpie-Browser/releases)**.
+> **Open-Source (GPL-3.0):** Magpie Browser is free and open-source software licensed under the **GNU General Public License v3.0**. Official Linux packages are built via GitHub Actions and published directly on **[Releases](https://github.com/keqingexe/MagpieBrowser/releases)**.
 
 ![Magpie Browser](./screenshots/magpie-main.png)
 
@@ -34,17 +34,17 @@ Created and maintained by **[Yuheng Keqing (`@keqingexe`)](https://github.com/ke
 
 ## Installation
 
-Official Linux builds are published on the [Releases](https://github.com/keqingexe/Magpie-Browser/releases) page, complete with `SHA256SUMS.txt` verification hashes.
+Official Linux builds are published on the [Releases](https://github.com/keqingexe/MagpieBrowser/releases) page, complete with `SHA256SUMS.txt` verification hashes.
 
 ### Ubuntu / Debian (`.deb`)
-1. Download `Magpie-Browser-*-linux-amd64.deb` from [Releases](https://github.com/keqingexe/Magpie-Browser/releases).
+1. Download `Magpie-Browser-*-linux-amd64.deb` from [Releases](https://github.com/keqingexe/MagpieBrowser/releases).
 2. Install via terminal:
    ```bash
    sudo apt install ./Magpie-Browser-*-linux-amd64.deb
    ```
 
 ### Fedora / RHEL / openSUSE (`.rpm`)
-1. Download `Magpie-Browser-*-linux-x86_64.rpm` from [Releases](https://github.com/keqingexe/Magpie-Browser/releases).
+1. Download `Magpie-Browser-*-linux-x86_64.rpm` from [Releases](https://github.com/keqingexe/MagpieBrowser/releases).
 2. Install via terminal:
    - **Fedora / RHEL / Nobara / Rocky / Alma:**
      ```bash
@@ -56,7 +56,7 @@ Official Linux builds are published on the [Releases](https://github.com/keqinge
      ```
 
 ### Arch Linux & Other Distros (`.AppImage`)
-1. Download `Magpie-Browser-*-x86_64.AppImage` from [Releases](https://github.com/keqingexe/Magpie-Browser/releases).
+1. Download `Magpie-Browser-*-x86_64.AppImage` from [Releases](https://github.com/keqingexe/MagpieBrowser/releases).
 2. Move it to a permanent directory and make it executable:
    ```bash
    mkdir -p ~/Applications
@@ -68,7 +68,7 @@ Official Linux builds are published on the [Releases](https://github.com/keqinge
    - *Tip for Arch / Wayland users:* You can also integrate the AppImage into your application menu with **Gear Lever** or **AppImageLauncher**.
 
 ### Portable Archive (`.tar.gz`)
-1. Download `Magpie-Browser-*-linux-x86_64.tar.gz` from [Releases](https://github.com/keqingexe/Magpie-Browser/releases).
+1. Download `Magpie-Browser-*-linux-x86_64.tar.gz` from [Releases](https://github.com/keqingexe/MagpieBrowser/releases).
 2. Extract and run:
    ```bash
    tar -xzf Magpie-Browser-*-linux-x86_64.tar.gz -C ~/Applications/magpie-browser
@@ -167,7 +167,7 @@ Copyright © 2026 **Yuheng Keqing (`@keqingexe`)**.
 
 Magpie Browser is free, open-source software:
 - You are free to inspect, study, modify, and redistribute the source code under the terms of the **GNU GPL v3.0**.
-- Contributions and issue reports are welcome on **[keqingexe/Magpie-Browser](https://github.com/keqingexe/Magpie-Browser)**.
-- Official binaries are published automatically via GitHub Actions on **[Releases](https://github.com/keqingexe/Magpie-Browser/releases)**.
+- Contributions and issue reports are welcome on **[keqingexe/MagpieBrowser](https://github.com/keqingexe/MagpieBrowser)**.
+- Official binaries are published automatically via GitHub Actions on **[Releases](https://github.com/keqingexe/MagpieBrowser/releases)**.
 
 See the full license text in [LICENSE](./LICENSE).

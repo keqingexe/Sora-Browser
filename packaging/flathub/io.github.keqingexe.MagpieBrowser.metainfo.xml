@@ -21,12 +21,12 @@
     </ul>
   </description>
   <launchable type="desktop-id">io.github.keqingexe.MagpieBrowser.desktop</launchable>
-  <url type="homepage">https://github.com/keqingexe/Magpie-Browser</url>
-  <url type="bugtracker">https://github.com/keqingexe/Magpie-Browser/issues</url>
+  <url type="homepage">https://github.com/keqingexe/MagpieBrowser</url>
+  <url type="bugtracker">https://github.com/keqingexe/MagpieBrowser/issues</url>
   <screenshots>
     <screenshot type="default">
       <caption>Magpie Browser — vertical sidebar, themes, and floating Downloads</caption>
-      <image>https://raw.githubusercontent.com/keqingexe/Magpie-Browser/master/screenshots/magpie-main.png</image>
+      <image>https://raw.githubusercontent.com/keqingexe/MagpieBrowser/master/screenshots/magpie-main.png</image>
     </screenshot>
   </screenshots>
   <categories>

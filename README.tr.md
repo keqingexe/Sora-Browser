@@ -8,7 +8,7 @@
 
 **Rust ve CEF 158 ile geliştirilen gizlilik odaklı, açık kaynaklı Linux masaüstü web tarayıcısı — Glance yüzen bağlantı önizlemesi, 5 bantlı Magpie Audio Studio ekolayzır, yerel Ollama ve BYOK yapay zeka kenar çubuğu, dikey çalışma alanları, şeffaf izleyici engelleme, Chrome eklenti desteği ve modern web donanım sürücüleriyle.**
 
-[![Sürüm](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v2.5.1-FF6B4A?style=for-the-badge)](https://github.com/keqingexe/Magpie-Browser/releases/tag/v2.5.1)
+[![Sürüm](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v2.5.1-FF6B4A?style=for-the-badge)](https://github.com/keqingexe/MagpieBrowser/releases/tag/v2.5.1)
 [![Lisans](https://img.shields.io/badge/Lisans-GPL--3.0-10B981?style=for-the-badge)](./LICENSE)
 [![Kaynak](https://img.shields.io/badge/Kaynak-A%C3%A7%C4%B1k%20Kaynak-8B5CF6?style=for-the-badge)](#lisans--dağıtım)
 [![Platform](https://img.shields.io/badge/Platform-Linux-FF9966?style=for-the-badge)](#kurulum)
@@ -26,7 +26,7 @@ Geliştirici: **[Yuheng Keqing (`@keqingexe`)](https://github.com/keqingexe)**
 
 **Magpie Browser**, dikkat dağıtmayan sade bir masaüstü çalışma alanını GPU hızlandırmalı, yüksek hızlı **Rust + CEF 158 (Chromium)** gezinme motoru ve yerleşik gizlilik korumasıyla birleştirir. İmzası olan **Midnight Ember & Electric Coral** tasarım dili üzerine kurulan Magpie; sekmelerinizi ve çalışma alanlarınızı düzenli tutar, ses ve video deneyimini özel stüdyo ekolayzırıyla geliştirir, kendi Ollama kurulumunuz veya API anahtarınızla çalışan isteğe bağlı gizli bir yapay zeka asistanı sunar ve engellenen her izleyiciyi tek bakışta görmenizi sağlar.
 
-> **Açık Kaynak (GPL-3.0):** Magpie Browser, **GNU General Public License v3.0** ile lisanslanmış özgür ve açık kaynaklı bir yazılımdır. Resmi Linux paketleri GitHub Actions üzerinden derlenip doğrudan **[Releases](https://github.com/keqingexe/Magpie-Browser/releases)** sayfasında yayınlanır.
+> **Açık Kaynak (GPL-3.0):** Magpie Browser, **GNU General Public License v3.0** ile lisanslanmış özgür ve açık kaynaklı bir yazılımdır. Resmi Linux paketleri GitHub Actions üzerinden derlenip doğrudan **[Releases](https://github.com/keqingexe/MagpieBrowser/releases)** sayfasında yayınlanır.
 
 ![Magpie Browser](./screenshots/magpie-main.png)
 
@@ -34,17 +34,17 @@ Geliştirici: **[Yuheng Keqing (`@keqingexe`)](https://github.com/keqingexe)**
 
 ## Kurulum
 
-Resmi Linux paketleri, `SHA256SUMS.txt` doğrulama özetleriyle birlikte [Releases](https://github.com/keqingexe/Magpie-Browser/releases) sayfasında yayınlanır.
+Resmi Linux paketleri, `SHA256SUMS.txt` doğrulama özetleriyle birlikte [Releases](https://github.com/keqingexe/MagpieBrowser/releases) sayfasında yayınlanır.
 
 ### Ubuntu / Debian (`.deb`)
-1. [Releases](https://github.com/keqingexe/Magpie-Browser/releases) sayfasından `Magpie-Browser-*-linux-amd64.deb` paketini indirin.
+1. [Releases](https://github.com/keqingexe/MagpieBrowser/releases) sayfasından `Magpie-Browser-*-linux-amd64.deb` paketini indirin.
 2. Terminal üzerinden kurun:
    ```bash
    sudo apt install ./Magpie-Browser-*-linux-amd64.deb
    ```
 
 ### Fedora / RHEL / openSUSE (`.rpm`)
-1. [Releases](https://github.com/keqingexe/Magpie-Browser/releases) sayfasından `Magpie-Browser-*-linux-x86_64.rpm` paketini indirin.
+1. [Releases](https://github.com/keqingexe/MagpieBrowser/releases) sayfasından `Magpie-Browser-*-linux-x86_64.rpm` paketini indirin.
 2. Terminal üzerinden kurun:
    - **Fedora / RHEL / Nobara / Rocky / Alma:**
      ```bash
@@ -56,7 +56,7 @@ Resmi Linux paketleri, `SHA256SUMS.txt` doğrulama özetleriyle birlikte [Releas
      ```
 
 ### Arch Linux ve Diğer Dağıtımlar (`.AppImage`)
-1. [Releases](https://github.com/keqingexe/Magpie-Browser/releases) sayfasından `Magpie-Browser-*-x86_64.AppImage` dosyasını indirin.
+1. [Releases](https://github.com/keqingexe/MagpieBrowser/releases) sayfasından `Magpie-Browser-*-x86_64.AppImage` dosyasını indirin.
 2. Kalıcı bir klasöre taşıyıp çalıştırılabilir hale getirin:
    ```bash
    mkdir -p ~/Applications
@@ -68,7 +68,7 @@ Resmi Linux paketleri, `SHA256SUMS.txt` doğrulama özetleriyle birlikte [Releas
    - *Arch / Wayland kullanıcıları için ipucu:* AppImage dosyasını uygulama menünüze entegre etmek için **Gear Lever** veya **AppImageLauncher** da kullanabilirsiniz.
 
 ### Taşınabilir Arşiv (`.tar.gz`)
-1. [Releases](https://github.com/keqingexe/Magpie-Browser/releases) sayfasından `Magpie-Browser-*-linux-x86_64.tar.gz` dosyasını indirin.
+1. [Releases](https://github.com/keqingexe/MagpieBrowser/releases) sayfasından `Magpie-Browser-*-linux-x86_64.tar.gz` dosyasını indirin.
 2. Arşivi çıkarıp çalıştırın:
    ```bash
    tar -xzf Magpie-Browser-*-linux-x86_64.tar.gz -C ~/Applications/magpie-browser
@@ -167,7 +167,7 @@ Telif Hakkı © 2026 **Yuheng Keqing (`@keqingexe`)**.
 
 Magpie Browser özgür ve açık kaynaklı bir yazılımdır:
 - Kaynak kodu inceleyebilir, değiştirebilir ve **GNU GPL v3.0** şartları altında paylaşabilirsiniz.
-- Katkılar ve hata bildirimleri **[keqingexe/Magpie-Browser](https://github.com/keqingexe/Magpie-Browser)** üzerinden memnuniyetle kabul edilir.
-- Resmi paketler GitHub Actions tarafından otomatik derlenip **[Releases](https://github.com/keqingexe/Magpie-Browser/releases)** sayfasında yayınlanır.
+- Katkılar ve hata bildirimleri **[keqingexe/MagpieBrowser](https://github.com/keqingexe/MagpieBrowser)** üzerinden memnuniyetle kabul edilir.
+- Resmi paketler GitHub Actions tarafından otomatik derlenip **[Releases](https://github.com/keqingexe/MagpieBrowser/releases)** sayfasında yayınlanır.
 
 Tam lisans metni için [LICENSE](./LICENSE) dosyasına bakın.
