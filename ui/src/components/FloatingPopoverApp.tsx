@@ -215,6 +215,8 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
     document.documentElement.style.background = 'transparent';
     document.body.style.background = 'transparent';
     document.body.style.overflow = 'hidden';
+    const rootEl = document.getElementById('root');
+    if (rootEl) rootEl.style.background = 'transparent';
   }, []);
 
   const lastPwKeyRef = useRef<string>('');
@@ -342,6 +344,9 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
   /* ------------------------------- Omnibox -------------------------------- */
   if (kind === 'omnibox') {
     const items = omniboxState.suggestions;
+    if (items.length === 0) {
+      return null;
+    }
     return (
       <div className="h-screen w-screen overflow-hidden rounded-2xl border border-white/15 bg-[var(--v-surface)] p-1.5 text-[var(--v-text)] shadow-2xl">
         <div className="max-h-full overflow-y-auto space-y-0.5">

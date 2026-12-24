@@ -1325,14 +1325,10 @@ fn show_floating_popover(kind: &str, dx: i32, dy: i32, w: i32, h: i32) {
     });
 
     if let Some(pv) = existing_view {
-        // Switch React popover content first so stale previous-popover frames never flash.
-        if let Some(browser) = pv.browser() {
-            if let Some(frame) = browser.main_frame() {
-                let js = format!("window.__WEASEL_POPOVER_SWITCH__?.({:?});", kind);
-                let code = CefString::from(js.as_str());
-                let u = CefString::from("");
-                frame.execute_java_script(Some(&code), Some(&u), 0);
-            }
+        // Resize/show the overlay and force a Chromium repaint so moving out of
+        // HIDDEN_POPOVER_RECT (1x1 off-screen) never leaves a blank dark surface.
+        if pv.is_visible() == 0 {
+            pv.set_visible(1);
         }
         if let Some(po) = existing_overlay {
             if !rect_eq(&po.bounds(), &target) {
@@ -1340,6 +1336,18 @@ fn show_floating_popover(kind: &str, dx: i32, dy: i32, w: i32, h: i32) {
             }
             if po.is_visible() == 0 {
                 po.set_visible(1);
+            }
+        }
+        if let Some(browser) = pv.browser() {
+            if let Some(host) = browser.host() {
+                host.was_resized();
+                host.invalidate(PaintElementType::VIEW);
+            }
+            if let Some(frame) = browser.main_frame() {
+                let js = format!("window.__WEASEL_POPOVER_SWITCH__?.({:?});", kind);
+                let code = CefString::from(js.as_str());
+                let u = CefString::from("");
+                frame.execute_java_script(Some(&code), Some(&u), 0);
             }
         }
         return;
@@ -1749,7 +1757,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 selected_index,
                 suggestions,
             } => {
-                if open {
+                if open && !suggestions.is_empty() {
                     let payload = json!({
                         "selectedIndex": selected_index,
                         "suggestions": suggestions,
@@ -1780,20 +1788,29 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                             st.popover_bounds = target.clone();
                             changed
                         });
+                        if bounds_changed {
+                            if let Some(po) = po_opt {
+                                if !rect_eq(&po.bounds(), &target) {
+                                    po.set_bounds(Some(&target));
+                                }
+                            }
+                        }
                         if let Some(pv) = pv_opt {
+                            if pv.is_visible() == 0 {
+                                pv.set_visible(1);
+                            }
                             if let Some(browser) = pv.browser() {
+                                if bounds_changed {
+                                    if let Some(host) = browser.host() {
+                                        host.was_resized();
+                                        host.invalidate(PaintElementType::VIEW);
+                                    }
+                                }
                                 if let Some(frame) = browser.main_frame() {
                                     let js = format!("window.__WEASEL_OMNIBOX_UPDATE__?.({});", payload);
                                     let code = CefString::from(js.as_str());
                                     let u = CefString::from("");
                                     frame.execute_java_script(Some(&code), Some(&u), 0);
-                                }
-                            }
-                        }
-                        if bounds_changed {
-                            if let Some(po) = po_opt {
-                                if !rect_eq(&po.bounds(), &target) {
-                                    po.set_bounds(Some(&target));
                                 }
                             }
                         }
