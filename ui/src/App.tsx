@@ -773,7 +773,8 @@ export const App: React.FC = () => {
     };
   }, [sidebarCollapsed]);
 
-  // Transfer keyboard focus to UI overlay when any modal/panel is open (keep WebContentsView visible for Media & Downloads Popovers)
+  // Transfer keyboard focus to UI overlay when any modal/panel is open (keep WebContentsView visible for external popovers)
+  const prevOverlayFocusRef = useRef<boolean | null>(null);
   useEffect(() => {
     const anyOverlayOpen =
       commandPaletteOpen ||
@@ -785,6 +786,8 @@ export const App: React.FC = () => {
       Boolean(extensionPopup) ||
       Boolean(permissionRequest) ||
       (!soraIpc.usesExternalPopovers && (addressDropdownOpen || mediaOpen || downloadsOpen || Boolean(hidChooserRequest)));
+    if (prevOverlayFocusRef.current === anyOverlayOpen) return;
+    prevOverlayFocusRef.current = anyOverlayOpen;
     soraIpc.send({
       domain: 'window',
       payload: { action: 'setOverlayFocus', focused: anyOverlayOpen },
@@ -805,7 +808,10 @@ export const App: React.FC = () => {
   ]);
 
   // Show floating transparent Media & Audio Engine overlay directly above WebContentsView without resizing/shifting the page
+  const prevMediaOpenRef = useRef<boolean>(false);
   useEffect(() => {
+    if (!mediaOpen && !prevMediaOpenRef.current) return;
+    prevMediaOpenRef.current = mediaOpen;
     soraIpc.send({
       domain: 'window',
       payload: {
@@ -844,7 +850,10 @@ export const App: React.FC = () => {
   ]);
 
   // Show floating transparent Downloads overlay directly above WebContentsView without hiding/shifting the page
+  const prevDownloadsOpenRef = useRef<boolean>(false);
   useEffect(() => {
+    if (!downloadsOpen && !prevDownloadsOpenRef.current) return;
+    prevDownloadsOpenRef.current = downloadsOpen;
     soraIpc.send({
       domain: 'window',
       payload: {

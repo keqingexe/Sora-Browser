@@ -615,6 +615,13 @@ fn emit_cef_ui_event(channel: &'static str, payload: Value) {
     let _ = cef::post_task(ThreadId::UI, Some(&mut task));
 }
 
+const HIDDEN_POPOVER_RECT: Rect = Rect {
+    x: -10000,
+    y: -10000,
+    width: 1,
+    height: 1,
+};
+
 fn sync_cef_layout_and_tabs() {
     CEF_STATE.with(|cell| {
         let st = cell.borrow();
@@ -632,7 +639,7 @@ fn sync_cef_layout_and_tabs() {
                 ui_view.set_visible(0);
             }
             if let Some(ref pv) = st.popover_view {
-                pv.set_visible(0);
+                pv.set_bounds(Some(&HIDDEN_POPOVER_RECT));
             }
             if let Some(ref win) = st.window {
                 win.set_draggable_regions(None);
@@ -746,9 +753,8 @@ fn sync_cef_layout_and_tabs() {
                     },
                 };
                 pv.set_bounds(Some(&pop_rect));
-                pv.set_visible(1);
             } else {
-                pv.set_visible(0);
+                pv.set_bounds(Some(&HIDDEN_POPOVER_RECT));
             }
         }
     });
@@ -988,7 +994,9 @@ fn hide_floating_popover() {
         }
     }
     if let Some(pv) = pv_opt {
-        pv.set_visible(0);
+        // Park off-screen via set_bounds instead of set_visible(0) so CefWindow's
+        // FillLayout NEVER invalidates and flashes the active webpage BrowserView.
+        pv.set_bounds(Some(&HIDDEN_POPOVER_RECT));
     }
     if let Some(kind) = closed_kind {
         let ev_name = match kind.as_str() {
@@ -1030,10 +1038,10 @@ fn show_floating_popover(kind: &str, dx: i32, dy: i32, w: i32, h: i32) {
     });
 
     if let Some(pv) = existing_view {
-        // NEVER remove/add child view here — doing so triggers CEF FillLayout which briefly
-        // shifts the active web page! popover_view is already permanently on top of tab_views.
+        // NEVER remove/add child view or toggle set_visible(0/1) here — doing so triggers
+        // CefWindow's FillLayout which briefly stretches/flashes the active web page!
+        // popover_view stays visible at top Z-order and is shown/hidden strictly via set_bounds.
         pv.set_bounds(Some(&target));
-        pv.set_visible(1);
         if let Some(browser) = pv.browser() {
             if let Some(frame) = browser.main_frame() {
                 let js = format!("window.__SORA_POPOVER_SWITCH__?.({:?});", kind);
@@ -1379,16 +1387,32 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 }
             }
             WindowCommand::ResizeViewport { rect } => {
-                CEF_STATE.with(|c| {
-                    c.borrow_mut().viewport = rect;
+                let changed = CEF_STATE.with(|c| {
+                    let mut st = c.borrow_mut();
+                    if st.viewport == rect {
+                        false
+                    } else {
+                        st.viewport = rect;
+                        true
+                    }
                 });
-                sync_cef_layout_and_tabs();
+                if changed {
+                    sync_cef_layout_and_tabs();
+                }
             }
             WindowCommand::SetOverlayFocus { focused } => {
-                CEF_STATE.with(|c| {
-                    c.borrow_mut().overlay_focused = focused;
+                let changed = CEF_STATE.with(|c| {
+                    let mut st = c.borrow_mut();
+                    if st.overlay_focused == focused {
+                        false
+                    } else {
+                        st.overlay_focused = focused;
+                        true
+                    }
                 });
-                sync_cef_layout_and_tabs();
+                if changed {
+                    sync_cef_layout_and_tabs();
+                }
             }
             WindowCommand::SetMediaPopover {
                 open,
@@ -1409,13 +1433,17 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     let dx = (sidebar_width.round() as i32 + 12).max(64);
                     show_floating_popover("media", dx, 46, 360, 440);
                 } else {
-                    hide_floating_popover();
+                    hide_floating_popover_if_kind("media");
                 }
             }
-            WindowCommand::CloseMediaPopover
-            | WindowCommand::CloseDownloadsPopover
-            | WindowCommand::ClosePasswordPopover => {
-                hide_floating_popover();
+            WindowCommand::CloseMediaPopover => {
+                hide_floating_popover_if_kind("media");
+            }
+            WindowCommand::CloseDownloadsPopover => {
+                hide_floating_popover_if_kind("downloads");
+            }
+            WindowCommand::ClosePasswordPopover => {
+                hide_floating_popover_if_kind("password");
             }
             WindowCommand::SetOmniboxPopover {
                 open,
@@ -1455,7 +1483,6 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                         });
                         if let Some(pv) = pv_opt {
                             pv.set_bounds(Some(&target));
-                            pv.set_visible(1);
                             if let Some(browser) = pv.browser() {
                                 if let Some(frame) = browser.main_frame() {
                                     let js = format!("window.__SORA_OMNIBOX_UPDATE__?.({});", payload);
@@ -1501,7 +1528,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     let dy = (main_h - 332).max(48);
                     show_floating_popover("downloads", dx, dy, 350, 318);
                 } else {
-                    hide_floating_popover();
+                    hide_floating_popover_if_kind("downloads");
                 }
             }
             WindowCommand::NewWindow { incognito } => {
@@ -5298,7 +5325,8 @@ wrap_window_delegate! {
                     pv.set_background_color(0);
                     let mut pview: View = (&pv).into();
                     window.add_child_view(Some(&mut pview));
-                    pv.set_visible(0);
+                    pv.set_bounds(Some(&HIDDEN_POPOVER_RECT));
+                    pv.set_visible(1);
                     CEF_STATE.with(|c| {
                         c.borrow_mut().popover_view = Some(pv);
                     });
