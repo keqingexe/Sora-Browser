@@ -311,6 +311,67 @@ fn evaluate_update_state(
     }
 }
 
+pub const GITHUB_LATEST_RELEASE_WEB: &str =
+    "https://github.com/keqingexe/MagpieBrowser/releases/latest";
+
+fn parse_tag_from_release_location(location: &str) -> Option<String> {
+    let trimmed = location.trim().trim_end_matches('/');
+    let (_, tag) = trimmed.rsplit_once("/releases/tag/")?;
+    let clean = tag.trim().trim_start_matches(['v', 'V']);
+    if clean.is_empty() {
+        None
+    } else {
+        Some(clean.to_string())
+    }
+}
+
+fn fallback_check_via_release_redirect(
+    current_version: &str,
+    install_kind: InstallKind,
+) -> Option<UpdateCheckResult> {
+    let out = Command::new("curl")
+        .args([
+            "-sSI",
+            "--proto",
+            "=https",
+            "--max-time",
+            "8",
+            "-H",
+            "User-Agent: MagpieBrowser-Updater",
+            GITHUB_LATEST_RELEASE_WEB,
+        ])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let headers = String::from_utf8_lossy(&out.stdout);
+    let location = headers.lines().find_map(|l| {
+        let lower = l.to_ascii_lowercase();
+        if lower.starts_with("location:") {
+            Some(l[9..].trim().to_string())
+        } else {
+            None
+        }
+    })?;
+    let remote_version = parse_tag_from_release_location(&location)?;
+    let is_newer = is_newer_version(current_version, &remote_version);
+    updater_log(&format!(
+        "Yedek kontrol (web redirect): kurulu={current_version} | uzak={remote_version} => GÜNCELLEME={}",
+        if is_newer { "VAR" } else { "YOK" }
+    ));
+    Some(UpdateCheckResult {
+        current_version: current_version.to_string(),
+        latest_version: remote_version,
+        update_available: is_newer,
+        install_kind,
+        asset_name: None,
+        download_url: None,
+        release_url: location,
+        error: None,
+    })
+}
+
 pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
     check_for_updates_force(current_version, false)
 }
@@ -408,10 +469,25 @@ pub fn check_for_updates_force(current_version: &str, force: bool) -> UpdateChec
     }
 
     if let Some(code) = http_status {
+        if code == 403 || code == 429 {
+            updater_log(&format!(
+                "UYARI: GitHub API rate-limit (HTTP {code}), web redirect ile yedek kontrol yapılıyor..."
+            ));
+            if let Some(redirect_res) = fallback_check_via_release_redirect(current_version, install_kind) {
+                if let Ok(mut cache) = updater_cache().lock() {
+                    cache.last_result = Some(redirect_res.clone());
+                }
+                return redirect_res;
+            }
+        }
         if code != 200 && code != 304 {
             updater_log(&format!("HATA: GitHub API HTTP {code} döndürdü."));
             let mut err_res = fallback;
-            err_res.error = Some(format!("GitHub API hatası (HTTP {code})."));
+            err_res.error = Some(if code == 403 || code == 429 {
+                "GitHub API istek limiti doldu (HTTP 403). Lütfen biraz sonra tekrar deneyin.".to_string()
+            } else {
+                format!("GitHub API hatası (HTTP {code}).")
+            });
             return err_res;
         }
     }
@@ -1149,6 +1225,25 @@ mod tests {
             "Magpie-Browser-2.2.6-linux-amd64.deb",
             InstallKind::LinuxLocalOpt
         ));
+    }
+
+    #[test]
+    fn parses_version_from_release_redirect_location() {
+        assert_eq!(
+            parse_tag_from_release_location(
+                "https://github.com/keqingexe/MagpieBrowser/releases/tag/v2.5.0"
+            )
+            .as_deref(),
+            Some("2.5.0")
+        );
+        assert_eq!(
+            parse_tag_from_release_location(
+                "https://github.com/keqingexe/MagpieBrowser/releases/tag/2.5.1/"
+            )
+            .as_deref(),
+            Some("2.5.1")
+        );
+        assert!(parse_tag_from_release_location("https://github.com/keqingexe/MagpieBrowser/releases").is_none());
     }
 
     #[test]
