@@ -1,15 +1,18 @@
 <div align="center">
 
+<img src="./ui/src/assets/logo.svg" alt="Magpie Browser Logo" width="96" height="96" />
+
 # MAGPIE BROWSER
 
 **[🇬🇧 English](./README.md)** · **[🇹🇷 Türkçe](./README.tr.md)**
 
 **Rust ve CEF 158 ile geliştirilen gizlilik odaklı, açık kaynaklı Linux masaüstü web tarayıcısı — Glance yüzen bağlantı önizlemesi, 5 bantlı Magpie Audio Studio ekolayzır, yerel Ollama ve BYOK yapay zeka kenar çubuğu, dikey çalışma alanları, şeffaf izleyici engelleme, Chrome eklenti desteği ve modern web donanım sürücüleriyle.**
 
+[![Sürüm](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v2.4.8-FF6B4A?style=for-the-badge)](https://github.com/keqingexe/Magpie-Browser/releases/tag/v2.4.8)
 [![Lisans](https://img.shields.io/badge/Lisans-GPL--3.0-10B981?style=for-the-badge)](./LICENSE)
 [![Kaynak](https://img.shields.io/badge/Kaynak-A%C3%A7%C4%B1k%20Kaynak-8B5CF6?style=for-the-badge)](#lisans--dağıtım)
 [![Platform](https://img.shields.io/badge/Platform-Linux-FF9966?style=for-the-badge)](#kurulum)
-[![Motor](https://img.shields.io/badge/Motor-Rust%20%2B%20CEF%20158-38BDF8?style=for-the-badge)](#linux-uyumluluğu--sandbox)
+[![Motor](https://img.shields.io/badge/Motor-Rust%20%2B%20CEF%20158-38BDF8?style=for-the-badge)](#öne-çıkan-özellikler)
 [![Diller](https://img.shields.io/badge/Dil-24%20Dil%20%2B%20RTL-10B981?style=for-the-badge)](#yerelleştirme--erişilebilirlik)
 [![Donanım](https://img.shields.io/badge/Web%20S%C3%BCr%C3%BCc%C3%BCleri-WebHID%20%7C%20WebUSB%20%7C%20WebSerial%20%7C%20WebBT-38BDF8?style=for-the-badge)](#web-donanım-sürücüleri)
 
@@ -89,7 +92,7 @@ Flatpak manifestosu ve başlatıcı betikleri depodaki [`packaging/flathub/`](./
 | **Okuma & Yerleşik Görüntüleyiciler** | Dikkat dağıtmayan **Okuyucu Modu**, açık renkli siteler için site bazlı **Akıllı Karanlık Mod**, genel sayfa yakınlaştırma (`Ctrl+` / `Ctrl-`) ve yerleşik **PDF**, **DOCX**, JSON/CSV/kod/görsel/medya görüntüleyicileri. |
 | **Gizlilik Kalkanı & Reklam Engelleyici** | Yerleşik `adblock-rust` reklam, izleyici, telemetri ve kripto-madenci engelleme; otomatik URL takip parametresi temizleyici (`utm_*`, `fbclid`, `gclid` vb.); kategori kırılımlı sekmeye özel canlı engelleme sayacı ve tek tıkla site bazlı kalkan yönetimi. |
 | **Güvenlik & Şifre Kasası** | Otomatik kaydetme ve doldurma destekli şifreli yerel **Şifre Yöneticisi**, otomatik HTTPS-Only yükseltme, WebRTC IP sızıntısı koruması, 3. taraf çerez engelleme, tıklanabilir **SSL/TLS Sertifika Görüntüleyici**, sertifika yöneticisi ve tek tıkla tarama verisi temizleme. |
-| **Kolay Geçiş** | Chrome, Firefox, Brave, Edge, Chromium, Vivaldi, Opera ve diğer uyumlu Chromium/Firefox profillerindeki yer imlerinizi, geçmişinizi, çerezlerinizi ve kayıtlı girişlerinizi tek tıkla Magpie'ya aktarın. |
+| **Kolay Geçiş** | Chrome, Firefox, Brave, Edge, Chromium, Vivaldi, Opera ve diğer uyumlu Chromium/Firefox profillerindeki yer imlerinizi, geçmişinizi, çerezlerinizi ve kayıtlı girişlerinizi tek tıkla Magpie'a aktarın. |
 | **Medya & Kodek Desteği** | CEF 158 üzerinden geniş modern web medya desteği (H.264/AAC/MP3) ve otomatik Widevine DRM algılama (`UserData/WidevineCdm`). |
 | **Chrome Web Mağazası Eklentileri** | Chrome Web Mağazası'ndan `.crx` eklenti kurulumu, URL/ID ile doğrudan yükleme veya yerel `.crx` paket desteği (açılır pencere ve içerik betiği desteğiyle). |
 | **Web Donanım Sürücüleri** | **WebHID**, **WebUSB**, **WebSerial** ve **WebBluetooth** desteğiyle tarayıcı tabanlı klavye, fare ve çevre birimi yapılandırıcılarıyla doğrudan uyumlu. |

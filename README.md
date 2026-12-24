@@ -1,15 +1,18 @@
 <div align="center">
 
+<img src="./ui/src/assets/logo.svg" alt="Magpie Browser Logo" width="96" height="96" />
+
 # MAGPIE BROWSER
 
 **[🇬🇧 English](./README.md)** · **[🇹🇷 Türkçe](./README.tr.md)**
 
 **A privacy-first, open-source Linux desktop web browser built with Rust and CEF 158 — featuring Glance floating link previews, a 5-band Magpie Audio Studio equalizer, a local Ollama & BYOK AI sidebar, vertical workspaces, transparent tracker blocking, Chrome extension support, and modern web hardware drivers.**
 
+[![Version](https://img.shields.io/badge/Version-v2.4.8-FF6B4A?style=for-the-badge)](https://github.com/keqingexe/Magpie-Browser/releases/tag/v2.4.8)
 [![License](https://img.shields.io/badge/License-GPL--3.0-10B981?style=for-the-badge)](./LICENSE)
 [![Source](https://img.shields.io/badge/Source-Open--Source-8B5CF6?style=for-the-badge)](#license--distribution)
 [![Platform](https://img.shields.io/badge/Platform-Linux-FF9966?style=for-the-badge)](#installation)
-[![Engine](https://img.shields.io/badge/Engine-Rust%20%2B%20CEF%20158-38BDF8?style=for-the-badge)](#linux-compatibility--sandboxing)
+[![Engine](https://img.shields.io/badge/Engine-Rust%20%2B%20CEF%20158-38BDF8?style=for-the-badge)](#key-features)
 [![Languages](https://img.shields.io/badge/Languages-24%20Languages%20%2B%20RTL-10B981?style=for-the-badge)](#localization--accessibility)
 [![Hardware](https://img.shields.io/badge/Web%20Drivers-WebHID%20%7C%20WebUSB%20%7C%20WebSerial%20%7C%20WebBT-38BDF8?style=for-the-badge)](#web-hardware-drivers)
 
