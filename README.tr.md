@@ -148,17 +148,6 @@ Sora; *Wooting Wootility*, *VIA/QMK*, *Vial*, *Keychron Launcher*, *Lamzu*, *Pul
 
 ---
 
-## Linux Uyumluluğu & Sandbox
-
-Sora, modern Linux dağıtımlarında sorunsuz kurulup çalışacak şekilde tasarlanmıştır:
-
-- **`.deb` (Ubuntu / Debian):** Ubuntu 22.04, Ubuntu 24.04+, Debian 12/13, Linux Mint ve Pop!_OS uyumluluğu için çift `t64` alternatifli tam çalışma zamanı bağımlılıklarını ve `postinst` / `postrm` masaüstü ile ikon önbelleği entegrasyonunu içerir.
-- **`.rpm` (Fedora / RHEL / openSUSE):** CI'da `rpm -qpR` ile doğrulanan dağıtım bağımsız ELF soname `Requires` (`lib*.so.*()(64bit)`) tanımlarını kullanır; Fedora, RHEL, Rocky, AlmaLinux, Nobara, Bazzite ve openSUSE'de temiz çalışır.
-- **`.AppImage` & `.tar.gz`:** Alt süreçlerin `libcef.so` dosyasını her zaman bulabilmesi için `RPATH=$ORIGIN` ile derlenir ve tam masaüstü aksiyon girişleriyle gelir.
-- **Otomatik Sandbox Algılama:** Linux'ta setuid `chrome-sandbox` veya yetkisiz kullanıcı ad alanları (userns) kullanılabilir olduğunda Chromium sandbox'ını aktif tutar; **Flatpak** (bubblewrap), **AppImage** (`nosuid` FUSE), **Ubuntu 24.04+** (AppArmor userns kısıtlaması), sertleştirilmiş Debian çekirdekleri, root oturumları veya konteynerlerde açılış çökmesini önlemek için otomatik olarak `--no-sandbox --no-zygote` moduna geçer. İstenirse `SORA_NO_SANDBOX=1` / `SORA_ENABLE_SANDBOX=1` ile elle yönetilebilir.
-
----
-
 ## Geliştirici
 
 - **Yazar & Geliştirici:** Yuheng Keqing (`@keqingexe`)
