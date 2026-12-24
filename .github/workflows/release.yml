@@ -104,7 +104,7 @@ jobs:
                    "$DEB_ROOT/usr/share/applications" \
                    "$DEB_ROOT/usr/share/pixmaps" \
                    "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps" \
-                   "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps"
+                   "$DEB_ROOT/usr/share/icons/hicolor/512x512/apps"
           cp -rf "$RUNNER_TEMP/cef/"* "$DEB_ROOT/opt/weasel-browser/"
           rm -rf "$DEB_ROOT/opt/weasel-browser/archive.json" "$DEB_ROOT/opt/weasel-browser/include"
           cp target/release/weasel-app "$DEB_ROOT/opt/weasel-browser/weasel-app"
@@ -120,8 +120,8 @@ jobs:
           exec "/opt/weasel-browser/weasel-app" --no-sandbox --no-zygote "$@"
           EOF
           chmod 755 "$DEB_ROOT/usr/bin/weasel-browser"
-          cp ui/src/assets/logo.svg "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps/weasel-browser.svg"
-          rsvg-convert -w 256 -h 256 ui/src/assets/logo.svg -o "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/weasel-browser.png"
+          cp ui/src/assets/logo.png "$DEB_ROOT/usr/share/icons/hicolor/512x512/apps/weasel-browser.png"
+          cp crates/weasel-app/assets/weasel-icon-midnight-coral-256.png "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/weasel-browser.png"
           cp "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/weasel-browser.png" "$DEB_ROOT/usr/share/pixmaps/weasel-browser.png"
           cat > "$DEB_ROOT/DEBIAN/postinst" << 'EOF'
           #!/usr/bin/env sh
@@ -208,13 +208,13 @@ jobs:
           mkdir -p %{buildroot}/usr/share/applications
           mkdir -p %{buildroot}/usr/share/pixmaps
           mkdir -p %{buildroot}/usr/share/icons/hicolor/256x256/apps
-          mkdir -p %{buildroot}/usr/share/icons/hicolor/scalable/apps
+          mkdir -p %{buildroot}/usr/share/icons/hicolor/512x512/apps
           cp -rf "$PWD/$DEB_ROOT/opt/weasel-browser/"* %{buildroot}/opt/weasel-browser/
           cp -f "$PWD/$DEB_ROOT/usr/bin/weasel-browser" %{buildroot}/usr/bin/weasel-browser
           cp -f "$PWD/$DEB_ROOT/usr/share/applications/weasel-browser.desktop" %{buildroot}/usr/share/applications/weasel-browser.desktop
           cp -f "$PWD/$DEB_ROOT/usr/share/pixmaps/weasel-browser.png" %{buildroot}/usr/share/pixmaps/weasel-browser.png
           cp -f "$PWD/$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/weasel-browser.png" %{buildroot}/usr/share/icons/hicolor/256x256/apps/weasel-browser.png
-          cp -f "$PWD/$DEB_ROOT/usr/share/icons/hicolor/scalable/apps/weasel-browser.svg" %{buildroot}/usr/share/icons/hicolor/scalable/apps/weasel-browser.svg
+          cp -f "$PWD/$DEB_ROOT/usr/share/icons/hicolor/512x512/apps/weasel-browser.png" %{buildroot}/usr/share/icons/hicolor/512x512/apps/weasel-browser.png
 
           %post
           if [ -f /opt/weasel-browser/chrome-sandbox ]; then
@@ -234,7 +234,7 @@ jobs:
           /usr/share/applications/weasel-browser.desktop
           /usr/share/pixmaps/weasel-browser.png
           /usr/share/icons/hicolor/256x256/apps/weasel-browser.png
-          /usr/share/icons/hicolor/scalable/apps/weasel-browser.svg
+          /usr/share/icons/hicolor/512x512/apps/weasel-browser.png
           EOF
           rpmbuild --define "_topdir $RPM_TOP" -bb "$RPM_TOP/SPECS/weasel-browser.spec"
           cp "$RPM_TOP/RPMS/x86_64/"*.rpm "release-linux/Weasel-Browser-${VERSION}-linux-x86_64.rpm"
@@ -248,8 +248,7 @@ jobs:
           rm -rf "$APPDIR/usr/bin/archive.json" "$APPDIR/usr/bin/include"
           cp target/release/weasel-app "$APPDIR/usr/bin/weasel-app"
           chmod 755 "$APPDIR/usr/bin/weasel-app"
-          cp ui/src/assets/logo.svg "$APPDIR/weasel-browser.svg"
-          rsvg-convert -w 256 -h 256 ui/src/assets/logo.svg -o "$APPDIR/weasel-browser.png"
+          cp crates/weasel-app/assets/weasel-icon-midnight-coral-256.png "$APPDIR/weasel-browser.png"
           cp "$APPDIR/weasel-browser.png" "$APPDIR/.DirIcon"
           cp "$DEB_ROOT/usr/share/applications/weasel-browser.desktop" "$APPDIR/weasel-browser.desktop"
           sed -i 's|Exec=/usr/bin/weasel-browser|Exec=weasel-app|g' "$APPDIR/weasel-browser.desktop"
