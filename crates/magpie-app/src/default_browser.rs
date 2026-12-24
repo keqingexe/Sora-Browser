@@ -234,6 +234,7 @@ pub fn set_as_default_browser() -> (bool, bool) {
             format_exec(&exe.display().to_string())
         };
 
+        let base_exec = exec_cmd.trim_end_matches(" %U").trim();
         let desktop_entry = format!(
             "[Desktop Entry]\n\
              Version=1.0\n\
@@ -246,7 +247,18 @@ pub fn set_as_default_browser() -> (bool, bool) {
              Terminal=false\n\
              Categories=Network;WebBrowser;\n\
              MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/json;text/csv;text/markdown;text/plain;image/png;image/jpeg;image/webp;image/svg+xml;\n\
-             StartupWMClass=magpie-browser\n"
+             StartupWMClass=magpie-browser\n\
+             Actions=new-window;new-private-window;\n\
+             \n\
+             [Desktop Action new-window]\n\
+             Name=New Window\n\
+             Name[tr]=Yeni Pencere\n\
+             Exec={base_exec} --new-window\n\
+             \n\
+             [Desktop Action new-private-window]\n\
+             Name=New Incognito Window\n\
+             Name[tr]=Yeni Gizli Pencere\n\
+             Exec={base_exec} --new-window --incognito\n"
         );
 
         let _ = fs::write(&desktop_path, desktop_entry);

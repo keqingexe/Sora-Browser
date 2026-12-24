@@ -20,6 +20,100 @@ pub type IpcHook = Arc<dyn Fn(IpcCommand) + Send + Sync>;
 const MAX_CONCURRENT_CONNECTIONS: usize = 64;
 static ACTIVE_CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
 static ALLOWED_LOCAL_FILES: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+static UI_STATE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+const SHARED_UI_STATE_KEYS: &[&str] = &[
+    "magpie.settings.v1",
+    "magpie.bookmarks.v1",
+    "magpie.bookmarkFolders.v1",
+    "magpie.pinnedTabs.v1",
+    "magpie.topSites.v1",
+    "magpie.searchHistory.v1",
+    "magpie.lang",
+    "magpie_paused_shield_hosts",
+];
+
+fn is_shared_ui_state_key(key: &str) -> bool {
+    SHARED_UI_STATE_KEYS.contains(&key)
+}
+
+fn ui_state_file_path() -> PathBuf {
+    magpie_storage::resolve_user_data_dir().join("ui_state.json")
+}
+
+fn read_shared_ui_state() -> serde_json::Map<String, serde_json::Value> {
+    let lock = UI_STATE_LOCK.get_or_init(|| Mutex::new(()));
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let path = ui_state_file_path();
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return serde_json::Map::new();
+    };
+    match serde_json::from_str::<serde_json::Value>(&raw) {
+        Ok(serde_json::Value::Object(map)) => map
+            .into_iter()
+            .filter(|(k, v)| is_shared_ui_state_key(k) && v.is_string())
+            .collect(),
+        _ => serde_json::Map::new(),
+    }
+}
+
+fn update_shared_ui_state(updates: &[(String, Option<String>)]) -> Result<(), String> {
+    let lock = UI_STATE_LOCK.get_or_init(|| Mutex::new(()));
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let path = ui_state_file_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut map: serde_json::Map<String, serde_json::Value> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|v| match v {
+            serde_json::Value::Object(m) => Some(m),
+            _ => None,
+        })
+        .unwrap_or_default();
+
+    let mut changed = false;
+    for (k, val) in updates {
+        if !is_shared_ui_state_key(k) {
+            continue;
+        }
+        match val {
+            Some(s) => {
+                let next = serde_json::Value::String(s.clone());
+                if map.get(k) != Some(&next) {
+                    map.insert(k.clone(), next);
+                    changed = true;
+                }
+            }
+            None => {
+                if map.remove(k).is_some() {
+                    changed = true;
+                }
+            }
+        }
+    }
+    if !changed {
+        return Ok(());
+    }
+    let payload = serde_json::to_string(&serde_json::Value::Object(map))
+        .map_err(|e| format!("Failed to serialize ui_state.json: {e}"))?;
+    let tmp_path = path.with_file_name(format!(".ui_state.json.tmp.{}", std::process::id()));
+    std::fs::write(&tmp_path, payload.as_bytes())
+        .map_err(|e| format!("Failed to write temp ui_state.json: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o600));
+    }
+    if let Err(rename_err) = std::fs::rename(&tmp_path, &path) {
+        let _ = std::fs::remove_file(&tmp_path);
+        std::fs::write(&path, payload.as_bytes()).map_err(|write_err| {
+            format!("Failed to save ui_state.json (rename: {rename_err}, write: {write_err})")
+        })?;
+    }
+    Ok(())
+}
 
 pub fn allow_local_file_path(path: &Path) {
     let canon = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
@@ -163,6 +257,107 @@ fn cef_ui_bridge_script(system_locale: &str) -> String {
   }} catch (_) {{}}
   const MAGPIE_TOKEN = {escaped_token};
   window.__MAGPIE_IPC_TOKEN__ = MAGPIE_TOKEN;
+  // Sync shared UI state (wallpaper, theme, bookmarks, pinned tabs, top sites, history, language)
+  // across all Magpie Browser window processes regardless of loopback port or CEF profile slot.
+  try {{
+    const SHARED_KEYS = [
+      'magpie.settings.v1',
+      'magpie.bookmarks.v1',
+      'magpie.bookmarkFolders.v1',
+      'magpie.pinnedTabs.v1',
+      'magpie.topSites.v1',
+      'magpie.searchHistory.v1',
+      'magpie.lang',
+      'magpie_paused_shield_hosts'
+    ];
+    const sharedSet = new Set(SHARED_KEYS);
+    const isIncognito = new URLSearchParams(window.location.search).get('incognito') === '1';
+    const isPopover = new URLSearchParams(window.location.search).has('popover');
+    const origSetItem = Storage.prototype.setItem;
+    const origRemoveItem = Storage.prototype.removeItem;
+    const persistKey = function(key, value) {{
+      if (isIncognito || isPopover || !sharedSet.has(key)) return;
+      fetch('/api/ui-state', {{
+        method: 'POST',
+        headers: {{ 'Content-Type': 'application/json', 'X-Magpie-Token': MAGPIE_TOKEN }},
+        body: JSON.stringify({{ key: key, value: value }})
+      }}).catch(function(){{}});
+    }};
+    const syncFromDisk = function(emitEvents) {{
+      const applyState = function(serverState) {{
+        if (!serverState || typeof serverState !== 'object') return;
+        const seedBatch = {{}};
+        let hasSeed = false;
+        for (const k of SHARED_KEYS) {{
+          if (isIncognito && k !== 'magpie.settings.v1' && k !== 'magpie.lang') continue;
+          const serverVal = serverState[k];
+          const localVal = window.localStorage.getItem(k);
+          if (typeof serverVal === 'string') {{
+            if (localVal !== serverVal) {{
+              origSetItem.call(window.localStorage, k, serverVal);
+              if (emitEvents) {{
+                try {{
+                  window.dispatchEvent(new StorageEvent('storage', {{ key: k, oldValue: localVal, newValue: serverVal, storageArea: window.localStorage }}));
+                }} catch (_) {{}}
+              }}
+            }}
+          }} else if (!emitEvents && !isIncognito && !isPopover && localVal !== null) {{
+            seedBatch[k] = localVal;
+            hasSeed = true;
+          }}
+        }}
+        if (hasSeed) {{
+          fetch('/api/ui-state', {{
+            method: 'POST',
+            headers: {{ 'Content-Type': 'application/json', 'X-Magpie-Token': MAGPIE_TOKEN }},
+            body: JSON.stringify({{ batch: seedBatch }})
+          }}).catch(function(){{}});
+        }}
+      }};
+      if (!emitEvents) {{
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', '/api/ui-state', false);
+        xhr.setRequestHeader('X-Magpie-Token', MAGPIE_TOKEN);
+        xhr.send(null);
+        if (xhr.status === 200 && xhr.responseText) {{
+          const data = JSON.parse(xhr.responseText);
+          if (data && data.ok) applyState(data.state);
+        }}
+      }} else {{
+        fetch('/api/ui-state', {{
+          cache: 'no-store',
+          headers: {{ 'X-Magpie-Token': MAGPIE_TOKEN }}
+        }}).then(function(r) {{ return r.json(); }}).then(function(data) {{
+          if (data && data.ok) applyState(data.state);
+        }}).catch(function(){{}});
+      }}
+    }};
+    syncFromDisk(false);
+    if (!window.__MAGPIE_STORAGE_HOOKED__) {{
+      window.__MAGPIE_STORAGE_HOOKED__ = true;
+      Storage.prototype.setItem = function(key, value) {{
+        const k = String(key);
+        const v = String(value);
+        const prev = this === window.localStorage ? window.localStorage.getItem(k) : null;
+        origSetItem.call(this, k, v);
+        if (this === window.localStorage && sharedSet.has(k) && prev !== v) {{
+          persistKey(k, v);
+        }}
+      }};
+      Storage.prototype.removeItem = function(key) {{
+        const k = String(key);
+        const had = this === window.localStorage ? window.localStorage.getItem(k) !== null : false;
+        origRemoveItem.call(this, k);
+        if (this === window.localStorage && sharedSet.has(k) && had) {{
+          persistKey(k, null);
+        }}
+      }};
+      window.addEventListener('focus', function() {{ syncFromDisk(true); }});
+      document.addEventListener('visibilitychange', function() {{
+        if (!document.hidden) syncFromDisk(true);
+      }});
+    }}
+  }} catch (_) {{}}
   if (window.__MAGPIE_IPC__) return;
   const uiListeners = new Set();
   const downloadListeners = new Set();
@@ -232,7 +427,7 @@ fn read_http_request(stream: &mut TcpStream) -> Option<String> {
     let mut chunk = [0u8; 8192];
     let mut header_end: Option<usize> = None;
     let mut content_length: usize = 0;
-    const MAX_REQ_BYTES: usize = 4 * 1024 * 1024;
+    const MAX_REQ_BYTES: usize = 12 * 1024 * 1024;
 
     loop {
         match stream.read(&mut chunk) {
@@ -497,6 +692,49 @@ fn handle_connection(
                 }
             }
             Err(e) => serde_json::json!({ "ok": false, "error": format!("Geçersiz sohbet isteği: {e}") }).to_string(),
+        };
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(header.as_bytes());
+        let _ = stream.write_all(body.as_bytes());
+        return;
+    }
+
+    // Shared UI state sync across all window processes (wallpaper, theme, bookmarks, shortcuts, history, lang)
+    if path == "/api/ui-state" {
+        if !has_valid_ipc_token(&request) {
+            send_forbidden(&mut stream, "Forbidden: missing or invalid X-Magpie-Token");
+            return;
+        }
+        let body = if method == "POST" {
+            let body_str = request.split("\r\n\r\n").nth(1).unwrap_or("");
+            match serde_json::from_str::<serde_json::Value>(body_str) {
+                Ok(val) => {
+                    let mut updates: Vec<(String, Option<String>)> = Vec::new();
+                    if let Some(batch) = val.get("batch").and_then(|v| v.as_object()) {
+                        for (k, v) in batch {
+                            if is_shared_ui_state_key(k) {
+                                updates.push((k.clone(), v.as_str().map(|s| s.to_string())));
+                            }
+                        }
+                    } else if let Some(key) = val.get("key").and_then(|v| v.as_str()) {
+                        if is_shared_ui_state_key(key) {
+                            let v = val.get("value").and_then(|x| x.as_str()).map(|s| s.to_string());
+                            updates.push((key.to_string(), v));
+                        }
+                    }
+                    match update_shared_ui_state(&updates) {
+                        Ok(()) => serde_json::json!({ "ok": true }).to_string(),
+                        Err(e) => serde_json::json!({ "ok": false, "error": e }).to_string(),
+                    }
+                }
+                Err(e) => serde_json::json!({ "ok": false, "error": format!("Invalid JSON: {e}") }).to_string(),
+            }
+        } else {
+            let state = read_shared_ui_state();
+            serde_json::json!({ "ok": true, "state": state }).to_string()
         };
         let header = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",

@@ -371,7 +371,7 @@ pub fn acquire_cef_profile_slot(
     }
 
     let profiles_root = user_data_dir.join("CefProfiles");
-    for slot in 2..=1024u32 {
+    for slot in 2..=u32::MAX {
         let candidate = profiles_root.join(format!("window-{slot}"));
         if let Some(lock) = InstanceProfileLock::try_acquire(&candidate) {
             return ProfileAcquisition::Secondary {

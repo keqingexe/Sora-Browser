@@ -3368,6 +3368,13 @@ wrap_browser_process_handler! {
                     }
                     w.show();
                     w.activate();
+                    #[cfg(target_os = "linux")]
+                    {
+                        let xid = w.window_handle() as u64;
+                        if xid != 0 {
+                            activate_linux_x11_window(xid);
+                        }
+                    }
                 }
             });
             1
@@ -5936,6 +5943,108 @@ fn set_linux_x11_wm_class(xid: u64) {
             wm_class.len() as c_int,
         );
         x_flush(dpy);
+        x_close(dpy);
+    }
+}
+
+/// Requests the X11/XWayland window manager to raise and focus the given window
+/// across virtual desktops/workspaces via `_NET_ACTIVE_WINDOW`.
+#[cfg(target_os = "linux")]
+fn activate_linux_x11_window(xid: u64) {
+    use std::ffi::c_void;
+    use std::os::raw::{c_char, c_int, c_long, c_ulong};
+
+    #[repr(C)]
+    struct XClientMessageEvent {
+        type_: c_int,
+        serial: c_ulong,
+        send_event: c_int,
+        display: *mut c_void,
+        window: c_ulong,
+        message_type: c_ulong,
+        format: c_int,
+        data: [c_long; 5],
+    }
+
+    extern "C" {
+        fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    }
+
+    type XOpenDisplayFn = unsafe extern "C" fn(*const c_char) -> *mut c_void;
+    type XDefaultRootWindowFn = unsafe extern "C" fn(*mut c_void) -> c_ulong;
+    type XInternAtomFn = unsafe extern "C" fn(*mut c_void, *const c_char, c_int) -> c_ulong;
+    type XSendEventFn =
+        unsafe extern "C" fn(*mut c_void, c_ulong, c_int, c_long, *mut c_void) -> c_int;
+    type XFlushFn = unsafe extern "C" fn(*mut c_void) -> c_int;
+    type XCloseDisplayFn = unsafe extern "C" fn(*mut c_void) -> c_int;
+
+    unsafe {
+        let lib = dlopen(b"libX11.so.6\0".as_ptr() as *const c_char, 1);
+        if lib.is_null() {
+            return;
+        }
+        let open_sym = dlsym(lib, b"XOpenDisplay\0".as_ptr() as *const c_char);
+        let root_sym = dlsym(lib, b"XDefaultRootWindow\0".as_ptr() as *const c_char);
+        let atom_sym = dlsym(lib, b"XInternAtom\0".as_ptr() as *const c_char);
+        let send_sym = dlsym(lib, b"XSendEvent\0".as_ptr() as *const c_char);
+        let flush_sym = dlsym(lib, b"XFlush\0".as_ptr() as *const c_char);
+        let close_sym = dlsym(lib, b"XCloseDisplay\0".as_ptr() as *const c_char);
+        if open_sym.is_null()
+            || root_sym.is_null()
+            || atom_sym.is_null()
+            || send_sym.is_null()
+            || flush_sym.is_null()
+            || close_sym.is_null()
+        {
+            return;
+        }
+        let x_open: XOpenDisplayFn = std::mem::transmute(open_sym);
+        let x_root: XDefaultRootWindowFn = std::mem::transmute(root_sym);
+        let x_intern: XInternAtomFn = std::mem::transmute(atom_sym);
+        let x_send: XSendEventFn = std::mem::transmute(send_sym);
+        let x_flush: XFlushFn = std::mem::transmute(flush_sym);
+        let x_close: XCloseDisplayFn = std::mem::transmute(close_sym);
+
+        let dpy = x_open(std::ptr::null());
+        if dpy.is_null() {
+            return;
+        }
+        let root = x_root(dpy);
+        let active_atom = x_intern(dpy, b"_NET_ACTIVE_WINDOW\0".as_ptr() as *const c_char, 0);
+        if active_atom != 0 {
+            let mut raw_event = [0u8; 192];
+            let ev = XClientMessageEvent {
+                type_: 33, // ClientMessage
+                serial: 0,
+                send_event: 1,
+                display: dpy,
+                window: xid as c_ulong,
+                message_type: active_atom,
+                format: 32,
+                data: [
+                    2, // Source indication: pager / external activation so WMs switch workspace
+                    0, // CurrentTime
+                    0,
+                    0,
+                    0,
+                ],
+            };
+            std::ptr::copy_nonoverlapping(
+                &ev as *const XClientMessageEvent as *const u8,
+                raw_event.as_mut_ptr() as *mut u8,
+                std::mem::size_of::<XClientMessageEvent>(),
+            );
+            // SubstructureRedirectMask (1<<20) | SubstructureNotifyMask (1<<19)
+            x_send(
+                dpy,
+                root,
+                0,
+                (1 << 20) | (1 << 19),
+                raw_event.as_mut_ptr() as *mut c_void,
+            );
+            x_flush(dpy);
+        }
         x_close(dpy);
     }
 }

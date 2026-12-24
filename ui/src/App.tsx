@@ -582,7 +582,11 @@ export const App: React.FC = () => {
           text: ctx.text || '',
         });
       } else if ((ev as { type?: string }).type === 'check-pending-open') {
-        void fetch('/api/pending-open', { cache: 'no-store' })
+        const token = (window as unknown as { __MAGPIE_IPC_TOKEN__?: string }).__MAGPIE_IPC_TOKEN__ || '';
+        void fetch('/api/pending-open', {
+          cache: 'no-store',
+          headers: { 'X-Magpie-Token': token },
+        })
           .then((r) => r.json())
           .then((d) => {
             if (Array.isArray(d?.urls)) {
