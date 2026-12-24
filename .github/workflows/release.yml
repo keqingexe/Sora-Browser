@@ -1,4 +1,4 @@
-name: Sora Browser — Native CEF 144 Linux Release
+name: Sora Browser — Native CEF 158 Linux Release
 
 on:
   workflow_dispatch:
@@ -18,7 +18,7 @@ env:
 
 jobs:
   build-linux:
-    name: Build Sora Browser Linux (CEF 144 AppImage + .deb + .rpm)
+    name: Build Sora Browser Linux (CEF 158 AppImage + .deb + .rpm)
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
@@ -74,7 +74,7 @@ jobs:
           npm ci
           npm run build
 
-      - name: Build Sora Browser (Rust + CEF 144 Release)
+      - name: Build Sora Browser (Rust + CEF 158 Release)
         env:
           CEF_PATH: ${{ runner.temp }}/cef
         run: |
