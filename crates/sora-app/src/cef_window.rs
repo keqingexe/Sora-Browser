@@ -193,9 +193,16 @@ fn set_popover_state_field(key: &str, val: Value) {
 struct CefAppState {
     window: Option<Window>,
     ui_view: Option<BrowserView>,
+    content_panel: Option<Panel>,
+    content_overlay: Option<OverlayController>,
+    content_bounds: Rect,
     popover_view: Option<BrowserView>,
+    popover_overlay: Option<OverlayController>,
     popover_kind: Option<String>,
     popover_bounds: Rect,
+    glance_panel: Option<Panel>,
+    glance_overlay: Option<OverlayController>,
+    glance_bounds: Rect,
     glance_view: Option<BrowserView>,
     glance_url: Option<String>,
     tab_views: HashMap<String, BrowserView>,
@@ -233,13 +240,25 @@ impl Default for CefAppState {
         Self {
             window: None,
             ui_view: None,
+            content_panel: None,
+            content_overlay: None,
+            content_bounds: Rect {
+                x: 246,
+                y: 88,
+                width: 1106,
+                height: 764,
+            },
             popover_view: None,
+            popover_overlay: None,
             popover_kind: None,
-            popover_bounds: Rect {
-                x: 100,
-                y: 100,
-                width: 360,
-                height: 320,
+            popover_bounds: HIDDEN_POPOVER_RECT,
+            glance_panel: None,
+            glance_overlay: None,
+            glance_bounds: Rect {
+                x: 120,
+                y: 90,
+                width: 900,
+                height: 620,
             },
             glance_view: None,
             glance_url: None,
@@ -407,13 +426,15 @@ fn tab_has_active_download(st: &CefAppState, tab_id: &str) -> bool {
 }
 
 fn detach_closing_browser_view(browser_id: i32) {
-    let detached: Option<(BrowserView, Option<Window>, bool)> = CEF_STATE.with(|cell| {
+    let detached: Option<(BrowserView, Option<Panel>, Option<Window>, bool)> = CEF_STATE.with(|cell| {
         let Ok(mut st) = cell.try_borrow_mut() else {
             return None;
         };
         let win_opt = st.window.clone();
+        let cp_opt = st.content_panel.clone();
+        let gp_opt = st.glance_panel.clone();
         if let Some(bv) = st.closing_views.remove(&browser_id) {
-            return Some((bv, win_opt, false));
+            return Some((bv, cp_opt, win_opt, false));
         }
         let matching_tab = st
             .tab_views
@@ -422,7 +443,7 @@ fn detach_closing_browser_view(browser_id: i32) {
             .map(|(k, _)| k.clone());
         if let Some(tid) = matching_tab {
             if let Some(bv) = st.tab_views.remove(&tid) {
-                return Some((bv, win_opt, false));
+                return Some((bv, cp_opt, win_opt, false));
             }
         }
         let matching_orphan = st
@@ -432,7 +453,7 @@ fn detach_closing_browser_view(browser_id: i32) {
             .map(|(k, _)| k.clone());
         if let Some(tid) = matching_orphan {
             if let Some(bv) = st.orphaned_download_views.remove(&tid) {
-                return Some((bv, win_opt, false));
+                return Some((bv, cp_opt, win_opt, false));
             }
         }
         let is_glance = st
@@ -444,16 +465,18 @@ fn detach_closing_browser_view(browser_id: i32) {
         if is_glance {
             st.glance_url = None;
             if let Some(gv) = st.glance_view.take() {
-                return Some((gv, win_opt, true));
+                return Some((gv, gp_opt, win_opt, true));
             }
         }
         None
     });
 
-    if let Some((bv, win_opt, was_glance)) = detached {
+    if let Some((bv, panel_opt, win_opt, was_glance)) = detached {
         bv.set_visible(0);
-        if let Some(w) = win_opt {
-            let mut view: View = (&bv).into();
+        let mut view: View = (&bv).into();
+        if let Some(p) = panel_opt {
+            p.remove_child_view(Some(&mut view));
+        } else if let Some(w) = win_opt {
             w.remove_child_view(Some(&mut view));
         }
         drop(bv);
@@ -476,14 +499,13 @@ wrap_task! {
     }
 }
 
-fn destroy_tab_browser_view(bv: BrowserView, win_opt: Option<Window>) {
+fn destroy_tab_browser_view(bv: BrowserView, panel_opt: Option<Panel>, win_opt: Option<Window>) {
     bv.set_visible(0);
-    bv.set_bounds(Some(&HIDDEN_POPOVER_RECT));
     if let Some(browser) = bv.browser() {
         let browser_id = browser.identifier();
         if let Some(host) = browser.host() {
             host.set_audio_muted(1);
-            // Keep the BrowserView attached to its parent CefWindow until
+            // Keep the BrowserView attached to its parent Panel until
             // SoraTabLifeSpanHandler::do_close() runs after async renderer teardown.
             // Detaching immediately before ClosePageIgnoringUnloadEvents finishes
             // triggers SIGTRAP in CefBrowserPlatformDelegateViews::GetWindowWidget().
@@ -501,15 +523,17 @@ fn destroy_tab_browser_view(bv: BrowserView, win_opt: Option<Window>) {
             }
         }
     }
-    if let Some(w) = win_opt {
-        let mut view: View = (&bv).into();
+    let mut view: View = (&bv).into();
+    if let Some(p) = panel_opt {
+        p.remove_child_view(Some(&mut view));
+    } else if let Some(w) = win_opt {
         w.remove_child_view(Some(&mut view));
     }
     drop(bv);
 }
 
 fn cleanup_orphaned_download_views() {
-    let to_drop: Vec<(BrowserView, Option<Window>)> = CEF_STATE.with(|cell| {
+    let to_drop: Vec<(BrowserView, Option<Panel>, Option<Window>)> = CEF_STATE.with(|cell| {
         let Ok(mut st) = cell.try_borrow_mut() else {
             return Vec::new();
         };
@@ -519,17 +543,18 @@ fn cleanup_orphaned_download_views() {
             .filter(|tid| !tab_has_active_download(&st, tid))
             .cloned()
             .collect();
+        let panel_opt = st.content_panel.clone();
         let win_opt = st.window.clone();
         let mut removed = Vec::new();
         for tid in done_tabs {
             if let Some(bv) = st.orphaned_download_views.remove(&tid) {
-                removed.push((bv, win_opt.clone()));
+                removed.push((bv, panel_opt.clone(), win_opt.clone()));
             }
         }
         removed
     });
-    for (bv, win_opt) in to_drop {
-        destroy_tab_browser_view(bv, win_opt);
+    for (bv, panel_opt, win_opt) in to_drop {
+        destroy_tab_browser_view(bv, panel_opt, win_opt);
     }
 }
 
@@ -721,9 +746,34 @@ const HIDDEN_POPOVER_RECT: Rect = Rect {
     height: 1,
 };
 
+#[inline]
+fn rect_eq(a: &Rect, b: &Rect) -> bool {
+    a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height
+}
+
 fn sync_cef_layout_and_tabs() {
-    CEF_STATE.with(|cell| {
-        let st = cell.borrow();
+    struct LayoutPlan {
+        window: Option<Window>,
+        ui_view: Option<BrowserView>,
+        content_overlay: Option<OverlayController>,
+        glance_overlay: Option<OverlayController>,
+        glance_view: Option<BrowserView>,
+        popover_overlay: Option<OverlayController>,
+        tab_views: Vec<(String, BrowserView)>,
+        active_tab_id: String,
+        is_fullscreen: bool,
+        should_show_content: bool,
+        full_rect: Rect,
+        tab_rect: Rect,
+        glance_rect: Option<Rect>,
+        popover_rect: Rect,
+        draggable_regions: Vec<DraggableRegion>,
+    }
+
+    let plan = CEF_STATE.with(|cell| {
+        let Ok(mut st) = cell.try_borrow_mut() else {
+            return None;
+        };
         let win_bounds = st.window.as_ref().map(|w| w.bounds()).unwrap_or(Rect {
             x: 0,
             y: 0,
@@ -732,66 +782,12 @@ fn sync_cef_layout_and_tabs() {
         });
         let w = if win_bounds.width >= 100 { win_bounds.width } else { 1360 };
         let h = if win_bounds.height >= 100 { win_bounds.height } else { 860 };
-
-        if st.is_fullscreen {
-            if let Some(ref ui_view) = st.ui_view {
-                ui_view.set_visible(0);
-            }
-            if let Some(ref pv) = st.popover_view {
-                pv.set_bounds(Some(&HIDDEN_POPOVER_RECT));
-            }
-            if let Some(ref win) = st.window {
-                win.set_draggable_regions(None);
-            }
-            let full_rect = Rect {
-                x: 0,
-                y: 0,
-                width: w,
-                height: h,
-            };
-            for (id, bv) in &st.tab_views {
-                let show = id == &st.active_tab_id;
-                if show {
-                    bv.set_bounds(Some(&full_rect));
-                }
-                bv.set_visible(if show { 1 } else { 0 });
-            }
-            return;
-        }
-
-        if let Some(ref ui_view) = st.ui_view {
-            let full = Rect {
-                x: 0,
-                y: 0,
-                width: w,
-                height: h,
-            };
-            ui_view.set_bounds(Some(&full));
-            ui_view.set_visible(1);
-        }
-
-        // Native OS draggable titlebar region (works on KDE, GNOME, XFCE, Hyprland & Windows).
-        // Prefer exact CSS `-webkit-app-region: drag` / `no-drag` regions reported by Chromium,
-        // falling back to the 38px top bar geometry until the UI finishes mounting.
-        if let Some(ref win) = st.window {
-            if !st.ui_draggable_regions.is_empty() {
-                win.set_draggable_regions(Some(&st.ui_draggable_regions));
-            } else {
-                let drag_w = (w - 220).max(0);
-                if drag_w > 0 {
-                    let regions = [DraggableRegion {
-                        bounds: Rect {
-                            x: 84,
-                            y: 0,
-                            width: drag_w,
-                            height: 38,
-                        },
-                        draggable: 1,
-                    }];
-                    win.set_draggable_regions(Some(&regions));
-                }
-            }
-        }
+        let full_rect = Rect {
+            x: 0,
+            y: 0,
+            width: w,
+            height: h,
+        };
 
         let active_is_external = st
             .tab_urls
@@ -802,61 +798,208 @@ fn sync_cef_layout_and_tabs() {
             active_is_external && !st.overlay_focused && st.glance_url.is_none();
 
         let vp = st.viewport;
+        let vx = (vp.x.max(0.0).round() as i32).min(w.saturating_sub(1));
+        let vy = (vp.y.max(0.0).round() as i32).min(h.saturating_sub(1));
+        let max_vw = (w - vx).max(1);
+        let max_vh = (h - vy).max(1);
         let tab_rect = Rect {
-            x: vp.x.max(0.0).round() as i32,
-            y: vp.y.max(0.0).round() as i32,
-            width: vp.width.max(1.0).round() as i32,
-            height: vp.height.max(1.0).round() as i32,
+            x: vx,
+            y: vy,
+            width: (vp.width.max(1.0).round() as i32).min(max_vw),
+            height: (vp.height.max(1.0).round() as i32).min(max_vh),
         };
 
-        for (id, bv) in &st.tab_views {
-            let show = should_show_content && id == &st.active_tab_id;
-            if show {
-                bv.set_bounds(Some(&tab_rect));
+        st.content_bounds = if st.is_fullscreen {
+            full_rect.clone()
+        } else {
+            tab_rect.clone()
+        };
+
+        let glance_rect = if !st.is_fullscreen && st.glance_url.is_some() {
+            let (_, content_rect) = compute_glance_rects(w, h);
+            st.glance_bounds = content_rect.clone();
+            Some(content_rect)
+        } else {
+            None
+        };
+
+        let popover_rect = if st.is_fullscreen {
+            HIDDEN_POPOVER_RECT
+        } else if let Some(ref kind) = st.popover_kind {
+            let pop_x = st.popover_bounds.x.max(64);
+            let r = match kind.as_str() {
+                "hid" => Rect {
+                    x: (w - 406).max(20),
+                    y: 50,
+                    width: 390,
+                    height: 355,
+                },
+                "downloads" => Rect {
+                    x: pop_x,
+                    y: (h - 332).max(48),
+                    width: 350,
+                    height: 318,
+                },
+                "omnibox" => st.popover_bounds.clone(),
+                _ => Rect {
+                    x: pop_x,
+                    y: 46,
+                    width: 360,
+                    height: 440,
+                },
+            };
+            st.popover_bounds = r.clone();
+            r
+        } else {
+            HIDDEN_POPOVER_RECT
+        };
+
+        let draggable_regions = if !st.ui_draggable_regions.is_empty() {
+            st.ui_draggable_regions.clone()
+        } else {
+            let drag_w = (w - 220).max(0);
+            if drag_w > 0 {
+                vec![DraggableRegion {
+                    bounds: Rect {
+                        x: 84,
+                        y: 0,
+                        width: drag_w,
+                        height: 38,
+                    },
+                    draggable: 1,
+                }]
+            } else {
+                Vec::new()
             }
+        };
+
+        Some(LayoutPlan {
+            window: st.window.clone(),
+            ui_view: st.ui_view.clone(),
+            content_overlay: st.content_overlay.clone(),
+            glance_overlay: st.glance_overlay.clone(),
+            glance_view: st.glance_view.clone(),
+            popover_overlay: st.popover_overlay.clone(),
+            tab_views: st
+                .tab_views
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+            active_tab_id: st.active_tab_id.clone(),
+            is_fullscreen: st.is_fullscreen,
+            should_show_content,
+            full_rect,
+            tab_rect,
+            glance_rect,
+            popover_rect,
+            draggable_regions,
+        })
+    });
+
+    let Some(plan) = plan else {
+        return;
+    };
+
+    if plan.is_fullscreen {
+        if let Some(ref ui_view) = plan.ui_view {
+            if ui_view.is_visible() != 0 {
+                ui_view.set_visible(0);
+            }
+        }
+        if let Some(ref po) = plan.popover_overlay {
+            if !rect_eq(&po.bounds(), &HIDDEN_POPOVER_RECT) {
+                po.set_bounds(Some(&HIDDEN_POPOVER_RECT));
+            }
+        }
+        if let Some(ref go) = plan.glance_overlay {
+            if go.is_visible() != 0 {
+                go.set_visible(0);
+            }
+        }
+        if let Some(ref win) = plan.window {
+            win.set_draggable_regions(None);
+        }
+        for (id, bv) in &plan.tab_views {
+            let show = id == &plan.active_tab_id;
+            if (bv.is_visible() != 0) != show {
+                bv.set_visible(if show { 1 } else { 0 });
+            }
+        }
+        if let Some(ref co) = plan.content_overlay {
+            if !rect_eq(&co.bounds(), &plan.full_rect) {
+                co.set_bounds(Some(&plan.full_rect));
+            }
+            if co.is_visible() == 0 {
+                co.set_visible(1);
+            }
+        }
+        return;
+    }
+
+    if let Some(ref ui_view) = plan.ui_view {
+        if !rect_eq(&ui_view.bounds(), &plan.full_rect) {
+            ui_view.set_bounds(Some(&plan.full_rect));
+        }
+        if ui_view.is_visible() == 0 {
+            ui_view.set_visible(1);
+        }
+    }
+
+    // Native OS draggable titlebar region (works on KDE, GNOME, XFCE, Hyprland & Windows).
+    // Prefer exact CSS `-webkit-app-region: drag` / `no-drag` regions reported by Chromium,
+    // falling back to the 38px top bar geometry until the UI finishes mounting.
+    if let Some(ref win) = plan.window {
+        if !plan.draggable_regions.is_empty() {
+            win.set_draggable_regions(Some(&plan.draggable_regions));
+        }
+    }
+
+    for (id, bv) in &plan.tab_views {
+        let show = plan.should_show_content && id == &plan.active_tab_id;
+        if (bv.is_visible() != 0) != show {
             bv.set_visible(if show { 1 } else { 0 });
         }
+    }
 
-        if let Some(ref gv) = st.glance_view {
-            if st.glance_url.is_some() {
-                let (_, content_rect) = compute_glance_rects(w, h);
-                gv.set_bounds(Some(&content_rect));
-                gv.set_visible(1);
-            } else {
-                gv.set_visible(0);
+    if let Some(ref co) = plan.content_overlay {
+        if plan.should_show_content {
+            if !rect_eq(&co.bounds(), &plan.tab_rect) {
+                co.set_bounds(Some(&plan.tab_rect));
             }
+            if co.is_visible() == 0 {
+                co.set_visible(1);
+            }
+        } else if co.is_visible() != 0 {
+            co.set_visible(0);
         }
+    }
 
-        if let Some(ref pv) = st.popover_view {
-            if let Some(ref kind) = st.popover_kind {
-                let pop_x = st.popover_bounds.x.max(64);
-                let pop_rect = match kind.as_str() {
-                    "hid" => Rect {
-                        x: (w - 406).max(20),
-                        y: 50,
-                        width: 390,
-                        height: 355,
-                    },
-                    "downloads" => Rect {
-                        x: pop_x,
-                        y: (h - 332).max(48),
-                        width: 350,
-                        height: 318,
-                    },
-                    "omnibox" => st.popover_bounds.clone(),
-                    _ => Rect {
-                        x: pop_x,
-                        y: 46,
-                        width: 360,
-                        height: 440,
-                    },
-                };
-                pv.set_bounds(Some(&pop_rect));
-            } else {
-                pv.set_bounds(Some(&HIDDEN_POPOVER_RECT));
+    if let Some(ref go) = plan.glance_overlay {
+        if let Some(ref content_rect) = plan.glance_rect {
+            if let Some(ref gv) = plan.glance_view {
+                if gv.is_visible() == 0 {
+                    gv.set_visible(1);
+                }
             }
+            if !rect_eq(&go.bounds(), content_rect) {
+                go.set_bounds(Some(content_rect));
+            }
+            if go.is_visible() == 0 {
+                go.set_visible(1);
+            }
+        } else if go.is_visible() != 0 {
+            go.set_visible(0);
         }
-    });
+    }
+
+    if let Some(ref po) = plan.popover_overlay {
+        if !rect_eq(&po.bounds(), &plan.popover_rect) {
+            po.set_bounds(Some(&plan.popover_rect));
+        }
+        if po.is_visible() == 0 {
+            po.set_visible(1);
+        }
+    }
 }
 
 /// Computes `(frame_rect, web_content_rect)` for the centered Glance floating preview.
@@ -919,11 +1062,11 @@ fn open_glance_preview(raw_url: &str) {
     if !is_external_web_url(url) {
         return;
     }
-    let (existing_gv, win_opt) = CEF_STATE.with(|c| {
+    let (existing_gv, glance_panel_opt, win_opt) = CEF_STATE.with(|c| {
         let mut st = c.borrow_mut();
         st.popover_kind = None;
         st.glance_url = Some(url.to_string());
-        (st.glance_view.clone(), st.window.clone())
+        (st.glance_view.clone(), st.glance_panel.clone(), st.window.clone())
     });
 
     if let Some(gv) = existing_gv {
@@ -933,7 +1076,7 @@ fn open_glance_preview(raw_url: &str) {
                 frame.load_url(Some(&u));
             }
         }
-    } else if let Some(win) = win_opt {
+    } else if glance_panel_opt.is_some() || win_opt.is_some() {
         let mut client = SoraTabClient::new("__glance__".to_string());
         let u = CefString::from(url);
         let settings = BrowserSettings::default();
@@ -947,7 +1090,11 @@ fn open_glance_preview(raw_url: &str) {
             Some(&mut delegate),
         ) {
             let mut view: View = (&gv).into();
-            win.add_child_view(Some(&mut view));
+            if let Some(gp) = glance_panel_opt {
+                gp.add_child_view(Some(&mut view));
+            } else if let Some(win) = win_opt {
+                win.add_child_view(Some(&mut view));
+            }
             CEF_STATE.with(|c| {
                 c.borrow_mut().glance_view = Some(gv);
             });
@@ -959,13 +1106,13 @@ fn open_glance_preview(raw_url: &str) {
 }
 
 fn close_glance_preview() {
-    let (gv_opt, win_opt) = CEF_STATE.with(|c| {
+    let (gv_opt, gp_opt, win_opt) = CEF_STATE.with(|c| {
         let mut st = c.borrow_mut();
         st.glance_url = None;
-        (st.glance_view.take(), st.window.clone())
+        (st.glance_view.take(), st.glance_panel.clone(), st.window.clone())
     });
     if let Some(gv) = gv_opt {
-        destroy_tab_browser_view(gv, win_opt);
+        destroy_tab_browser_view(gv, gp_opt, win_opt);
     }
     sync_cef_layout_and_tabs();
     emit_glance_ui_state();
@@ -1050,34 +1197,37 @@ fn ensure_tab_browser_view(tab_id: &str, url: &str) {
         return;
     };
 
-    let (win_opt, has_popover) = CEF_STATE.with(|cell| {
+    let (cp_opt, win_opt) = CEF_STATE.with(|cell| {
         if let Ok(mut st) = cell.try_borrow_mut() {
+            let cp = st.content_panel.clone();
             let win = st.window.clone();
-            let has_pop = st.popover_view.is_some();
             st.tab_views.insert(tab_id.to_string(), bv.clone());
-            (win, has_pop)
+            (cp, win)
         } else {
-            (None, false)
+            (None, None)
         }
     });
 
-    if let Some(window) = win_opt {
-        let mut view: View = (&bv).into();
-        if has_popover {
-            window.add_child_view_at(Some(&mut view), 1);
-        } else {
-            window.add_child_view(Some(&mut view));
-        }
+    let mut view: View = (&bv).into();
+    if let Some(cp) = cp_opt {
+        cp.add_child_view(Some(&mut view));
+    } else if let Some(window) = win_opt {
+        window.add_child_view(Some(&mut view));
     }
     bv.set_visible(0);
 }
 
 fn hide_floating_popover() {
-    let (pv_opt, closed_kind) = CEF_STATE.with(|cell| {
+    let (pv_opt, po_opt, closed_kind) = CEF_STATE.with(|cell| {
         let Ok(mut st) = cell.try_borrow_mut() else {
-            return (None, None);
+            return (None, None, None);
         };
-        (st.popover_view.clone(), st.popover_kind.take())
+        st.popover_bounds = HIDDEN_POPOVER_RECT;
+        (
+            st.popover_view.clone(),
+            st.popover_overlay.clone(),
+            st.popover_kind.take(),
+        )
     });
     if closed_kind.as_deref() == Some("password") {
         if let Ok(mut g) = popover_state_lock().lock() {
@@ -1087,15 +1237,19 @@ fn hide_floating_popover() {
         }
     }
     if let Some(pv) = pv_opt {
-        // Park off-screen via set_bounds instead of set_visible(0) so CefWindow's
-        // FillLayout NEVER invalidates and flashes the active webpage BrowserView.
-        pv.set_bounds(Some(&HIDDEN_POPOVER_RECT));
         if let Some(browser) = pv.browser() {
             if let Some(frame) = browser.main_frame() {
                 let code = CefString::from("window.__SORA_POPOVER_HIDE__?.();");
                 let u = CefString::from("");
                 frame.execute_java_script(Some(&code), Some(&u), 0);
             }
+        }
+    }
+    if let Some(po) = po_opt {
+        // Park the overlay off-screen without toggling set_visible(0/1) so omnibox
+        // open/close never steals input focus and CefWindow's FillLayout is never touched.
+        if !rect_eq(&po.bounds(), &HIDDEN_POPOVER_RECT) {
+            po.set_bounds(Some(&HIDDEN_POPOVER_RECT));
         }
     }
     if let Some(kind) = closed_kind {
@@ -1130,24 +1284,34 @@ fn show_floating_popover(kind: &str, dx: i32, dy: i32, w: i32, h: i32) {
         height: h,
     };
 
-    let (port, existing_view, main_win) = CEF_STATE.with(|cell| {
+    let (port, existing_view, existing_overlay, main_win) = CEF_STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         st.popover_bounds = target.clone();
         st.popover_kind = Some(kind.to_string());
-        (st.server_port, st.popover_view.clone(), st.window.clone())
+        (
+            st.server_port,
+            st.popover_view.clone(),
+            st.popover_overlay.clone(),
+            st.window.clone(),
+        )
     });
 
     if let Some(pv) = existing_view {
-        // NEVER remove/add child view or toggle set_visible(0/1) here — doing so triggers
-        // CefWindow's FillLayout which briefly stretches/flashes the active web page!
-        // popover_view stays visible at top Z-order and is shown/hidden strictly via set_bounds.
-        pv.set_bounds(Some(&target));
+        // Switch React popover content first so stale previous-popover frames never flash.
         if let Some(browser) = pv.browser() {
             if let Some(frame) = browser.main_frame() {
                 let js = format!("window.__SORA_POPOVER_SWITCH__?.({:?});", kind);
                 let code = CefString::from(js.as_str());
                 let u = CefString::from("");
                 frame.execute_java_script(Some(&code), Some(&u), 0);
+            }
+        }
+        if let Some(po) = existing_overlay {
+            if !rect_eq(&po.bounds(), &target) {
+                po.set_bounds(Some(&target));
+            }
+            if po.is_visible() == 0 {
+                po.set_visible(1);
             }
         }
         return;
@@ -1171,16 +1335,19 @@ fn show_floating_popover(kind: &str, dx: i32, dy: i32, w: i32, h: i32) {
         Some(&mut bv_delegate),
     ) {
         bv.set_background_color(0);
-        if let Some(ref win) = main_win {
+        let overlay = main_win.as_ref().and_then(|win| {
             let mut view: View = (&bv).into();
-            win.add_child_view(Some(&mut view));
-        }
-        bv.set_bounds(Some(&target));
-        bv.set_visible(1);
-        CEF_STATE.with(|cell| {
-            cell.borrow_mut().popover_view = Some(bv);
+            win.add_overlay_view(Some(&mut view), DockingMode::CUSTOM, 1)
         });
-        sync_cef_layout_and_tabs();
+        if let Some(ref po) = overlay {
+            po.set_bounds(Some(&target));
+            po.set_visible(1);
+        }
+        CEF_STATE.with(|cell| {
+            let mut st = cell.borrow_mut();
+            st.popover_view = Some(bv);
+            st.popover_overlay = overlay;
+        });
     }
 }
 
@@ -1564,11 +1731,12 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     let dy = y.round() as i32;
                     let dw = width.round().max(240.0) as i32;
                     let dh = height.round().max(52.0) as i32;
-                    let (already_omnibox, pv_opt) = CEF_STATE.with(|c| {
+                    let (already_omnibox, pv_opt, po_opt) = CEF_STATE.with(|c| {
                         let st = c.borrow();
                         (
                             st.popover_kind.as_deref() == Some("omnibox"),
                             st.popover_view.clone(),
+                            st.popover_overlay.clone(),
                         )
                     });
                     if already_omnibox {
@@ -1578,11 +1746,13 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                             width: dw,
                             height: dh,
                         };
-                        CEF_STATE.with(|c| {
-                            c.borrow_mut().popover_bounds = target.clone();
+                        let bounds_changed = CEF_STATE.with(|c| {
+                            let mut st = c.borrow_mut();
+                            let changed = !rect_eq(&st.popover_bounds, &target);
+                            st.popover_bounds = target.clone();
+                            changed
                         });
                         if let Some(pv) = pv_opt {
-                            pv.set_bounds(Some(&target));
                             if let Some(browser) = pv.browser() {
                                 if let Some(frame) = browser.main_frame() {
                                     let js = format!("window.__SORA_OMNIBOX_UPDATE__?.({});", payload);
@@ -1592,8 +1762,25 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                                 }
                             }
                         }
+                        if bounds_changed {
+                            if let Some(po) = po_opt {
+                                if !rect_eq(&po.bounds(), &target) {
+                                    po.set_bounds(Some(&target));
+                                }
+                            }
+                        }
                     } else {
                         show_floating_popover("omnibox", dx, dy, dw, dh);
+                        if let Some(pv) = pv_opt {
+                            if let Some(browser) = pv.browser() {
+                                if let Some(frame) = browser.main_frame() {
+                                    let js = format!("window.__SORA_OMNIBOX_UPDATE__?.({});", payload);
+                                    let code = CefString::from(js.as_str());
+                                    let u = CefString::from("");
+                                    frame.execute_java_script(Some(&code), Some(&u), 0);
+                                }
+                            }
+                        }
                     }
                 } else {
                     hide_floating_popover_if_kind("omnibox");
@@ -1721,7 +1908,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                             st.orphaned_download_views.insert(tab_id.clone(), bv.clone());
                             (Some(bv), None)
                         } else {
-                            (None, Some((bv, st.window.clone())))
+                            (None, Some((bv, st.content_panel.clone(), st.window.clone())))
                         }
                     } else {
                         (None, None)
@@ -1731,19 +1918,12 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     // Keep the CEF browser alive & hidden until its active download finishes
                     // so CEF Alloy mode does not cancel the download with USER_CANCELED (40).
                     bv.set_visible(0);
-                    let tiny = Rect {
-                        x: 0,
-                        y: 0,
-                        width: 1,
-                        height: 1,
-                    };
-                    bv.set_bounds(Some(&tiny));
                     if let Some(host) = bv.browser().and_then(|b| b.host()) {
                         host.set_audio_muted(1);
                     }
                 }
-                if let Some((bv, win_opt)) = detached {
-                    destroy_tab_browser_view(bv, win_opt);
+                if let Some((bv, panel_opt, win_opt)) = detached {
+                    destroy_tab_browser_view(bv, panel_opt, win_opt);
                 }
                 sync_cef_layout_and_tabs();
             }
@@ -1812,14 +1992,14 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     let d = st
                         .tab_views
                         .remove(&tab_id)
-                        .map(|bv| (bv, st.window.clone()));
+                        .map(|bv| (bv, st.content_panel.clone(), st.window.clone()));
                     (false, d)
                 });
                 if blocked_by_dl {
                     return;
                 }
-                if let Some((bv, win_opt)) = detached {
-                    destroy_tab_browser_view(bv, win_opt);
+                if let Some((bv, panel_opt, win_opt)) = detached {
+                    destroy_tab_browser_view(bv, panel_opt, win_opt);
                 }
                 emit_cef_ui_event(
                     "ui",
@@ -1829,7 +2009,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
             TabCommand::SleepInactive => {
                 let threshold = std::time::Duration::from_secs(15 * 60);
                 let mut slept: Vec<String> = Vec::new();
-                let mut detached_views: Vec<(BrowserView, Option<Window>)> = Vec::new();
+                let mut detached_views: Vec<(BrowserView, Option<Panel>, Option<Window>)> = Vec::new();
                 CEF_STATE.with(|c| {
                     let mut st = c.borrow_mut();
                     let now = Instant::now();
@@ -1847,16 +2027,17 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                         })
                         .cloned()
                         .collect();
+                    let panel_opt = st.content_panel.clone();
                     let win_opt = st.window.clone();
                     for id in candidates {
                         if let Some(bv) = st.tab_views.remove(&id) {
-                            detached_views.push((bv, win_opt.clone()));
+                            detached_views.push((bv, panel_opt.clone(), win_opt.clone()));
                             slept.push(id);
                         }
                     }
                 });
-                for (bv, win_opt) in detached_views {
-                    destroy_tab_browser_view(bv, win_opt);
+                for (bv, panel_opt, win_opt) in detached_views {
+                    destroy_tab_browser_view(bv, panel_opt, win_opt);
                 }
                 for id in slept {
                     emit_cef_ui_event(
@@ -5290,16 +5471,56 @@ wrap_browser_view_delegate! {
     }
 }
 
+wrap_panel_delegate! {
+    struct SoraContentPanelDelegate {}
+
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            CEF_STATE.with(|c| {
+                let b = &c.borrow().content_bounds;
+                Size {
+                    width: b.width.max(1),
+                    height: b.height.max(1),
+                }
+            })
+        }
+    }
+
+    impl PanelDelegate {}
+}
+
+wrap_panel_delegate! {
+    struct SoraGlancePanelDelegate {}
+
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            CEF_STATE.with(|c| {
+                let b = &c.borrow().glance_bounds;
+                Size {
+                    width: b.width.max(1),
+                    height: b.height.max(1),
+                }
+            })
+        }
+    }
+
+    impl PanelDelegate {}
+}
+
 wrap_browser_view_delegate! {
     struct SoraPopoverViewDelegate {}
 
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
             CEF_STATE.with(|c| {
-                let b = c.borrow().popover_bounds.clone();
-                Size {
-                    width: b.width.max(300),
-                    height: b.height.max(240),
+                let st = c.borrow();
+                if st.popover_kind.is_none() {
+                    Size { width: 1, height: 1 }
+                } else {
+                    Size {
+                        width: st.popover_bounds.width.max(1),
+                        height: st.popover_bounds.height.max(1),
+                    }
                 }
             })
         }
@@ -5399,6 +5620,8 @@ wrap_window_delegate! {
             window.set_background_color(0xFF0A0C12);
 
             if let Some(bv) = self.browser_view.borrow().as_ref() {
+                // ui_view is the SOLE child of CefWindow so CefWindow's FillLayout ONLY ever
+                // lays out ui_view to full window size — never stretching tabs, glance, or popovers!
                 let mut view: View = bv.into();
                 window.add_child_view(Some(&mut view));
                 let port = CEF_STATE.with(|c| {
@@ -5407,8 +5630,37 @@ wrap_window_delegate! {
                     st.ui_view = Some(bv.clone());
                     st.server_port
                 });
-                // Pre-create popover_view hidden at the very top Z-order so opening/closing
-                // popovers NEVER triggers add_child_view / FillLayout or shifts the web page!
+
+                // 1. Content overlay hosting all tab BrowserViews inside a FillLayout Panel
+                //    whose bounds equal tab_rect (or full screen in video fullscreen).
+                let mut cp_delegate = SoraContentPanelDelegate::new();
+                if let Some(cp) = cef::panel_create(Some(&mut cp_delegate)) {
+                    cp.set_background_color(0xFF0A0C12);
+                    let mut cp_view: View = (&cp).into();
+                    let co = window.add_overlay_view(Some(&mut cp_view), DockingMode::CUSTOM, 1);
+                    CEF_STATE.with(|c| {
+                        let mut st = c.borrow_mut();
+                        st.content_panel = Some(cp);
+                        st.content_overlay = co;
+                    });
+                }
+
+                // 2. Glance overlay strictly above content_overlay.
+                let mut gp_delegate = SoraGlancePanelDelegate::new();
+                if let Some(gp) = cef::panel_create(Some(&mut gp_delegate)) {
+                    gp.set_background_color(0xFF0A0C12);
+                    let mut gp_view: View = (&gp).into();
+                    let go = window.add_overlay_view(Some(&mut gp_view), DockingMode::CUSTOM, 1);
+                    CEF_STATE.with(|c| {
+                        let mut st = c.borrow_mut();
+                        st.glance_panel = Some(gp);
+                        st.glance_overlay = go;
+                    });
+                }
+
+                // 3. Popover overlay added LAST so it always floats at the highest Z-order
+                //    above ui_view, content_overlay, and glance_overlay — completely isolated
+                //    from CefWindow's FillLayout and tab BrowserViews.
                 let boot = crate::server::ui_bootstrap_secret();
                 let pop_url = format!("http://127.0.0.1:{port}/?popover=media&ui_boot={boot}");
                 let mut pop_client = SoraUiClient::new();
@@ -5428,11 +5680,15 @@ wrap_window_delegate! {
                 ) {
                     pv.set_background_color(0);
                     let mut pview: View = (&pv).into();
-                    window.add_child_view(Some(&mut pview));
-                    pv.set_bounds(Some(&HIDDEN_POPOVER_RECT));
-                    pv.set_visible(1);
+                    let po = window.add_overlay_view(Some(&mut pview), DockingMode::CUSTOM, 1);
+                    if let Some(ref overlay) = po {
+                        overlay.set_bounds(Some(&HIDDEN_POPOVER_RECT));
+                        overlay.set_visible(1);
+                    }
                     CEF_STATE.with(|c| {
-                        c.borrow_mut().popover_view = Some(pv);
+                        let mut st = c.borrow_mut();
+                        st.popover_view = Some(pv);
+                        st.popover_overlay = po;
                     });
                 }
             }
@@ -5500,13 +5756,21 @@ wrap_window_delegate! {
                 let closing = std::mem::take(&mut st.closing_views);
                 let dl_cbs = std::mem::take(&mut st.download_callbacks);
                 st.download_tab.clear();
+                let pop_ov = st.popover_overlay.take();
                 let pop = st.popover_view.take();
                 st.popover_kind = None;
+                let glance_ov = st.glance_overlay.take();
+                let glance_p = st.glance_panel.take();
                 let glance = st.glance_view.take();
                 st.glance_url = None;
+                let content_ov = st.content_overlay.take();
+                let content_p = st.content_panel.take();
                 let ui = st.ui_view.take();
                 let win = st.window.take();
-                (tabs, orphans, closing, dl_cbs, pop, glance, ui, win)
+                (
+                    tabs, orphans, closing, dl_cbs, pop_ov, pop, glance_ov, glance_p, glance,
+                    content_ov, content_p, ui, win,
+                )
             });
             drop(drained);
             cef::quit_message_loop();

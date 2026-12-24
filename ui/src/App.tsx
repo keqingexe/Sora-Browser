@@ -734,11 +734,11 @@ export const App: React.FC = () => {
     const el = viewportRef.current;
     if (!el) return;
 
-    let timerId: number | null = null;
+    let rafId: number | null = null;
     let lastKey = '';
 
     const flushRect = () => {
-      timerId = null;
+      rafId = null;
       const rect = el.getBoundingClientRect();
       const x = Math.round(rect.left);
       const y = Math.round(rect.top);
@@ -758,8 +758,8 @@ export const App: React.FC = () => {
     };
 
     const scheduleRect = () => {
-      if (timerId !== null) window.clearTimeout(timerId);
-      timerId = window.setTimeout(flushRect, 50);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(flushRect);
     };
 
     flushRect();
@@ -767,7 +767,7 @@ export const App: React.FC = () => {
     observer.observe(el);
     window.addEventListener('resize', scheduleRect);
     return () => {
-      if (timerId !== null) window.clearTimeout(timerId);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
       observer.disconnect();
       window.removeEventListener('resize', scheduleRect);
     };

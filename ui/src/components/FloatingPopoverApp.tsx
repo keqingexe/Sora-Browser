@@ -288,6 +288,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
     };
     window.__SORA_OMNIBOX_UPDATE__ = (nextState: OmniboxPopoverState) => {
       if (!nextState) return;
+      setKind('omnibox');
       setIsVisible(true);
       setOmniboxState({
         selectedIndex: typeof nextState.selectedIndex === 'number' ? nextState.selectedIndex : -1,
@@ -333,6 +334,10 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
 
   const shellClass =
     'sora-pop flex h-screen w-screen flex-col overflow-hidden rounded-[14px] text-[var(--v-text)]';
+
+  if (!isVisible) {
+    return null;
+  }
 
   /* ------------------------------- Omnibox -------------------------------- */
   if (kind === 'omnibox') {
