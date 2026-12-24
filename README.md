@@ -148,17 +148,6 @@ Sora supports browser-based hardware configurators (such as *Wooting Wootility*,
 
 ---
 
-## Linux Compatibility & Sandboxing
-
-Sora is engineered to install and launch reliably across modern Linux distributions:
-
-- **`.deb` (Ubuntu / Debian):** Declares complete runtime dependencies with dual `t64` alternatives (compatible with Ubuntu 22.04, Ubuntu 24.04+, Debian 12/13, Linux Mint, and Pop!_OS), plus `postinst` / `postrm` desktop and icon cache integration.
-- **`.rpm` (Fedora / RHEL / openSUSE):** Uses complete, distro-agnostic ELF soname `Requires` (`lib*.so.*()(64bit)`) verified in CI via `rpm -qpR`, working cleanly across Fedora, RHEL, Rocky, AlmaLinux, Nobara, Bazzite, and openSUSE.
-- **`.AppImage` & `.tar.gz`:** Bundles `RPATH=$ORIGIN` so renderer and GPU subprocesses always locate `libcef.so` cleanly, and ships full desktop action entries.
-- **Automatic Sandbox Detection:** On Linux, Sora automatically enables Chromium's sandbox when a setuid `chrome-sandbox` or unprivileged user namespaces are available, and gracefully falls back to `--no-sandbox --no-zygote` inside **Flatpak** (bubblewrap), **AppImage** (`nosuid` FUSE), **Ubuntu 24.04+** (AppArmor userns restrictions), hardened Debian kernels, root sessions, or containers — preventing startup crashes while keeping `SORA_NO_SANDBOX=1` / `SORA_ENABLE_SANDBOX=1` overrides available.
-
----
-
 ## Developer
 
 - **Author & Maintainer:** Yuheng Keqing (`@keqingexe`)
