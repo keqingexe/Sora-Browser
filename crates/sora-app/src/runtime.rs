@@ -261,6 +261,9 @@ impl SoraRuntime {
                 | WindowCommand::SetDownloadsPopover { .. }
                 | WindowCommand::CloseDownloadsPopover
                 | WindowCommand::ClosePasswordPopover
+                | WindowCommand::SetOmniboxPopover { .. }
+                | WindowCommand::OmniboxPopoverSelect { .. }
+                | WindowCommand::OmniboxPopoverRemoveHistory { .. }
                 | WindowCommand::NewWindow { .. }
                 | WindowCommand::OpenGlance { .. }
                 | WindowCommand::CloseGlance

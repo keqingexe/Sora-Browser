@@ -41,6 +41,21 @@ pub enum MediaTransportAction {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OmniboxSuggestionItem {
+    pub key: String,
+    pub kind: String,
+    pub title: String,
+    pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visit_count: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase")]
 pub enum WindowCommand {
     Minimize,
@@ -62,6 +77,27 @@ pub enum WindowCommand {
     },
     CloseDownloadsPopover,
     ClosePasswordPopover,
+    SetOmniboxPopover {
+        open: bool,
+        #[serde(default)]
+        x: f64,
+        #[serde(default)]
+        y: f64,
+        #[serde(default)]
+        width: f64,
+        #[serde(default)]
+        height: f64,
+        #[serde(default, rename = "selectedIndex")]
+        selected_index: i32,
+        #[serde(default)]
+        suggestions: Vec<OmniboxSuggestionItem>,
+    },
+    OmniboxPopoverSelect {
+        value: String,
+    },
+    OmniboxPopoverRemoveHistory {
+        id: String,
+    },
     NewWindow {
         #[serde(default)]
         incognito: bool,

@@ -4,6 +4,7 @@ import { BookOpen, Check, Clock, Download, Flame, Globe, Loader2, Lock, MonitorD
 import type { BrowserTab, HistoryEntry, TopSiteItem } from '../types/browser';
 import type { UpdateProgressInfo, UpdateStatusInfo } from '../ipc/soraBridge';
 import { useTranslation } from '../i18n/LanguageContext';
+import { soraIpc } from '../ipc/soraBridge';
 
 interface TopAddressBarProps {
   activeTab: BrowserTab;
@@ -79,6 +80,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
   const [isDirty, setIsDirty] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number>(-1);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const inputWrapperRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const isInternalNewTab =
@@ -231,6 +233,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
     };
   }, [focused, isDirty, inputValue, suggestions]);
 
+  const useExternalOmnibox = soraIpc.usesExternalPopovers;
   const showDropdown = focused && suggestions.length > 0;
 
   useEffect(() => {
@@ -241,6 +244,53 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
     return () => onDropdownOpenChange?.(false);
   }, [onDropdownOpenChange]);
 
+  useEffect(() => {
+    if (!useExternalOmnibox) return;
+    if (!showDropdown) {
+      soraIpc.send({
+        domain: 'window',
+        payload: { action: 'setOmniboxPopover', open: false },
+      });
+      return;
+    }
+    const anchor = inputWrapperRef.current ?? containerRef.current;
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const rowHeight = 38;
+    const computedHeight = Math.min(300, Math.max(52, suggestions.length * rowHeight + 16));
+    soraIpc.send({
+      domain: 'window',
+      payload: {
+        action: 'setOmniboxPopover',
+        open: true,
+        x: Math.round(rect.left),
+        y: Math.round(rect.bottom + 6),
+        width: Math.round(rect.width),
+        height: computedHeight,
+        selectedIndex,
+        suggestions: suggestions.map((item) => ({
+          key: item.key,
+          kind: item.kind,
+          title: item.title,
+          value: item.value,
+          displayUrl: item.displayUrl,
+          visitCount: item.visitCount,
+          historyId: item.historyId,
+        })),
+      },
+    });
+  }, [useExternalOmnibox, showDropdown, suggestions, selectedIndex]);
+
+  useEffect(() => {
+    if (!useExternalOmnibox) return;
+    return () => {
+      soraIpc.send({
+        domain: 'window',
+        payload: { action: 'setOmniboxPopover', open: false },
+      });
+    };
+  }, [useExternalOmnibox]);
+
   const commitNavigation = (target: string) => {
     const cleaned = target.trim();
     if (!cleaned) return;
@@ -250,6 +300,32 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
     inputRef.current?.blur();
     onNavigate(cleaned);
   };
+
+  useEffect(() => {
+    if (!useExternalOmnibox) return;
+    const onSelect = (ev: Event) => {
+      const value = (ev as CustomEvent<string>).detail;
+      if (typeof value === 'string' && value.trim()) {
+        setFocused(false);
+        setIsDirty(false);
+        setSelectedIndex(-1);
+        inputRef.current?.blur();
+        onNavigate(value.trim());
+      }
+    };
+    const onRemoveHistory = (ev: Event) => {
+      const id = (ev as CustomEvent<string>).detail;
+      if (typeof id === 'string' && id) {
+        onRemoveHistoryEntry(id);
+      }
+    };
+    window.addEventListener('sora-omnibox-select', onSelect);
+    window.addEventListener('sora-omnibox-remove-history', onRemoveHistory);
+    return () => {
+      window.removeEventListener('sora-omnibox-select', onSelect);
+      window.removeEventListener('sora-omnibox-remove-history', onRemoveHistory);
+    };
+  }, [useExternalOmnibox, onNavigate, onRemoveHistoryEntry]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -310,7 +386,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
         </motion.button>
       )}
 
-      <div className="relative min-w-0 flex-1 max-w-3xl">
+      <div ref={inputWrapperRef} className="relative min-w-0 flex-1 max-w-3xl">
         <motion.form
           onSubmit={handleSubmit}
           animate={{
@@ -610,9 +686,9 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
           </AnimatePresence>
         </motion.form>
 
-        {/* Omnibox Autocomplete Dropdown (Past Searches + Frequent & Visited URLs) */}
+        {/* Omnibox Autocomplete Dropdown (inline only when host doesn't provide floating popover) */}
         <AnimatePresence>
-          {showDropdown && (
+          {showDropdown && !useExternalOmnibox && (
             <motion.div
               initial={{ opacity: 0, y: -6, scale: 0.99 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}

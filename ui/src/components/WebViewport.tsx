@@ -673,11 +673,9 @@ export const WebViewport: React.FC<WebViewportProps> = ({
   if (soraIpc.isNativeHost) {
     return (
       <div
-        key={activeTab.id + activeTab.url}
-        className="flex h-full w-full items-center justify-center bg-[#0B0C10] text-xs text-[var(--v-muted)]/60"
-      >
-        <span className="font-mono">{activeTab.url}</span>
-      </div>
+        key={activeTab.id}
+        className="h-full w-full bg-[#0B0C10]"
+      />
     );
   }
 

@@ -778,14 +778,13 @@ export const App: React.FC = () => {
     const anyOverlayOpen =
       commandPaletteOpen ||
       taskManagerOpen ||
-      addressDropdownOpen ||
       bookmarksOpen ||
       findOpen ||
       devicePickerOpen ||
       Boolean(siteSslModalCert) ||
       Boolean(extensionPopup) ||
       Boolean(permissionRequest) ||
-      (!soraIpc.usesExternalPopovers && (mediaOpen || downloadsOpen || Boolean(hidChooserRequest)));
+      (!soraIpc.usesExternalPopovers && (addressDropdownOpen || mediaOpen || downloadsOpen || Boolean(hidChooserRequest)));
     soraIpc.send({
       domain: 'window',
       payload: { action: 'setOverlayFocus', focused: anyOverlayOpen },

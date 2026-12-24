@@ -11,7 +11,8 @@ const popoverKind =
   popoverParam === 'media' ||
   popoverParam === 'downloads' ||
   popoverParam === 'hid' ||
-  popoverParam === 'password'
+  popoverParam === 'password' ||
+  popoverParam === 'omnibox'
     ? popoverParam
     : null;
 

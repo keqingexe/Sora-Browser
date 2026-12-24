@@ -25,6 +25,29 @@ export type IpcCommand =
   | {
       domain: 'window';
       payload: {
+        action: 'setOmniboxPopover';
+        open: boolean;
+        x?: number;
+        y?: number;
+        width?: number;
+        height?: number;
+        selectedIndex?: number;
+        suggestions?: Array<{
+          key: string;
+          kind: 'topsite' | 'url' | 'search';
+          title: string;
+          value: string;
+          displayUrl?: string;
+          visitCount?: number;
+          historyId?: string;
+        }>;
+      };
+    }
+  | { domain: 'window'; payload: { action: 'omniboxPopoverSelect'; value: string } }
+  | { domain: 'window'; payload: { action: 'omniboxPopoverRemoveHistory'; id: string } }
+  | {
+      domain: 'window';
+      payload: {
         action: 'setMediaPopover';
         open: boolean;
         sidebarWidth: number;

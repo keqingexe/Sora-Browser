@@ -737,6 +737,7 @@ fn sync_cef_layout_and_tabs() {
                         width: 350,
                         height: 318,
                     },
+                    "omnibox" => st.popover_bounds.clone(),
                     _ => Rect {
                         x: pop_x,
                         y: 46,
@@ -998,6 +999,18 @@ fn hide_floating_popover() {
         if !ev_name.is_empty() {
             eval_on_ui(&format!("window.dispatchEvent(new CustomEvent('{ev_name}'));"));
         }
+    }
+}
+
+fn hide_floating_popover_if_kind(expected: &str) {
+    let matches = CEF_STATE.with(|cell| {
+        cell.try_borrow()
+            .ok()
+            .and_then(|st| st.popover_kind.as_deref().map(|k| k == expected))
+            .unwrap_or(false)
+    });
+    if matches {
+        hide_floating_popover();
     }
 }
 
@@ -1403,6 +1416,74 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
             | WindowCommand::CloseDownloadsPopover
             | WindowCommand::ClosePasswordPopover => {
                 hide_floating_popover();
+            }
+            WindowCommand::SetOmniboxPopover {
+                open,
+                x,
+                y,
+                width,
+                height,
+                selected_index,
+                suggestions,
+            } => {
+                if open {
+                    let payload = json!({
+                        "selectedIndex": selected_index,
+                        "suggestions": suggestions,
+                    });
+                    set_popover_state_field("omnibox", payload.clone());
+                    let dx = x.round() as i32;
+                    let dy = y.round() as i32;
+                    let dw = width.round().max(240.0) as i32;
+                    let dh = height.round().max(52.0) as i32;
+                    let (already_omnibox, pv_opt) = CEF_STATE.with(|c| {
+                        let st = c.borrow();
+                        (
+                            st.popover_kind.as_deref() == Some("omnibox"),
+                            st.popover_view.clone(),
+                        )
+                    });
+                    if already_omnibox {
+                        let target = Rect {
+                            x: dx.max(0),
+                            y: dy.max(0),
+                            width: dw,
+                            height: dh,
+                        };
+                        CEF_STATE.with(|c| {
+                            c.borrow_mut().popover_bounds = target.clone();
+                        });
+                        if let Some(pv) = pv_opt {
+                            pv.set_bounds(Some(&target));
+                            pv.set_visible(1);
+                            if let Some(browser) = pv.browser() {
+                                if let Some(frame) = browser.main_frame() {
+                                    let js = format!("window.__SORA_OMNIBOX_UPDATE__?.({});", payload);
+                                    let code = CefString::from(js.as_str());
+                                    let u = CefString::from("");
+                                    frame.execute_java_script(Some(&code), Some(&u), 0);
+                                }
+                            }
+                        }
+                    } else {
+                        show_floating_popover("omnibox", dx, dy, dw, dh);
+                    }
+                } else {
+                    hide_floating_popover_if_kind("omnibox");
+                }
+            }
+            WindowCommand::OmniboxPopoverSelect { value } => {
+                hide_floating_popover_if_kind("omnibox");
+                let detail = serde_json::to_string(&value).unwrap_or_else(|_| "\"\"".to_string());
+                eval_on_ui(&format!(
+                    "window.dispatchEvent(new CustomEvent('sora-omnibox-select', {{ detail: {detail} }}));"
+                ));
+            }
+            WindowCommand::OmniboxPopoverRemoveHistory { id } => {
+                let detail = serde_json::to_string(&id).unwrap_or_else(|_| "\"\"".to_string());
+                eval_on_ui(&format!(
+                    "window.dispatchEvent(new CustomEvent('sora-omnibox-remove-history', {{ detail: {detail} }}));"
+                ));
             }
             WindowCommand::SetDownloadsPopover {
                 open,

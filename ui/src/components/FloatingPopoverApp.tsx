@@ -3,12 +3,14 @@ import { motion } from 'framer-motion';
 import {
   Archive,
   Check,
+  Clock,
   Download,
   File as FileIcon,
   FileAudio,
   FileImage,
   FileText,
   FileVideo,
+  Flame,
   FolderOpen,
   Headphones,
   KeyRound,
@@ -18,6 +20,7 @@ import {
   Play,
   Radio,
   RotateCcw,
+  Search,
   SkipBack,
   SkipForward,
   Volume2,
@@ -30,7 +33,22 @@ import { soraIpc, type HidChooserOpenHostEvent } from '../ipc/soraBridge';
 import type { DownloadEntry } from '../types/browser';
 import { HidChooserPopover } from './HidChooserPopover';
 
-type PopoverKind = 'media' | 'downloads' | 'hid' | 'password';
+type PopoverKind = 'media' | 'downloads' | 'hid' | 'password' | 'omnibox';
+
+interface OmniboxPopoverItem {
+  key: string;
+  kind: 'topsite' | 'url' | 'search';
+  title: string;
+  value: string;
+  displayUrl?: string;
+  visitCount?: number;
+  historyId?: string;
+}
+
+interface OmniboxPopoverState {
+  selectedIndex: number;
+  suggestions: OmniboxPopoverItem[];
+}
 
 interface PasswordPromptState {
   mode: 'save' | 'autofill';
@@ -94,6 +112,7 @@ interface FloatingPopoverAppProps {
 declare global {
   interface Window {
     __SORA_POPOVER_SWITCH__?: (nextKind: PopoverKind) => void;
+    __SORA_OMNIBOX_UPDATE__?: (nextState: OmniboxPopoverState) => void;
   }
 }
 
@@ -185,6 +204,10 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
   const [audioOnly, setAudioOnly] = useState<boolean>(false);
   const [eqBands, setEqBands] = useState<[number, number, number, number, number]>([0, 0, 0, 0, 0]);
   const [eqPreset, setEqPreset] = useState<string>('flat');
+  const [omniboxState, setOmniboxState] = useState<OmniboxPopoverState>({
+    selectedIndex: -1,
+    suggestions: [],
+  });
 
   useEffect(() => {
     document.documentElement.style.background = 'transparent';
@@ -239,6 +262,13 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
         }
         setPwPrompt(p);
       }
+      if (json.omnibox && typeof json.omnibox === 'object') {
+        const o = json.omnibox as OmniboxPopoverState;
+        setOmniboxState({
+          selectedIndex: typeof o.selectedIndex === 'number' ? o.selectedIndex : -1,
+          suggestions: Array.isArray(o.suggestions) ? o.suggestions : [],
+        });
+      }
     } catch {
       // ignore transient poll errors
     }
@@ -250,8 +280,16 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
       setAnimKey((k) => k + 1);
       void loadState();
     };
+    window.__SORA_OMNIBOX_UPDATE__ = (nextState: OmniboxPopoverState) => {
+      if (!nextState) return;
+      setOmniboxState({
+        selectedIndex: typeof nextState.selectedIndex === 'number' ? nextState.selectedIndex : -1,
+        suggestions: Array.isArray(nextState.suggestions) ? nextState.suggestions : [],
+      });
+    };
     return () => {
       delete window.__SORA_POPOVER_SWITCH__;
+      delete window.__SORA_OMNIBOX_UPDATE__;
     };
   }, [loadState]);
 
@@ -268,6 +306,8 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
       soraIpc.send({ domain: 'window', payload: { action: 'closeMediaPopover' } });
     } else if (kind === 'password') {
       soraIpc.send({ domain: 'window', payload: { action: 'closePasswordPopover' } });
+    } else if (kind === 'omnibox') {
+      soraIpc.send({ domain: 'window', payload: { action: 'setOmniboxPopover', open: false } });
     } else {
       soraIpc.send({ domain: 'window', payload: { action: 'closeDownloadsPopover' } });
     }
@@ -283,6 +323,85 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
 
   const shellClass =
     'sora-pop flex h-screen w-screen flex-col overflow-hidden rounded-[14px] text-[var(--v-text)]';
+
+  /* ------------------------------- Omnibox -------------------------------- */
+  if (kind === 'omnibox') {
+    const items = omniboxState.suggestions;
+    return (
+      <div className="h-screen w-screen overflow-hidden rounded-2xl border border-white/15 bg-[var(--v-surface)] p-1.5 text-[var(--v-text)] shadow-2xl">
+        <div className="max-h-full overflow-y-auto space-y-0.5">
+          {items.map((item, idx) => {
+            const isActive = idx === omniboxState.selectedIndex;
+            return (
+              <div
+                key={item.key}
+                onMouseEnter={() =>
+                  setOmniboxState((prev) => ({ ...prev, selectedIndex: idx }))
+                }
+                className={`group flex items-center justify-between gap-2 rounded-xl px-3 py-2 transition-colors ${
+                  isActive ? 'bg-white/[0.1]' : 'hover:bg-white/[0.06]'
+                }`}
+              >
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() =>
+                    soraIpc.send({
+                      domain: 'window',
+                      payload: { action: 'omniboxPopoverSelect', value: item.value },
+                    })
+                  }
+                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                >
+                  {item.kind === 'search' ? (
+                    <Search className="h-3.5 w-3.5 shrink-0 text-[var(--v-accent-to)]" />
+                  ) : item.kind === 'topsite' ? (
+                    <Flame className="h-3.5 w-3.5 shrink-0 text-[var(--v-accent-from)]" />
+                  ) : (
+                    <Clock className="h-3.5 w-3.5 shrink-0 text-[var(--v-muted)]" />
+                  )}
+                  <span className="truncate text-[12.5px] font-medium text-[var(--v-text)]">
+                    {item.title}
+                  </span>
+                  {item.displayUrl && (
+                    <span className="min-w-0 truncate font-mono text-[11px] text-[var(--v-muted)]/75">
+                      — {item.displayUrl}
+                    </span>
+                  )}
+                </button>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {item.kind === 'topsite' && item.visitCount && item.visitCount > 1 && (
+                    <span className="rounded-md border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10px] text-[var(--v-muted)]">
+                      {item.visitCount}×
+                    </span>
+                  )}
+                  {item.historyId && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() =>
+                        soraIpc.send({
+                          domain: 'window',
+                          payload: {
+                            action: 'omniboxPopoverRemoveHistory',
+                            id: item.historyId!,
+                          },
+                        })
+                      }
+                      className="flex h-5 w-5 items-center justify-center rounded-md text-[var(--v-muted)]/60 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--v-accent-soft)] hover:text-[var(--v-accent-to)]"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
 
   /* ------------------------------ PASSWORD --------------------------------- */
   if (kind === 'password') {
