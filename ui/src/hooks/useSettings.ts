@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getLogoForTheme } from '../components/MagpieLogo';
-import { magpieIpc } from '../ipc/magpieBridge';
-import type { MagpieSettings } from '../types/browser';
+import { getLogoForTheme } from '../components/WeaselLogo';
+import { weaselIpc } from '../ipc/weaselBridge';
+import type { WeaselSettings } from '../types/browser';
 
-const STORAGE_KEY = 'magpie.settings.v1';
+const STORAGE_KEY = 'weasel.settings.v1';
 
-export const DEFAULT_SETTINGS: MagpieSettings = {
+export const DEFAULT_SETTINGS: WeaselSettings = {
   theme: 'midnight-coral',
   newTabBackground: null,
   compactSidebar: false,
@@ -19,7 +19,7 @@ export const DEFAULT_SETTINGS: MagpieSettings = {
   memorySaverMinutes: '15',
 };
 
-function loadSettings(): MagpieSettings {
+function loadSettings(): WeaselSettings {
   if (typeof window === 'undefined') return DEFAULT_SETTINGS;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -33,7 +33,7 @@ function loadSettings(): MagpieSettings {
 }
 
 export function useSettings() {
-  const [settings, setSettings] = useState<MagpieSettings>(loadSettings);
+  const [settings, setSettings] = useState<WeaselSettings>(loadSettings);
 
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
@@ -66,7 +66,7 @@ export function useSettings() {
       }
     }
 
-    magpieIpc.send({
+    weaselIpc.send({
       domain: 'settings',
       payload: {
         action: 'apply',
@@ -78,7 +78,7 @@ export function useSettings() {
     });
   }, [settings]);
 
-  const updateSettings = useCallback((patch: Partial<MagpieSettings>) => {
+  const updateSettings = useCallback((patch: Partial<WeaselSettings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 

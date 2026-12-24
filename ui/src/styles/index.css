@@ -93,7 +93,7 @@
   }
 }
 
-.magpie-radial-bg {
+.weasel-radial-bg {
   background: radial-gradient(
     ellipse at top,
     var(--v-radial-top) 0%,
@@ -102,17 +102,17 @@
   );
 }
 
-.magpie-accent-gradient {
+.weasel-accent-gradient {
   background: linear-gradient(90deg, var(--v-accent-from), var(--v-accent-to));
   color: var(--v-accent-contrast);
 }
 
-.magpie-glass {
+.weasel-glass {
   background: var(--v-surface);
 }
 
 /* ===== Floating popover (Media / Downloads / HID) ===== */
-.magpie-pop {
+.weasel-pop {
   position: relative;
   background:
     radial-gradient(140% 70% at 0% 0%, var(--v-accent-glow) 0%, transparent 55%),
@@ -124,25 +124,25 @@
     inset 0 0 0 1px rgba(255, 255, 255, 0.025);
 }
 
-.magpie-pop-tile {
+.weasel-pop-tile {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.02));
   border: 1px solid rgba(255, 255, 255, 0.07);
   transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease, box-shadow 0.18s ease;
 }
-.magpie-pop-tile:hover {
+.weasel-pop-tile:hover {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.035));
   border-color: rgba(255, 255, 255, 0.14);
 }
-.magpie-pop-tile:active {
+.weasel-pop-tile:active {
   transform: scale(0.97);
 }
-.magpie-pop-tile[data-active='true'] {
+.weasel-pop-tile[data-active='true'] {
   background: linear-gradient(180deg, var(--v-accent-soft), color-mix(in srgb, var(--v-accent-soft) 40%, transparent));
   border-color: var(--v-accent-border);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--v-accent-solid) 25%, transparent), 0 6px 18px -6px var(--v-accent-glow);
 }
 
-.magpie-range {
+.weasel-range {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
@@ -158,7 +158,7 @@
     rgba(255, 255, 255, 0.1) 100%
   );
 }
-.magpie-range::-webkit-slider-thumb {
+.weasel-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 16px;
@@ -169,24 +169,24 @@
   box-shadow: 0 0 0 4px var(--v-accent-soft), 0 2px 8px rgba(0, 0, 0, 0.45);
   transition: transform 0.12s ease;
 }
-.magpie-range:active::-webkit-slider-thumb {
+.weasel-range:active::-webkit-slider-thumb {
   transform: scale(1.18);
 }
 
-@keyframes magpie-shimmer {
+@keyframes weasel-shimmer {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(250%); }
 }
-.magpie-shimmer {
-  animation: magpie-shimmer 1.4s ease-in-out infinite;
+.weasel-shimmer {
+  animation: weasel-shimmer 1.4s ease-in-out infinite;
 }
 
-.magpie-drag-region {
+.weasel-drag-region {
   app-region: drag;
   -webkit-app-region: drag;
 }
 
-.magpie-no-drag {
+.weasel-no-drag {
   app-region: no-drag;
   -webkit-app-region: no-drag;
 }

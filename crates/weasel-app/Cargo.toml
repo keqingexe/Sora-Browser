@@ -1,0 +1,34 @@
+[package]
+name = "weasel-app"
+version.workspace = true
+edition.workspace = true
+description = "Weasel Browser standalone Rust + CEF desktop executable with embedded React UI, frameless OS window, multi-tab isolation, SQLite, adblock, and Web Audio engine"
+
+[[bin]]
+name = "weasel-app"
+path = "src/main.rs"
+
+[features]
+default = ["webview-fallback"]
+cef-native = ["dep:cef"]
+webview-fallback = ["dep:tao", "dep:wry", "dep:gtk"]
+
+[dependencies]
+cef = { version = "158", optional = true }
+rust-embed = "8"
+ring = "0.17"
+url = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tao = { version = "0.30", optional = true }
+wry = { version = "0.47", features = ["devtools"], optional = true }
+weasel-ipc = { path = "../weasel-ipc" }
+weasel-tabs = { path = "../weasel-tabs" }
+weasel-storage = { path = "../weasel-storage" }
+weasel-privacy = { path = "../weasel-privacy" }
+weasel-cef = { path = "../weasel-cef" }
+weasel-extensions = { path = "../weasel-extensions" }
+weasel-updater = { path = "../weasel-updater" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.18", optional = true }

@@ -1748,95 +1748,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c41e0c4fef86961ac6d6f8a82609f55f31b05e4fce149ac5710e439df7619ba4"
 
 [[package]]
-name = "magpie-app"
-version = "2.5.2"
-dependencies = [
- "cef",
- "gtk",
- "magpie-cef",
- "magpie-extensions",
- "magpie-ipc",
- "magpie-privacy",
- "magpie-storage",
- "magpie-tabs",
- "magpie-updater",
- "ring",
- "rust-embed",
- "serde",
- "serde_json",
- "tao",
- "url",
- "wry",
-]
-
-[[package]]
-name = "magpie-cef"
-version = "2.5.2"
-dependencies = [
- "magpie-ipc",
- "magpie-privacy",
- "magpie-storage",
- "serde",
-]
-
-[[package]]
-name = "magpie-extensions"
-version = "2.5.2"
-dependencies = [
- "magpie-storage",
- "ring",
- "serde",
- "serde_json",
- "zip",
-]
-
-[[package]]
-name = "magpie-ipc"
-version = "2.5.2"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "magpie-privacy"
-version = "2.5.2"
-dependencies = [
- "adblock",
- "serde",
-]
-
-[[package]]
-name = "magpie-storage"
-version = "2.5.2"
-dependencies = [
- "directories",
- "psl",
- "ring",
- "rusqlite",
- "serde",
- "serde_json",
- "zeroize",
-]
-
-[[package]]
-name = "magpie-tabs"
-version = "2.5.2"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "magpie-updater"
-version = "2.5.2"
-dependencies = [
- "magpie-storage",
- "ring",
- "serde",
- "serde_json",
- "url",
-]
-
-[[package]]
 name = "malloc_buf"
 version = "0.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3574,6 +3485,95 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "weasel-app"
+version = "2.5.3"
+dependencies = [
+ "cef",
+ "gtk",
+ "ring",
+ "rust-embed",
+ "serde",
+ "serde_json",
+ "tao",
+ "url",
+ "weasel-cef",
+ "weasel-extensions",
+ "weasel-ipc",
+ "weasel-privacy",
+ "weasel-storage",
+ "weasel-tabs",
+ "weasel-updater",
+ "wry",
+]
+
+[[package]]
+name = "weasel-cef"
+version = "2.5.3"
+dependencies = [
+ "serde",
+ "weasel-ipc",
+ "weasel-privacy",
+ "weasel-storage",
+]
+
+[[package]]
+name = "weasel-extensions"
+version = "2.5.3"
+dependencies = [
+ "ring",
+ "serde",
+ "serde_json",
+ "weasel-storage",
+ "zip",
+]
+
+[[package]]
+name = "weasel-ipc"
+version = "2.5.3"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "weasel-privacy"
+version = "2.5.3"
+dependencies = [
+ "adblock",
+ "serde",
+]
+
+[[package]]
+name = "weasel-storage"
+version = "2.5.3"
+dependencies = [
+ "directories",
+ "psl",
+ "ring",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
+name = "weasel-tabs"
+version = "2.5.3"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "weasel-updater"
+version = "2.5.3"
+dependencies = [
+ "ring",
+ "serde",
+ "serde_json",
+ "url",
+ "weasel-storage",
 ]
 
 [[package]]

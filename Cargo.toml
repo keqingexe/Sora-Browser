@@ -1,18 +1,18 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/magpie-ipc",
-    "crates/magpie-storage",
-    "crates/magpie-privacy",
-    "crates/magpie-tabs",
-    "crates/magpie-cef",
-    "crates/magpie-extensions",
-    "crates/magpie-updater",
-    "crates/magpie-app",
+    "crates/weasel-ipc",
+    "crates/weasel-storage",
+    "crates/weasel-privacy",
+    "crates/weasel-tabs",
+    "crates/weasel-cef",
+    "crates/weasel-extensions",
+    "crates/weasel-updater",
+    "crates/weasel-app",
 ]
 
 [workspace.package]
-version = "2.5.2"
+version = "2.5.3"
 edition = "2021"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/keqingexe/MagpieBrowser"
+repository = "https://github.com/keqingexe/WeaselBrowser"

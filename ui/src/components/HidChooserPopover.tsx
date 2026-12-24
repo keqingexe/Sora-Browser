@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, Copy, Cpu, ShieldAlert, Usb, X } from 'lucide-react';
 import { useTranslation } from '../i18n/LanguageContext';
-import type { HidChooserOpenHostEvent, NativeHidDeviceRecord } from '../ipc/magpieBridge';
+import type { HidChooserOpenHostEvent, NativeHidDeviceRecord } from '../ipc/weaselBridge';
 
 interface HidChooserPopoverProps {
   request: HidChooserOpenHostEvent | null;
@@ -72,7 +72,7 @@ export const HidChooserPopover: React.FC<HidChooserPopoverProps> = ({
       {/* Header */}
       <div className="flex items-center justify-between gap-3 border-b border-white/[0.07] px-4 pb-3 pt-3.5">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="magpie-accent-gradient flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] shadow-[0_6px_16px_-4px_var(--v-accent-glow)]">
+          <div className="weasel-accent-gradient flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] shadow-[0_6px_16px_-4px_var(--v-accent-glow)]">
             <Usb className="h-4 w-4" />
           </div>
           <div className="min-w-0">
@@ -115,7 +115,7 @@ export const HidChooserPopover: React.FC<HidChooserPopoverProps> = ({
                 type="button"
                 onClick={() => setSelectedId(dev.id)}
                 data-active={isSel}
-                className="magpie-pop-tile flex w-full items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 text-left"
+                className="weasel-pop-tile flex w-full items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 text-left"
               >
                 <span
                   className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
@@ -215,7 +215,7 @@ export const HidChooserPopover: React.FC<HidChooserPopoverProps> = ({
                 onSelect(request.requestId, effectiveSelectedId);
               }
             }}
-            className="magpie-accent-gradient rounded-full px-4 py-1.5 text-xs font-semibold shadow-[0_6px_16px_-4px_var(--v-accent-glow)] transition-all hover:brightness-110 active:scale-95 disabled:opacity-40"
+            className="weasel-accent-gradient rounded-full px-4 py-1.5 text-xs font-semibold shadow-[0_6px_16px_-4px_var(--v-accent-glow)] transition-all hover:brightness-110 active:scale-95 disabled:opacity-40"
           >
             {t('hidConnect')}
           </button>

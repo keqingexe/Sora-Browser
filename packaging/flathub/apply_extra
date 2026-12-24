@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
 set -eu
-mkdir -p /app/extra/magpie
-tar -xzf /app/extra/magpie-browser.tar.gz -C /app/extra/magpie
-rm -f /app/extra/magpie-browser.tar.gz
+mkdir -p /app/extra/weasel
+tar -xzf /app/extra/weasel-browser.tar.gz -C /app/extra/weasel
+rm -f /app/extra/weasel-browser.tar.gz

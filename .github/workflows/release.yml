@@ -1,4 +1,4 @@
-name: Magpie Browser — Native CEF 158 Linux Release
+name: Weasel Browser — Native CEF 158 Linux Release
 
 on:
   workflow_dispatch:
@@ -18,7 +18,7 @@ env:
 
 jobs:
   build-linux:
-    name: Build Magpie Browser Linux (CEF 158 AppImage + .deb + .rpm)
+    name: Build Weasel Browser Linux (CEF 158 AppImage + .deb + .rpm)
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
@@ -74,21 +74,21 @@ jobs:
           npm ci
           npm run build
 
-      - name: Build Magpie Browser (Rust + CEF 158 Release)
+      - name: Build Weasel Browser (Rust + CEF 158 Release)
         env:
           CEF_PATH: ${{ runner.temp }}/cef
         run: |
-          cargo build --release --bin magpie-app --no-default-features --features cef-native
-          echo "=== Dynamic libraries linked into magpie-app ==="
-          LD_LIBRARY_PATH="$CEF_PATH" ldd target/release/magpie-app
-          if LD_LIBRARY_PATH="$CEF_PATH" ldd target/release/magpie-app | grep -qE "not found|libwebkit2gtk|libsqlite3"; then
+          cargo build --release --bin weasel-app --no-default-features --features cef-native
+          echo "=== Dynamic libraries linked into weasel-app ==="
+          LD_LIBRARY_PATH="$CEF_PATH" ldd target/release/weasel-app
+          if LD_LIBRARY_PATH="$CEF_PATH" ldd target/release/weasel-app | grep -qE "not found|libwebkit2gtk|libsqlite3"; then
             echo "ERROR: Unexpected or missing shared library linkage!"
             exit 1
           fi
           echo "=== Running headless CI smoke test ==="
-          mkdir -p /tmp/magpie-ci-smoke
-          XDG_DATA_HOME=/tmp/magpie-ci-smoke HOME=/tmp/magpie-ci-smoke LD_LIBRARY_PATH="$CEF_PATH" ./target/release/magpie-app --headless
-          rm -rf /tmp/magpie-ci-smoke
+          mkdir -p /tmp/weasel-ci-smoke
+          XDG_DATA_HOME=/tmp/weasel-ci-smoke HOME=/tmp/weasel-ci-smoke LD_LIBRARY_PATH="$CEF_PATH" ./target/release/weasel-app --headless
+          rm -rf /tmp/weasel-ci-smoke
 
       - name: Package Linux .AppImage, .deb & .rpm
         run: |
@@ -99,36 +99,36 @@ jobs:
           # --- 1. Build .deb package ---
           DEB_ROOT="release-linux/deb"
           mkdir -p "$DEB_ROOT/DEBIAN" \
-                   "$DEB_ROOT/opt/magpie-browser" \
+                   "$DEB_ROOT/opt/weasel-browser" \
                    "$DEB_ROOT/usr/bin" \
                    "$DEB_ROOT/usr/share/applications" \
                    "$DEB_ROOT/usr/share/pixmaps" \
                    "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps" \
                    "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps"
-          cp -rf "$RUNNER_TEMP/cef/"* "$DEB_ROOT/opt/magpie-browser/"
-          rm -rf "$DEB_ROOT/opt/magpie-browser/archive.json" "$DEB_ROOT/opt/magpie-browser/include"
-          cp target/release/magpie-app "$DEB_ROOT/opt/magpie-browser/magpie-app"
-          chmod 755 "$DEB_ROOT/opt/magpie-browser/magpie-app"
-          cat > "$DEB_ROOT/usr/bin/magpie-browser" << 'EOF'
+          cp -rf "$RUNNER_TEMP/cef/"* "$DEB_ROOT/opt/weasel-browser/"
+          rm -rf "$DEB_ROOT/opt/weasel-browser/archive.json" "$DEB_ROOT/opt/weasel-browser/include"
+          cp target/release/weasel-app "$DEB_ROOT/opt/weasel-browser/weasel-app"
+          chmod 755 "$DEB_ROOT/opt/weasel-browser/weasel-app"
+          cat > "$DEB_ROOT/usr/bin/weasel-browser" << 'EOF'
           #!/usr/bin/env sh
-          export LD_LIBRARY_PATH="/opt/magpie-browser${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          if [ -u "/opt/magpie-browser/chrome-sandbox" ] && [ "${MAGPIE_NO_SANDBOX:-0}" != "1" ]; then
-            export MAGPIE_ENABLE_SANDBOX=1
-            exec "/opt/magpie-browser/magpie-app" "$@"
+          export LD_LIBRARY_PATH="/opt/weasel-browser${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          if [ -u "/opt/weasel-browser/chrome-sandbox" ] && [ "${WEASEL_NO_SANDBOX:-0}" != "1" ]; then
+            export WEASEL_ENABLE_SANDBOX=1
+            exec "/opt/weasel-browser/weasel-app" "$@"
           fi
-          export MAGPIE_NO_SANDBOX=1
-          exec "/opt/magpie-browser/magpie-app" --no-sandbox --no-zygote "$@"
+          export WEASEL_NO_SANDBOX=1
+          exec "/opt/weasel-browser/weasel-app" --no-sandbox --no-zygote "$@"
           EOF
-          chmod 755 "$DEB_ROOT/usr/bin/magpie-browser"
-          cp ui/src/assets/logo.svg "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps/magpie-browser.svg"
-          rsvg-convert -w 256 -h 256 ui/src/assets/logo.svg -o "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/magpie-browser.png"
-          cp "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/magpie-browser.png" "$DEB_ROOT/usr/share/pixmaps/magpie-browser.png"
+          chmod 755 "$DEB_ROOT/usr/bin/weasel-browser"
+          cp ui/src/assets/logo.svg "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps/weasel-browser.svg"
+          rsvg-convert -w 256 -h 256 ui/src/assets/logo.svg -o "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/weasel-browser.png"
+          cp "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/weasel-browser.png" "$DEB_ROOT/usr/share/pixmaps/weasel-browser.png"
           cat > "$DEB_ROOT/DEBIAN/postinst" << 'EOF'
           #!/usr/bin/env sh
           set -e
-          if [ -f /opt/magpie-browser/chrome-sandbox ]; then
-            chown root:root /opt/magpie-browser/chrome-sandbox 2>/dev/null || true
-            chmod 4755 /opt/magpie-browser/chrome-sandbox 2>/dev/null || true
+          if [ -f /opt/weasel-browser/chrome-sandbox ]; then
+            chown root:root /opt/weasel-browser/chrome-sandbox 2>/dev/null || true
+            chmod 4755 /opt/weasel-browser/chrome-sandbox 2>/dev/null || true
           fi
           gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
           update-desktop-database /usr/share/applications 2>/dev/null || true
@@ -141,33 +141,33 @@ jobs:
           update-desktop-database /usr/share/applications 2>/dev/null || true
           EOF
           chmod 755 "$DEB_ROOT/DEBIAN/postrm"
-          cat > "$DEB_ROOT/usr/share/applications/magpie-browser.desktop" << 'EOF'
+          cat > "$DEB_ROOT/usr/share/applications/weasel-browser.desktop" << 'EOF'
           [Desktop Entry]
           Version=1.0
           Type=Application
-          Name=Magpie Browser
+          Name=Weasel Browser
           GenericName=Web Browser
           Comment=Privacy-focused Zen desktop web browser
-          Exec=/usr/bin/magpie-browser %U
-          Icon=magpie-browser
+          Exec=/usr/bin/weasel-browser %U
+          Icon=weasel-browser
           Terminal=false
           Categories=Network;WebBrowser;
           MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/json;text/csv;text/markdown;text/plain;image/png;image/jpeg;image/webp;image/svg+xml;
-          StartupWMClass=magpie-browser
+          StartupWMClass=weasel-browser
           Actions=new-window;new-private-window;
 
           [Desktop Action new-window]
           Name=New Window
           Name[tr]=Yeni Pencere
-          Exec=/usr/bin/magpie-browser --new-window
+          Exec=/usr/bin/weasel-browser --new-window
 
           [Desktop Action new-private-window]
           Name=New Incognito Window
           Name[tr]=Yeni Gizli Pencere
-          Exec=/usr/bin/magpie-browser --new-window --incognito
+          Exec=/usr/bin/weasel-browser --new-window --incognito
           EOF
           cat > "$DEB_ROOT/DEBIAN/control" << EOF
-          Package: magpie-browser
+          Package: weasel-browser
           Version: ${VERSION}
           Section: web
           Priority: optional
@@ -175,51 +175,51 @@ jobs:
           Depends: libnss3, libnspr4, libglib2.0-0t64 | libglib2.0-0, libatk1.0-0t64 | libatk1.0-0, libatk-bridge2.0-0t64 | libatk-bridge2.0-0, libatspi2.0-0t64 | libatspi2.0-0, libcups2t64 | libcups2, libdrm2, libgbm1, libasound2t64 | libasound2, libxcomposite1, libxdamage1, libxfixes3, libxrandr2, libxrender1, libxi6, libxkbcommon0, libpango-1.0-0, libcairo2, libfontconfig1, libfreetype6, libdbus-1-3, libexpat1, libudev1, libx11-6, libxcb1, libxcb-randr0, libxcb-shm0, libxcb-render0, libxext6, libgtk-3-0t64 | libgtk-3-0, ca-certificates, curl, xdg-utils
           Recommends: fonts-liberation | fonts-noto-core, libnotify-bin, libvulkan1, openssl
           Maintainer: Yuheng Keqing <yuhengkeqing.exe@gmail.com>
-          Description: Magpie Browser — Privacy-focused Zen desktop web browser (Rust + CEF 158)
+          Description: Weasel Browser — Privacy-focused Zen desktop web browser (Rust + CEF 158)
           EOF
-          dpkg-deb --build "$DEB_ROOT" "release-linux/Magpie-Browser-${VERSION}-linux-amd64.deb"
+          dpkg-deb --build "$DEB_ROOT" "release-linux/Weasel-Browser-${VERSION}-linux-amd64.deb"
           echo "=== .deb metadata ==="
-          dpkg-deb --info "release-linux/Magpie-Browser-${VERSION}-linux-amd64.deb"
+          dpkg-deb --info "release-linux/Weasel-Browser-${VERSION}-linux-amd64.deb"
 
           # --- 2. Build .rpm package ---
           RPM_TOP="$RUNNER_TEMP/rpmbuild"
           mkdir -p "$RPM_TOP/BUILD" "$RPM_TOP/RPMS" "$RPM_TOP/SOURCES" "$RPM_TOP/SPECS" "$RPM_TOP/SRPMS"
           RPM_VER="$(echo "$VERSION" | tr '-' '_')"
-          cat > "$RPM_TOP/SPECS/magpie-browser.spec" << EOF
+          cat > "$RPM_TOP/SPECS/weasel-browser.spec" << EOF
           %define _binary_payload w2.xzdio
           %define __os_install_post %{nil}
           %define debug_package %{nil}
 
-          Name:           magpie-browser
+          Name:           weasel-browser
           Version:        ${RPM_VER}
           Release:        1
-          Summary:        Magpie Browser — Privacy-focused Zen desktop web browser (Rust + CEF 158)
+          Summary:        Weasel Browser — Privacy-focused Zen desktop web browser (Rust + CEF 158)
           License:        GPL-3.0-or-later
-          URL:            https://github.com/keqingexe/Magpie-Browser
+          URL:            https://github.com/keqingexe/Weasel-Browser
           AutoReqProv:    no
           Requires:       libnss3.so()(64bit), libnspr4.so()(64bit), libglib-2.0.so.0()(64bit), libgobject-2.0.so.0()(64bit), libgio-2.0.so.0()(64bit), libatk-1.0.so.0()(64bit), libatk-bridge-2.0.so.0()(64bit), libatspi.so.0()(64bit), libcups.so.2()(64bit), libdrm.so.2()(64bit), libgbm.so.1()(64bit), libasound.so.2()(64bit), libX11.so.6()(64bit), libXcomposite.so.1()(64bit), libXdamage.so.1()(64bit), libXext.so.6()(64bit), libXfixes.so.3()(64bit), libXrandr.so.2()(64bit), libXrender.so.1()(64bit), libXi.so.6()(64bit), libxcb.so.1()(64bit), libxkbcommon.so.0()(64bit), libpango-1.0.so.0()(64bit), libcairo.so.2()(64bit), libdbus-1.so.3()(64bit), libexpat.so.1()(64bit), libudev.so.1()(64bit), libfontconfig.so.1()(64bit), libfreetype.so.6()(64bit), libgtk-3.so.0()(64bit), /usr/bin/curl, /usr/bin/xdg-open
 
           %description
-          Magpie Browser is a privacy-focused, Zen-inspired desktop web browser powered by Rust and Chromium Embedded Framework (CEF 158).
+          Weasel Browser is a privacy-focused, Zen-inspired desktop web browser powered by Rust and Chromium Embedded Framework (CEF 158).
 
           %install
-          mkdir -p %{buildroot}/opt/magpie-browser
+          mkdir -p %{buildroot}/opt/weasel-browser
           mkdir -p %{buildroot}/usr/bin
           mkdir -p %{buildroot}/usr/share/applications
           mkdir -p %{buildroot}/usr/share/pixmaps
           mkdir -p %{buildroot}/usr/share/icons/hicolor/256x256/apps
           mkdir -p %{buildroot}/usr/share/icons/hicolor/scalable/apps
-          cp -rf "$PWD/$DEB_ROOT/opt/magpie-browser/"* %{buildroot}/opt/magpie-browser/
-          cp -f "$PWD/$DEB_ROOT/usr/bin/magpie-browser" %{buildroot}/usr/bin/magpie-browser
-          cp -f "$PWD/$DEB_ROOT/usr/share/applications/magpie-browser.desktop" %{buildroot}/usr/share/applications/magpie-browser.desktop
-          cp -f "$PWD/$DEB_ROOT/usr/share/pixmaps/magpie-browser.png" %{buildroot}/usr/share/pixmaps/magpie-browser.png
-          cp -f "$PWD/$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/magpie-browser.png" %{buildroot}/usr/share/icons/hicolor/256x256/apps/magpie-browser.png
-          cp -f "$PWD/$DEB_ROOT/usr/share/icons/hicolor/scalable/apps/magpie-browser.svg" %{buildroot}/usr/share/icons/hicolor/scalable/apps/magpie-browser.svg
+          cp -rf "$PWD/$DEB_ROOT/opt/weasel-browser/"* %{buildroot}/opt/weasel-browser/
+          cp -f "$PWD/$DEB_ROOT/usr/bin/weasel-browser" %{buildroot}/usr/bin/weasel-browser
+          cp -f "$PWD/$DEB_ROOT/usr/share/applications/weasel-browser.desktop" %{buildroot}/usr/share/applications/weasel-browser.desktop
+          cp -f "$PWD/$DEB_ROOT/usr/share/pixmaps/weasel-browser.png" %{buildroot}/usr/share/pixmaps/weasel-browser.png
+          cp -f "$PWD/$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/weasel-browser.png" %{buildroot}/usr/share/icons/hicolor/256x256/apps/weasel-browser.png
+          cp -f "$PWD/$DEB_ROOT/usr/share/icons/hicolor/scalable/apps/weasel-browser.svg" %{buildroot}/usr/share/icons/hicolor/scalable/apps/weasel-browser.svg
 
           %post
-          if [ -f /opt/magpie-browser/chrome-sandbox ]; then
-            chown root:root /opt/magpie-browser/chrome-sandbox 2>/dev/null || true
-            chmod 4755 /opt/magpie-browser/chrome-sandbox 2>/dev/null || true
+          if [ -f /opt/weasel-browser/chrome-sandbox ]; then
+            chown root:root /opt/weasel-browser/chrome-sandbox 2>/dev/null || true
+            chmod 4755 /opt/weasel-browser/chrome-sandbox 2>/dev/null || true
           fi
           gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
           update-desktop-database /usr/share/applications 2>/dev/null || true
@@ -229,37 +229,37 @@ jobs:
           update-desktop-database /usr/share/applications 2>/dev/null || true
 
           %files
-          /opt/magpie-browser
-          /usr/bin/magpie-browser
-          /usr/share/applications/magpie-browser.desktop
-          /usr/share/pixmaps/magpie-browser.png
-          /usr/share/icons/hicolor/256x256/apps/magpie-browser.png
-          /usr/share/icons/hicolor/scalable/apps/magpie-browser.svg
+          /opt/weasel-browser
+          /usr/bin/weasel-browser
+          /usr/share/applications/weasel-browser.desktop
+          /usr/share/pixmaps/weasel-browser.png
+          /usr/share/icons/hicolor/256x256/apps/weasel-browser.png
+          /usr/share/icons/hicolor/scalable/apps/weasel-browser.svg
           EOF
-          rpmbuild --define "_topdir $RPM_TOP" -bb "$RPM_TOP/SPECS/magpie-browser.spec"
-          cp "$RPM_TOP/RPMS/x86_64/"*.rpm "release-linux/Magpie-Browser-${VERSION}-linux-x86_64.rpm"
+          rpmbuild --define "_topdir $RPM_TOP" -bb "$RPM_TOP/SPECS/weasel-browser.spec"
+          cp "$RPM_TOP/RPMS/x86_64/"*.rpm "release-linux/Weasel-Browser-${VERSION}-linux-x86_64.rpm"
           echo "=== .rpm requires ==="
-          rpm -qpR "release-linux/Magpie-Browser-${VERSION}-linux-x86_64.rpm"
+          rpm -qpR "release-linux/Weasel-Browser-${VERSION}-linux-x86_64.rpm"
 
           # --- 3. Build .AppImage package ---
-          APPDIR="release-linux/MagpieBrowser.AppDir"
+          APPDIR="release-linux/WeaselBrowser.AppDir"
           mkdir -p "$APPDIR/usr/bin"
           cp -rf "$RUNNER_TEMP/cef/"* "$APPDIR/usr/bin/"
           rm -rf "$APPDIR/usr/bin/archive.json" "$APPDIR/usr/bin/include"
-          cp target/release/magpie-app "$APPDIR/usr/bin/magpie-app"
-          chmod 755 "$APPDIR/usr/bin/magpie-app"
-          cp ui/src/assets/logo.svg "$APPDIR/magpie-browser.svg"
-          rsvg-convert -w 256 -h 256 ui/src/assets/logo.svg -o "$APPDIR/magpie-browser.png"
-          cp "$APPDIR/magpie-browser.png" "$APPDIR/.DirIcon"
-          cp "$DEB_ROOT/usr/share/applications/magpie-browser.desktop" "$APPDIR/magpie-browser.desktop"
-          sed -i 's|Exec=/usr/bin/magpie-browser|Exec=magpie-app|g' "$APPDIR/magpie-browser.desktop"
+          cp target/release/weasel-app "$APPDIR/usr/bin/weasel-app"
+          chmod 755 "$APPDIR/usr/bin/weasel-app"
+          cp ui/src/assets/logo.svg "$APPDIR/weasel-browser.svg"
+          rsvg-convert -w 256 -h 256 ui/src/assets/logo.svg -o "$APPDIR/weasel-browser.png"
+          cp "$APPDIR/weasel-browser.png" "$APPDIR/.DirIcon"
+          cp "$DEB_ROOT/usr/share/applications/weasel-browser.desktop" "$APPDIR/weasel-browser.desktop"
+          sed -i 's|Exec=/usr/bin/weasel-browser|Exec=weasel-app|g' "$APPDIR/weasel-browser.desktop"
           cat > "$APPDIR/AppRun" << 'EOF'
           #!/usr/bin/env sh
           HERE="$(dirname "$(readlink -f "$0")")"
           export LD_LIBRARY_PATH="$HERE/usr/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           # AppImages are mounted nosuid, so chrome-sandbox cannot be setuid root.
           # Fall back to --no-sandbox on restricted kernels (Ubuntu 24.04+, hardened Debian, root).
-          NEED_NO_SANDBOX="${MAGPIE_NO_SANDBOX:-0}"
+          NEED_NO_SANDBOX="${WEASEL_NO_SANDBOX:-0}"
           if [ "$NEED_NO_SANDBOX" != "1" ]; then
             if [ "$(id -u)" = "0" ]; then
               NEED_NO_SANDBOX=1
@@ -270,28 +270,28 @@ jobs:
             fi
           fi
           if [ "$NEED_NO_SANDBOX" = "1" ]; then
-            export MAGPIE_NO_SANDBOX=1
-            exec "$HERE/usr/bin/magpie-app" --no-sandbox --no-zygote "$@"
+            export WEASEL_NO_SANDBOX=1
+            exec "$HERE/usr/bin/weasel-app" --no-sandbox --no-zygote "$@"
           fi
-          exec "$HERE/usr/bin/magpie-app" "$@"
+          exec "$HERE/usr/bin/weasel-app" "$@"
           EOF
           chmod 755 "$APPDIR/AppRun"
           curl -fL "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" -o "$RUNNER_TEMP/appimagetool"
           chmod +x "$RUNNER_TEMP/appimagetool"
-          ARCH=x86_64 "$RUNNER_TEMP/appimagetool" --appimage-extract-and-run "$APPDIR" "release-linux/Magpie-Browser-${VERSION}-x86_64.AppImage"
+          ARCH=x86_64 "$RUNNER_TEMP/appimagetool" --appimage-extract-and-run "$APPDIR" "release-linux/Weasel-Browser-${VERSION}-x86_64.AppImage"
 
           # --- 4. Build portable .tar.gz + SHA-256 / size for Flathub extra-data ---
-          TAR_OUT="release-linux/Magpie-Browser-${VERSION}-linux-x86_64.tar.gz"
-          tar -czf "$TAR_OUT" -C "$DEB_ROOT/opt/magpie-browser" .
+          TAR_OUT="release-linux/Weasel-Browser-${VERSION}-linux-x86_64.tar.gz"
+          tar -czf "$TAR_OUT" -C "$DEB_ROOT/opt/weasel-browser" .
           TAR_SHA256="$(sha256sum "$TAR_OUT" | awk '{print $1}')"
           TAR_SIZE="$(stat -c%s "$TAR_OUT")"
-          cat > "release-linux/Magpie-Browser-${VERSION}-flathub-info.txt" << EOF
-          url: https://github.com/keqingexe/Magpie-Browser/releases/download/v${VERSION}/Magpie-Browser-${VERSION}-linux-x86_64.tar.gz
+          cat > "release-linux/Weasel-Browser-${VERSION}-flathub-info.txt" << EOF
+          url: https://github.com/keqingexe/Weasel-Browser/releases/download/v${VERSION}/Weasel-Browser-${VERSION}-linux-x86_64.tar.gz
           sha256: ${TAR_SHA256}
           size: ${TAR_SIZE}
           EOF
 
-          # --- 5. Generate SHA256SUMS.txt for all release artifacts (verified by magpie-updater) ---
+          # --- 5. Generate SHA256SUMS.txt for all release artifacts (verified by weasel-updater) ---
           (cd release-linux && sha256sum *.AppImage *.deb *.rpm *.tar.gz > SHA256SUMS.txt)
 
       - name: Publish Linux Assets directly to GitHub Release (0 Artifact quota)

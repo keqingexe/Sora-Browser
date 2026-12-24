@@ -28,21 +28,21 @@ import { useTranslation } from '../i18n/LanguageContext';
 import developerAvatar from '../assets/developer-avatar.jpg';
 import { SUPPORTED_LANGUAGES, type LanguagePreference } from '../i18n/translations';
 import {
-  magpieIpc,
+  weaselIpc,
   type NotificationPermissionEntry,
   type UpdateProgressInfo,
   type UpdateStatusInfo,
-} from '../ipc/magpieBridge';
+} from '../ipc/weaselBridge';
 import type {
   CertificateSummary,
   SearchEngineId,
   SleepTimeoutOption,
   ThemeId,
-  MagpieSettings,
+  WeaselSettings,
 } from '../types/browser';
 
 interface SettingsViewProps {
-  settings: MagpieSettings;
+  settings: WeaselSettings;
   isDefaultBrowser: boolean;
   certificates: CertificateSummary | null;
   notificationPermissions: NotificationPermissionEntry[];
@@ -53,7 +53,7 @@ interface SettingsViewProps {
     error?: string;
     timestamp: number;
   } | null;
-  onUpdateSettings: (patch: Partial<MagpieSettings>) => void;
+  onUpdateSettings: (patch: Partial<WeaselSettings>) => void;
   onSetDefaultBrowser: () => void;
   onImportCookies: () => void;
   onRequestNotificationPermissions: () => void;
@@ -315,14 +315,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [copiedPwId, setCopiedPwId] = useState<string | null>(null);
 
   useEffect(() => {
-    magpieIpc
+    weaselIpc
       .request<{ installed?: boolean }>({ domain: 'settings', payload: { action: 'checkWidevine' } })
       .then((res) => {
         if (res && typeof res.installed === 'boolean') {
           setWidevineInstalled(res.installed);
         }
       });
-    magpieIpc
+    weaselIpc
       .request<{
         passwords?: Array<{ id: string; origin: string; username: string; password: string }>;
       }>({ domain: 'password', payload: { action: 'list' } })
@@ -331,7 +331,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           setVaultItems(res.passwords);
         }
       });
-    magpieIpc
+    weaselIpc
       .request<{
         browsers?: Array<{
           id: string;
@@ -358,7 +358,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setClearingCookies(true);
     setBrowserImportMsg(null);
     try {
-      await magpieIpc.request({ domain: 'settings', payload: { action: 'clearCookies' } });
+      await weaselIpc.request({ domain: 'settings', payload: { action: 'clearCookies' } });
       setBrowserImportMsg(`✓ ${t('cookiesClearedMsg')}`);
     } finally {
       setClearingCookies(false);
@@ -370,7 +370,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setImportingBrowser(true);
     setBrowserImportMsg(null);
     try {
-      const res = await magpieIpc.request<{
+      const res = await weaselIpc.request<{
         browserName?: string;
         bookmarksImported?: number;
         historyImported?: number;
@@ -384,10 +384,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       if (res) {
         if (Array.isArray(res.bookmarks) && res.bookmarks.length > 0) {
           window.dispatchEvent(
-            new CustomEvent('magpie-bookmarks-imported', { detail: res.bookmarks })
+            new CustomEvent('weasel-bookmarks-imported', { detail: res.bookmarks })
           );
         }
-        const pwRes = await magpieIpc.request<{
+        const pwRes = await weaselIpc.request<{
           passwords?: Array<{ id: string; origin: string; username: string; password: string }>;
         }>({ domain: 'password', payload: { action: 'list' } });
         if (pwRes && Array.isArray(pwRes.passwords)) {
@@ -414,7 +414,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleInstallWidevine = async () => {
-    const res = await magpieIpc.request<{ installed?: boolean; message?: string }>({
+    const res = await weaselIpc.request<{ installed?: boolean; message?: string }>({
       domain: 'settings',
       payload: { action: 'installWidevine' },
     });
@@ -426,7 +426,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleSavePassword = async () => {
     if (!vaultOrigin.trim() || !vaultUser.trim() || !vaultPass) return;
-    const res = await magpieIpc.request<{
+    const res = await weaselIpc.request<{
       passwords?: Array<{ id: string; origin: string; username: string; password: string }>;
     }>({
       domain: 'password',
@@ -446,7 +446,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleDeletePassword = async (id: string) => {
-    const res = await magpieIpc.request<{
+    const res = await weaselIpc.request<{
       passwords?: Array<{ id: string; origin: string; username: string; password: string }>;
     }>({
       domain: 'password',
@@ -512,16 +512,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <motion.div
-      key="magpie-settings-page"
+      key="weasel-settings-page"
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      className="magpie-radial-bg h-full overflow-y-auto p-6 sm:p-10 text-[var(--v-text)]"
+      className="weasel-radial-bg h-full overflow-y-auto p-6 sm:p-10 text-[var(--v-text)]"
     >
       <div className="mx-auto max-w-3xl space-y-8 pb-12">
         {/* Header */}
         <div className="border-b border-white/10 pb-5">
           <span className="font-mono text-[11px] tracking-[0.16em] text-[var(--v-accent-to)]">
-            magpie://settings
+            weasel://settings
           </span>
           <h1 className="mt-1.5 font-serif text-3xl font-medium text-[var(--v-text)]">
             {t('settingsCenterTitle')}
@@ -657,7 +657,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="button"
                 onClick={() => wallpaperInputRef.current?.click()}
-                className="magpie-accent-gradient inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold shadow transition-opacity hover:opacity-90"
+                className="weasel-accent-gradient inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold shadow transition-opacity hover:opacity-90"
               >
                 <ImageIcon className="h-3.5 w-3.5" />
                 {t('chooseWallpaperBtn')}
@@ -735,7 +735,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   type="button"
                   onClick={onSetDefaultBrowser}
-                  className="magpie-accent-gradient rounded-xl px-4 py-2 text-xs font-semibold shadow-md transition-opacity hover:opacity-90"
+                  className="weasel-accent-gradient rounded-xl px-4 py-2 text-xs font-semibold shadow-md transition-opacity hover:opacity-90"
                 >
                   {t('makeDefaultBrowser')}
                 </button>
@@ -990,7 +990,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }
                     if (items.length > 0) {
                       window.dispatchEvent(
-                        new CustomEvent('magpie-bookmarks-imported', { detail: items })
+                        new CustomEvent('weasel-bookmarks-imported', { detail: items })
                       );
                       setBrowserImportMsg(`${items.length} ${t('bookmarksImportedDone')}`);
                     } else {
@@ -1055,7 +1055,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       const username = cols[userIdx] || '';
                       const password = cols[passIdx] || '';
                       if (!url || !password) continue;
-                      const res = await magpieIpc.request<{
+                      const res = await weaselIpc.request<{
                         passwords?: Array<{ id: string; origin: string; username: string; password: string }>;
                       }>({
                         domain: 'password',
@@ -1102,7 +1102,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       type="button"
                       disabled={importingBrowser || !selectedBrowserId}
                       onClick={handleOneClickBrowserImport}
-                      className="magpie-accent-gradient inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold shadow-md transition-opacity hover:opacity-90 disabled:opacity-50"
+                      className="weasel-accent-gradient inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold shadow-md transition-opacity hover:opacity-90 disabled:opacity-50"
                     >
                       <Upload className="h-3.5 w-3.5" />
                       {importingBrowser ? '...' : t('importBackup')} (Yer İmleri · Geçmiş · Çerezler · Şifreler)
@@ -1118,7 +1118,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => window.dispatchEvent(new CustomEvent('magpie-open-task-manager'))}
+                      onClick={() => window.dispatchEvent(new CustomEvent('weasel-open-task-manager'))}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3 py-2 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
                     >
                       <Cpu className="h-3.5 w-3.5 text-[#34D399]" />
@@ -1148,7 +1148,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {detectedBrowsers.length === 0 && (
                   <button
                     type="button"
-                    onClick={() => window.dispatchEvent(new CustomEvent('magpie-open-task-manager'))}
+                    onClick={() => window.dispatchEvent(new CustomEvent('weasel-open-task-manager'))}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
                   >
                     <Cpu className="h-3.5 w-3.5 text-[#34D399]" />
@@ -1307,7 +1307,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="text-sm font-medium text-[var(--v-text)]">
-                    {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.5.2'})
+                    {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.5.3'})
                   </div>
                   <div className={`text-xs ${updateStatus?.error ? 'text-[#FF9966]' : 'text-[var(--v-muted)]'}`}>
                     {updateProgress
@@ -1340,7 +1340,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       type="button"
                       disabled={Boolean(updateProgress)}
                       onClick={onInstallUpdate}
-                      className="magpie-accent-gradient rounded-xl px-4 py-2 text-xs font-semibold tabular-nums shadow-md transition-opacity hover:opacity-90 disabled:opacity-80"
+                      className="weasel-accent-gradient rounded-xl px-4 py-2 text-xs font-semibold tabular-nums shadow-md transition-opacity hover:opacity-90 disabled:opacity-80"
                     >
                       {updateProgress
                         ? `${updateProgress.percent}%`
@@ -1352,7 +1352,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               {updateProgress && (
                 <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
                   <div
-                    className="magpie-accent-gradient h-full rounded-full transition-[width] duration-200"
+                    className="weasel-accent-gradient h-full rounded-full transition-[width] duration-200"
                     style={{ width: `${Math.min(100, Math.max(2, updateProgress.percent))}%` }}
                   />
                 </div>
@@ -1417,7 +1417,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="button"
               onClick={onOpenDeveloperGithub}
-              className="magpie-accent-gradient inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-lg transition-opacity hover:opacity-90"
+              className="weasel-accent-gradient inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-lg transition-opacity hover:opacity-90"
             >
               <Github className="h-4 w-4" />
               <span>{t('visitGithubProfile')}</span>
@@ -1538,7 +1538,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <button
                     type="button"
                     onClick={onTestNotification}
-                    className="magpie-accent-gradient inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold shadow transition-opacity hover:opacity-90"
+                    className="weasel-accent-gradient inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold shadow transition-opacity hover:opacity-90"
                   >
                     <Volume2 className="h-3.5 w-3.5" />
                     {t('testNotificationBtn')}
@@ -1670,12 +1670,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <button
                     type="button"
                     onClick={() =>
-                      magpieIpc.send({
+                      weaselIpc.send({
                         domain: 'settings',
                         payload: { action: 'importCertificate' },
                       })
                     }
-                    className="magpie-accent-gradient inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold shadow-sm transition-opacity hover:opacity-90"
+                    className="weasel-accent-gradient inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold shadow-sm transition-opacity hover:opacity-90"
                   >
                     <Upload className="h-3.5 w-3.5" />
                     <span>Sertifika Ekle (.crt / .cer / .pem)</span>
@@ -1755,7 +1755,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               type="button"
                               title="Sil"
                               onClick={() =>
-                                magpieIpc.send({
+                                weaselIpc.send({
                                   domain: 'settings',
                                   payload: { action: 'removeCertificate', id: cert.id! },
                                 })

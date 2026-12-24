@@ -1,0 +1,52 @@
+app-id: io.github.keqingexe.WeaselBrowser
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: weasel-browser
+separate-locales: false
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  # Required for GPU acceleration AND WebHID (/dev/hidraw*) mouse/keyboard web drivers (e.g. ATK Hub)
+  - --device=all
+  - --filesystem=xdg-download
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.portal.Desktop
+  - --talk-name=org.freedesktop.ScreenSaver
+  - --own-name=org.mpris.MediaPlayer2.WeaselBrowser
+
+modules:
+  - name: weasel-browser
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 apply_extra /app/bin/apply_extra
+      - install -Dm755 weasel-wrapper.sh /app/bin/weasel-browser
+      - install -Dm644 io.github.keqingexe.WeaselBrowser.desktop /app/share/applications/io.github.keqingexe.WeaselBrowser.desktop
+      - install -Dm644 io.github.keqingexe.WeaselBrowser.metainfo.xml /app/share/metainfo/io.github.keqingexe.WeaselBrowser.metainfo.xml
+      - install -Dm644 logo.png /app/share/icons/hicolor/512x512/apps/io.github.keqingexe.WeaselBrowser.png
+      - install -Dm644 weasel-icon-midnight-coral-256.png /app/share/icons/hicolor/256x256/apps/io.github.keqingexe.WeaselBrowser.png
+    sources:
+      - type: extra-data
+        filename: weasel-browser.tar.gz
+        only-arches:
+          - x86_64
+        # Update URL, sha256 and size from Weasel-Browser-<version>-flathub-info.txt produced by GitHub Actions
+        url: https://github.com/keqingexe/WeaselBrowser/releases/download/v2.0.0/Weasel-Browser-2.0.0-linux-x86_64.tar.gz
+        sha256: ee708d4e0a47f7ed5290f1e08f057c82d1d1a15b5d575676cff40627a5422020
+        size: 453193614
+      - type: file
+        path: apply_extra
+      - type: file
+        path: weasel-wrapper.sh
+      - type: file
+        path: io.github.keqingexe.WeaselBrowser.desktop
+      - type: file
+        path: io.github.keqingexe.WeaselBrowser.metainfo.xml
+      - type: file
+        path: ../../ui/src/assets/logo.png
+      - type: file
+        path: ../../crates/weasel-app/assets/weasel-icon-midnight-coral-256.png

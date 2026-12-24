@@ -68,7 +68,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     if (q) {
       const looksLikeUrl =
         q.includes('.') ||
-        q.startsWith('magpie://') ||
+        q.startsWith('weasel://') ||
         q.startsWith('http') ||
         q.startsWith('file://') ||
         /^localhost(:\d+)?(\/|$)/.test(q) ||
@@ -118,25 +118,25 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'cmd-extensions',
         group: 'Komutlar',
         label: 'Chrome Eklentileri',
-        sublabel: 'magpie://extensions',
+        sublabel: 'weasel://extensions',
         icon: <Puzzle className="h-3.5 w-3.5 text-[var(--v-muted)]" />,
-        action: () => onNavigate('magpie://extensions'),
+        action: () => onNavigate('weasel://extensions'),
       },
       {
         id: 'cmd-settings',
         group: 'Komutlar',
         label: 'Ayarlar',
-        sublabel: 'magpie://settings',
+        sublabel: 'weasel://settings',
         icon: <Settings className="h-3.5 w-3.5 text-[var(--v-muted)]" />,
-        action: () => onNavigate('magpie://settings'),
+        action: () => onNavigate('weasel://settings'),
       },
       {
         id: 'cmd-about',
         group: 'Komutlar',
-        label: 'Magpie Hakkında & Lisanslar',
-        sublabel: 'magpie://about',
+        label: 'Weasel Hakkında & Lisanslar',
+        sublabel: 'weasel://about',
         icon: <Compass className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />,
-        action: () => onNavigate('magpie://about'),
+        action: () => onNavigate('weasel://about'),
       },
     ];
 
@@ -239,7 +239,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: -8 }}
             transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-            className="magpie-glass relative z-10 w-full max-w-xl overflow-hidden rounded-2xl border border-white/[0.08] shadow-[0_24px_70px_-16px_rgba(0,0,0,0.85)]"
+            className="weasel-glass relative z-10 w-full max-w-xl overflow-hidden rounded-2xl border border-white/[0.08] shadow-[0_24px_70px_-16px_rgba(0,0,0,0.85)]"
           >
             {/* Input Row */}
             <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3.5">

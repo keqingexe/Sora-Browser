@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { useSettings } from '../hooks/useSettings';
 import { useTranslation } from '../i18n/LanguageContext';
-import { magpieIpc, type HidChooserOpenHostEvent } from '../ipc/magpieBridge';
+import { weaselIpc, type HidChooserOpenHostEvent } from '../ipc/weaselBridge';
 import type { DownloadEntry } from '../types/browser';
 import { HidChooserPopover } from './HidChooserPopover';
 
@@ -111,9 +111,9 @@ interface FloatingPopoverAppProps {
 
 declare global {
   interface Window {
-    __MAGPIE_POPOVER_SWITCH__?: (nextKind: PopoverKind) => void;
-    __MAGPIE_POPOVER_HIDE__?: () => void;
-    __MAGPIE_OMNIBOX_UPDATE__?: (nextState: OmniboxPopoverState) => void;
+    __WEASEL_POPOVER_SWITCH__?: (nextKind: PopoverKind) => void;
+    __WEASEL_POPOVER_HIDE__?: () => void;
+    __WEASEL_OMNIBOX_UPDATE__?: (nextState: OmniboxPopoverState) => void;
   }
 }
 
@@ -160,7 +160,7 @@ const PopHeader: React.FC<{
 }> = ({ icon, title, subtitle, onClose, closeLabel }) => (
   <div className="flex items-center justify-between gap-3 px-4 pb-3 pt-3.5">
     <div className="flex min-w-0 items-center gap-3">
-      <div className="magpie-accent-gradient flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] shadow-[0_6px_16px_-4px_var(--v-accent-glow)]">
+      <div className="weasel-accent-gradient flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] shadow-[0_6px_16px_-4px_var(--v-accent-glow)]">
         {icon}
       </div>
       <div className="min-w-0 leading-tight">
@@ -221,10 +221,10 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
 
   const loadState = useCallback(async () => {
     try {
-      const token = (window as unknown as { __MAGPIE_IPC_TOKEN__?: string }).__MAGPIE_IPC_TOKEN__ || '';
+      const token = (window as unknown as { __WEASEL_IPC_TOKEN__?: string }).__WEASEL_IPC_TOKEN__ || '';
       const res = await fetch('/api/popover-state', {
         cache: 'no-store',
-        headers: { 'X-Magpie-Token': token },
+        headers: { 'X-Weasel-Token': token },
       });
       const json = await res.json();
       if (!json) return;
@@ -277,16 +277,16 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
   }, []);
 
   useEffect(() => {
-    window.__MAGPIE_POPOVER_SWITCH__ = (nextKind: PopoverKind) => {
+    window.__WEASEL_POPOVER_SWITCH__ = (nextKind: PopoverKind) => {
       setKind(nextKind);
       setIsVisible(true);
       setAnimKey((k) => k + 1);
       void loadState();
     };
-    window.__MAGPIE_POPOVER_HIDE__ = () => {
+    window.__WEASEL_POPOVER_HIDE__ = () => {
       setIsVisible(false);
     };
-    window.__MAGPIE_OMNIBOX_UPDATE__ = (nextState: OmniboxPopoverState) => {
+    window.__WEASEL_OMNIBOX_UPDATE__ = (nextState: OmniboxPopoverState) => {
       if (!nextState) return;
       setKind('omnibox');
       setIsVisible(true);
@@ -296,9 +296,9 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
       });
     };
     return () => {
-      delete window.__MAGPIE_POPOVER_SWITCH__;
-      delete window.__MAGPIE_POPOVER_HIDE__;
-      delete window.__MAGPIE_OMNIBOX_UPDATE__;
+      delete window.__WEASEL_POPOVER_SWITCH__;
+      delete window.__WEASEL_POPOVER_HIDE__;
+      delete window.__WEASEL_OMNIBOX_UPDATE__;
     };
   }, [loadState]);
 
@@ -312,15 +312,15 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
 
   const closeCurrent = useCallback(() => {
     if (kind === 'hid' && hidRequest) {
-      magpieIpc.send({ domain: 'device', payload: { action: 'cancel', request_id: hidRequest.requestId } });
+      weaselIpc.send({ domain: 'device', payload: { action: 'cancel', request_id: hidRequest.requestId } });
     } else if (kind === 'media') {
-      magpieIpc.send({ domain: 'window', payload: { action: 'closeMediaPopover' } });
+      weaselIpc.send({ domain: 'window', payload: { action: 'closeMediaPopover' } });
     } else if (kind === 'password') {
-      magpieIpc.send({ domain: 'window', payload: { action: 'closePasswordPopover' } });
+      weaselIpc.send({ domain: 'window', payload: { action: 'closePasswordPopover' } });
     } else if (kind === 'omnibox') {
-      magpieIpc.send({ domain: 'window', payload: { action: 'setOmniboxPopover', open: false } });
+      weaselIpc.send({ domain: 'window', payload: { action: 'setOmniboxPopover', open: false } });
     } else {
-      magpieIpc.send({ domain: 'window', payload: { action: 'closeDownloadsPopover' } });
+      weaselIpc.send({ domain: 'window', payload: { action: 'closeDownloadsPopover' } });
     }
   }, [kind, hidRequest]);
 
@@ -333,7 +333,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
   }, [closeCurrent]);
 
   const shellClass =
-    'magpie-pop flex h-screen w-screen flex-col overflow-hidden rounded-[14px] text-[var(--v-text)]';
+    'weasel-pop flex h-screen w-screen flex-col overflow-hidden rounded-[14px] text-[var(--v-text)]';
 
   if (!isVisible) {
     return null;
@@ -361,7 +361,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() =>
-                    magpieIpc.send({
+                    weaselIpc.send({
                       domain: 'window',
                       payload: { action: 'omniboxPopoverSelect', value: item.value },
                     })
@@ -396,7 +396,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() =>
-                        magpieIpc.send({
+                        weaselIpc.send({
                           domain: 'window',
                           payload: {
                             action: 'omniboxPopoverRemoveHistory',
@@ -427,7 +427,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
     const compactHeader = (titleText: string) => (
       <div className="flex items-center justify-between gap-2 px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
-          <div className="magpie-accent-gradient flex h-7 w-7 shrink-0 items-center justify-center rounded-lg shadow-[0_4px_12px_-3px_var(--v-accent-glow)]">
+          <div className="weasel-accent-gradient flex h-7 w-7 shrink-0 items-center justify-center rounded-lg shadow-[0_4px_12px_-3px_var(--v-accent-glow)]">
             <KeyRound className="h-3.5 w-3.5 text-white" />
           </div>
           <div className="min-w-0 leading-tight">
@@ -499,7 +499,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                 disabled={!chosen}
                 onClick={() => {
                   if (!chosen || !pwPrompt) return;
-                  magpieIpc.send({
+                  weaselIpc.send({
                     domain: 'password',
                     payload: {
                       action: 'fill',
@@ -509,7 +509,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                     },
                   });
                 }}
-                className="magpie-accent-gradient rounded-lg px-3 py-1 text-[11px] font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40"
+                className="weasel-accent-gradient rounded-lg px-3 py-1 text-[11px] font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40"
               >
                 {t('autofillBtn')}
               </button>
@@ -567,7 +567,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
               disabled={!pwPassInput || !domain}
               onClick={async () => {
                 if (!pwPassInput || !domain) return;
-                await magpieIpc.request({
+                await weaselIpc.request({
                   domain: 'password',
                   payload: {
                     action: 'save',
@@ -579,7 +579,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                 setPwSavedDone(true);
                 setTimeout(() => closeCurrent(), 350);
               }}
-              className="magpie-accent-gradient inline-flex items-center gap-1 rounded-lg px-3 py-1 text-[11px] font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40"
+              className="weasel-accent-gradient inline-flex items-center gap-1 rounded-lg px-3 py-1 text-[11px] font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40"
             >
               {pwSavedDone ? (
                 <>
@@ -610,10 +610,10 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
           standalone
           request={hidRequest}
           onSelect={(requestId, deviceId) =>
-            magpieIpc.send({ domain: 'device', payload: { action: 'select', request_id: requestId, device_id: deviceId } })
+            weaselIpc.send({ domain: 'device', payload: { action: 'select', request_id: requestId, device_id: deviceId } })
           }
           onCancel={(requestId) =>
-            magpieIpc.send({ domain: 'device', payload: { action: 'cancel', request_id: requestId } })
+            weaselIpc.send({ domain: 'device', payload: { action: 'cancel', request_id: requestId } })
           }
         />
       </motion.div>
@@ -709,12 +709,12 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                     {(running || paused) && (
                       <div className="relative mt-1.5 h-[5px] w-full overflow-hidden rounded-full bg-white/[0.08]">
                         <motion.div
-                          className="magpie-accent-gradient relative h-full overflow-hidden rounded-full"
+                          className="weasel-accent-gradient relative h-full overflow-hidden rounded-full"
                           animate={{ width: `${Math.max(pct, 3)}%` }}
                           transition={{ duration: 0.35, ease: 'easeOut' }}
                         >
                           {running && (
-                            <span className="magpie-shimmer absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/45 to-transparent" />
+                            <span className="weasel-shimmer absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/45 to-transparent" />
                           )}
                         </motion.div>
                       </div>
@@ -751,8 +751,8 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                           title={paused ? t('resume') : t('pause')}
                           onClick={() =>
                             paused
-                              ? magpieIpc.send({ domain: 'download', payload: { action: 'resume', download_id: dl.id } })
-                              : magpieIpc.send({ domain: 'download', payload: { action: 'pause', download_id: dl.id } })
+                              ? weaselIpc.send({ domain: 'download', payload: { action: 'resume', download_id: dl.id } })
+                              : weaselIpc.send({ domain: 'download', payload: { action: 'pause', download_id: dl.id } })
                           }
                           className="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.06] text-[var(--v-text)] transition-all hover:bg-white/[0.14] active:scale-90"
                         >
@@ -762,7 +762,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                           type="button"
                           title={t('cancel')}
                           onClick={() =>
-                            magpieIpc.send({ domain: 'download', payload: { action: 'cancel', download_id: dl.id } })
+                            weaselIpc.send({ domain: 'download', payload: { action: 'cancel', download_id: dl.id } })
                           }
                           className="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.06] text-[var(--v-muted)] transition-all hover:bg-rose-500/20 hover:text-rose-300 active:scale-90"
                         >
@@ -775,7 +775,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                         type="button"
                         title={t('showInFolder')}
                         onClick={() =>
-                          magpieIpc.send({ domain: 'download', payload: { action: 'revealInFolder', download_id: dl.id } })
+                          weaselIpc.send({ domain: 'download', payload: { action: 'revealInFolder', download_id: dl.id } })
                         }
                         className="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.06] text-[var(--v-accent-to)] opacity-70 transition-all hover:bg-white/[0.14] hover:opacity-100 group-hover:opacity-100 active:scale-90"
                       >
@@ -796,7 +796,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
   const host = hostOf(mediaUrl);
   const fillPct = (volumeBoost / 400) * 100;
   const sendBoost = (gain: number, bass: boolean) =>
-    magpieIpc.send({
+    weaselIpc.send({
       domain: 'media',
       payload: { action: 'setVolumeBoost', tab_id: mediaTabId, gain_percent: gain, bass_boost: bass },
     });
@@ -827,7 +827,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
       onClick: () => {
         const next = !muted;
         setMuted(next);
-        magpieIpc.send({ domain: 'media', payload: { action: 'setMuted', tab_id: mediaTabId, muted: next } });
+        weaselIpc.send({ domain: 'media', payload: { action: 'setMuted', tab_id: mediaTabId, muted: next } });
       },
     },
     {
@@ -838,7 +838,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
       onClick: () => {
         const next = !audioOnly;
         setAudioOnly(next);
-        magpieIpc.send({ domain: 'media', payload: { action: 'setAudioOnly', tab_id: mediaTabId, enabled: next } });
+        weaselIpc.send({ domain: 'media', payload: { action: 'setAudioOnly', tab_id: mediaTabId, enabled: next } });
       },
     },
     {
@@ -846,7 +846,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
       label: 'PiP',
       Icon: PictureInPicture2,
       active: false,
-      onClick: () => magpieIpc.send({ domain: 'media', payload: { action: 'togglePip', tab_id: mediaTabId } }),
+      onClick: () => weaselIpc.send({ domain: 'media', payload: { action: 'togglePip', tab_id: mediaTabId } }),
     },
   ];
 
@@ -877,7 +877,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
 
       <div className="flex flex-1 flex-col gap-2.5 px-3.5 pb-3">
         {/* Volume booster */}
-        <div className="magpie-pop-tile rounded-xl px-3 pb-3 pt-2.5">
+        <div className="weasel-pop-tile rounded-xl px-3 pb-3 pt-2.5">
           <div className="mb-2.5 flex items-center justify-between">
             <span className="text-[11.5px] font-medium text-[var(--v-muted)]">{t('volumeBooster')}</span>
             <div className="flex items-center gap-1.5">
@@ -894,7 +894,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                   <RotateCcw className="h-3 w-3" />
                 </button>
               )}
-              <span className="magpie-accent-gradient rounded-full px-2 py-[1px] font-mono text-[11px] font-bold tabular-nums">
+              <span className="weasel-accent-gradient rounded-full px-2 py-[1px] font-mono text-[11px] font-bold tabular-nums">
                 {volumeBoost}%
               </span>
             </div>
@@ -911,7 +911,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
               setVolumeBoost(v);
               sendBoost(v, bassBoost);
             }}
-            className="magpie-range"
+            className="weasel-range"
           />
           <div className="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--v-muted)]/60">
             <span>0</span>
@@ -931,7 +931,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
               data-active={active}
               onClick={onClick}
               title={label}
-              className="magpie-pop-tile flex flex-col items-center justify-center gap-1.5 rounded-xl px-1 py-2.5"
+              className="weasel-pop-tile flex flex-col items-center justify-center gap-1.5 rounded-xl px-1 py-2.5"
             >
               <Icon className={`h-4 w-4 ${active ? 'text-[var(--v-accent-to)]' : 'text-[var(--v-text)]/80'}`} />
               <span
@@ -943,8 +943,8 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
           ))}
         </div>
 
-        {/* Magpie Audio Studio 2.0 — 5-Band Real-Time Equalizer */}
-        <div className="magpie-pop-tile rounded-xl px-3 py-2.5">
+        {/* Weasel Audio Studio 2.0 — 5-Band Real-Time Equalizer */}
+        <div className="weasel-pop-tile rounded-xl px-3 py-2.5">
           <div className="mb-2 flex items-center justify-between gap-1">
             <span className="text-[11px] font-medium text-[var(--v-muted)]">Studio EQ (5 Bant)</span>
             <div className="flex items-center gap-1">
@@ -970,14 +970,14 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                     ];
                     setEqPreset(p.id);
                     setEqBands(next);
-                    magpieIpc.send({
+                    weaselIpc.send({
                       domain: 'media',
                       payload: { action: 'setEqualizer', tab_id: mediaTabId, bands: next, preset: p.id },
                     });
                   }}
                   className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-medium transition-colors ${
                     eqPreset === p.id
-                      ? 'magpie-accent-gradient'
+                      ? 'weasel-accent-gradient'
                       : 'bg-white/[0.06] text-[var(--v-muted)] hover:bg-white/[0.12] hover:text-[var(--v-text)]'
                   }`}
                 >
@@ -1013,7 +1013,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                       next[idx] = Number(e.target.value);
                       setEqBands(next);
                       setEqPreset('custom');
-                      magpieIpc.send({
+                      weaselIpc.send({
                         domain: 'media',
                         payload: { action: 'setEqualizer', tab_id: mediaTabId, bands: next, preset: 'custom' },
                       });
@@ -1032,7 +1032,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
           <button
             type="button"
             onClick={() =>
-              magpieIpc.send({ domain: 'media', payload: { action: 'transport', tab_id: mediaTabId, control: 'previous' } })
+              weaselIpc.send({ domain: 'media', payload: { action: 'transport', tab_id: mediaTabId, control: 'previous' } })
             }
             className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--v-text)]/85 transition-all hover:bg-white/[0.08] hover:text-[var(--v-text)] active:scale-90"
           >
@@ -1041,16 +1041,16 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
           <button
             type="button"
             onClick={() =>
-              magpieIpc.send({ domain: 'media', payload: { action: 'transport', tab_id: mediaTabId, control: 'playPause' } })
+              weaselIpc.send({ domain: 'media', payload: { action: 'transport', tab_id: mediaTabId, control: 'playPause' } })
             }
-            className="magpie-accent-gradient flex h-11 w-11 items-center justify-center rounded-full shadow-[0_8px_22px_-6px_var(--v-accent-glow)] ring-4 ring-[var(--v-accent-soft)] transition-transform hover:scale-105 active:scale-95"
+            className="weasel-accent-gradient flex h-11 w-11 items-center justify-center rounded-full shadow-[0_8px_22px_-6px_var(--v-accent-glow)] ring-4 ring-[var(--v-accent-soft)] transition-transform hover:scale-105 active:scale-95"
           >
             <Play className="ml-0.5 h-4 w-4" fill="currentColor" />
           </button>
           <button
             type="button"
             onClick={() =>
-              magpieIpc.send({ domain: 'media', payload: { action: 'transport', tab_id: mediaTabId, control: 'next' } })
+              weaselIpc.send({ domain: 'media', payload: { action: 'transport', tab_id: mediaTabId, control: 'next' } })
             }
             className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--v-text)]/85 transition-all hover:bg-white/[0.08] hover:text-[var(--v-text)] active:scale-90"
           >

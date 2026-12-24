@@ -60,7 +60,7 @@ export const ControlBar: React.FC<ControlBarProps> = ({
   const [inputValue, setInputValue] = useState(activeTab.url);
 
   useEffect(() => {
-    setInputValue(activeTab.url === 'magpie://newtab' ? '' : activeTab.url);
+    setInputValue(activeTab.url === 'weasel://newtab' ? '' : activeTab.url);
   }, [activeTab.id, activeTab.url]);
 
   const canGoBack = activeTab.historyIndex > 0;
@@ -213,7 +213,7 @@ export const ControlBar: React.FC<ControlBarProps> = ({
               animate={{ width: `${Math.min(activeTab.loadProgress, 100)}%`, opacity: 1 }}
               exit={{ opacity: 0, transition: { duration: 0.25 } }}
               transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-              className="h-full magpie-accent-gradient"
+              className="h-full weasel-accent-gradient"
             />
           )}
         </AnimatePresence>

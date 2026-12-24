@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Clock, Globe, Pin, PinOff, Search, Trash2, X } from 'lucide-react';
-import { MagpieLogo } from './MagpieLogo';
+import { WeaselLogo } from './WeaselLogo';
 import { SiteFavicon } from './SiteFavicon';
 import { useTranslation } from '../i18n/LanguageContext';
 import type { HistoryEntry, TopSiteItem } from '../types/browser';
@@ -37,7 +37,7 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
 
   const filteredHistory = useMemo(() => {
     const q = query.trim().toLowerCase();
-    // On New Tab under the Magpie logo, ONLY show searched keywords/phrases (never URLs)
+    // On New Tab under the Weasel logo, ONLY show searched keywords/phrases (never URLs)
     const source = history.filter(
       (item) =>
         item.type === 'search' &&
@@ -99,7 +99,7 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
           : undefined
       }
       className={`relative flex h-full w-full flex-col items-center justify-center overflow-y-auto px-6 py-10 text-[var(--v-text)] ${
-        backgroundImage ? '' : 'magpie-radial-bg'
+        backgroundImage ? '' : 'weasel-radial-bg'
       }`}
     >
       {backgroundImage && (
@@ -111,10 +111,10 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
         transition={{ type: 'spring', stiffness: 320, damping: 30 }}
         className="relative z-10 flex w-full max-w-[680px] flex-col items-center"
       >
-        {/* Top Center: Theme-Aware Magpie Emblem + Wide-Tracked MAGPIE Wordmark */}
-        <MagpieLogo size={88} />
+        {/* Top Center: Theme-Aware Weasel Emblem + Wide-Tracked WEASEL Wordmark */}
+        <WeaselLogo size={88} />
         <h1 className="mt-5 font-serif text-3xl font-semibold tracking-[0.34em] text-[var(--v-text)] pl-[0.34em]">
-          MAGPIE
+          WEASEL
         </h1>
 
         {/* Middle: 640px x 52px Crisp Search/URL Bar + Dropdown History */}
@@ -298,7 +298,7 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
                     fallbackClassName="font-serif text-2xl font-semibold bg-transparent text-[var(--v-text)]"
                   />
                   {site.pinned && (
-                    <span className="absolute bottom-2 right-2 h-1.5 w-1.5 rounded-full magpie-accent-gradient" />
+                    <span className="absolute bottom-2 right-2 h-1.5 w-1.5 rounded-full weasel-accent-gradient" />
                   )}
                 </div>
                 <span className="mt-2.5 max-w-[96px] truncate text-[12px] font-medium text-[var(--v-muted)] transition-colors group-hover:text-[var(--v-text)]">

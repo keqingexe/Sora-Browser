@@ -9,7 +9,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { MagpieLogo } from './MagpieLogo';
+import { WeaselLogo } from './WeaselLogo';
 import { SiteFavicon } from './SiteFavicon';
 import type { BrowserTab, WindowState } from '../types/browser';
 
@@ -46,18 +46,18 @@ export const TopTabBar: React.FC<TopTabBarProps> = ({
     <div
       onMouseDown={(e) => {
         if (e.button !== 0) return;
-        if ((e.target as HTMLElement).closest('.magpie-no-drag')) return;
+        if ((e.target as HTMLElement).closest('.weasel-no-drag')) return;
         onStartDrag();
       }}
       onDoubleClick={(e) => {
-        if ((e.target as HTMLElement).closest('.magpie-no-drag')) return;
+        if ((e.target as HTMLElement).closest('.weasel-no-drag')) return;
         onToggleMaximize();
       }}
-      className="magpie-drag-region relative z-30 flex h-[44px] w-full shrink-0 items-center bg-[var(--v-bg)] px-2"
+      className="weasel-drag-region relative z-30 flex h-[44px] w-full shrink-0 items-center bg-[var(--v-bg)] px-2"
     >
-      {/* Far Left: Theme-Aware Magpie Icon */}
-      <div className="magpie-no-drag mr-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg">
-        <MagpieLogo size={22} />
+      {/* Far Left: Theme-Aware Weasel Icon */}
+      <div className="weasel-no-drag mr-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg">
+        <WeaselLogo size={22} />
       </div>
 
       {/* Center: Floating Pill Tabs */}
@@ -74,7 +74,7 @@ export const TopTabBar: React.FC<TopTabBarProps> = ({
               <Reorder.Item
                 key={tab.id}
                 value={tab}
-                className="magpie-no-drag list-none shrink-0"
+                className="weasel-no-drag list-none shrink-0"
               >
                 <div
                   onClick={() => onSelectTab(tab.id)}
@@ -87,7 +87,7 @@ export const TopTabBar: React.FC<TopTabBarProps> = ({
                 >
                   {/* 2px Accent Top Line on Active Tab */}
                   {isActive && (
-                    <span className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] magpie-accent-gradient" />
+                    <span className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] weasel-accent-gradient" />
                   )}
 
                   <SiteFavicon
@@ -147,14 +147,14 @@ export const TopTabBar: React.FC<TopTabBarProps> = ({
           type="button"
           onClick={onNewTab}
           title="Yeni Sekme (Ctrl+T)"
-          className="magpie-no-drag ml-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.06] hover:text-[var(--v-text)]"
+          className="weasel-no-drag ml-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.06] hover:text-[var(--v-text)]"
         >
           <Plus className="h-4 w-4" />
         </button>
       </div>
 
       {/* Far Right: OS Window Controls */}
-      <div className="magpie-no-drag ml-2 flex shrink-0 items-center gap-0.5">
+      <div className="weasel-no-drag ml-2 flex shrink-0 items-center gap-0.5">
         <button
           onClick={onMinimize}
           aria-label="Küçült"

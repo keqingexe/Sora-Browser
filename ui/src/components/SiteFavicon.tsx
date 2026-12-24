@@ -31,7 +31,7 @@ function extractHost(url?: string, hostname?: string): string {
 }
 
 /**
- * Loads a website favicon through Magpie's privacy-preserving same-origin proxy
+ * Loads a website favicon through Weasel's privacy-preserving same-origin proxy
  * (`/api/favicon?host=...`) so strict `img-src 'self'` CSP stays intact with zero
  * third-party (Google/DuckDuckGo) domain leaks, falling back to an initial letter.
  */
@@ -48,7 +48,7 @@ export const SiteFavicon: React.FC<SiteFaviconProps> = ({
 }) => {
   const [failed, setFailed] = useState(false);
 
-  const isInternal = Boolean(url && url.startsWith('magpie://'));
+  const isInternal = Boolean(url && url.startsWith('weasel://'));
   const host = isInternal ? '' : extractHost(url, hostname);
   const canFetch = Boolean(host && host.includes('.') && host !== 'localhost');
 
