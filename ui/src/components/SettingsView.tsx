@@ -1404,7 +1404,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="text-sm font-medium text-[var(--v-text)]">
-                    {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.5.5'})
+                    {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.5.6'})
                   </div>
                   <div className={`text-xs ${updateStatus?.error ? 'text-[#FF9966]' : 'text-[var(--v-muted)]'}`}>
                     {updateProgress

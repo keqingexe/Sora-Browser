@@ -759,6 +759,7 @@ fn sync_cef_layout_and_tabs() {
         glance_overlay: Option<OverlayController>,
         glance_view: Option<BrowserView>,
         popover_overlay: Option<OverlayController>,
+        popover_open: bool,
         tab_views: Vec<(String, BrowserView)>,
         active_tab_id: String,
         is_fullscreen: bool,
@@ -840,7 +841,7 @@ fn sync_cef_layout_and_tabs() {
                     width: 350,
                     height: 318,
                 },
-                "omnibox" => st.popover_bounds.clone(),
+                "omnibox" | "password" => st.popover_bounds.clone(),
                 _ => Rect {
                     x: pop_x,
                     y: 46,
@@ -853,6 +854,7 @@ fn sync_cef_layout_and_tabs() {
         } else {
             HIDDEN_POPOVER_RECT
         };
+        let popover_open = !st.is_fullscreen && st.popover_kind.is_some();
 
         let draggable_regions = if !st.ui_draggable_regions.is_empty() {
             st.ui_draggable_regions.clone()
@@ -880,6 +882,7 @@ fn sync_cef_layout_and_tabs() {
             glance_overlay: st.glance_overlay.clone(),
             glance_view: st.glance_view.clone(),
             popover_overlay: st.popover_overlay.clone(),
+            popover_open,
             tab_views: st
                 .tab_views
                 .iter()
@@ -909,6 +912,9 @@ fn sync_cef_layout_and_tabs() {
         if let Some(ref po) = plan.popover_overlay {
             if !rect_eq(&po.bounds(), &HIDDEN_POPOVER_RECT) {
                 po.set_bounds(Some(&HIDDEN_POPOVER_RECT));
+            }
+            if po.is_visible() != 0 {
+                po.set_visible(0);
             }
         }
         if let Some(ref go) = plan.glance_overlay {
@@ -961,6 +967,8 @@ fn sync_cef_layout_and_tabs() {
         }
     }
 
+    let mut raised_lower_overlay = false;
+
     if let Some(ref co) = plan.content_overlay {
         if plan.should_show_content {
             if !rect_eq(&co.bounds(), &plan.tab_rect) {
@@ -968,6 +976,7 @@ fn sync_cef_layout_and_tabs() {
             }
             if co.is_visible() == 0 {
                 co.set_visible(1);
+                raised_lower_overlay = true;
             }
         } else if co.is_visible() != 0 {
             co.set_visible(0);
@@ -986,6 +995,7 @@ fn sync_cef_layout_and_tabs() {
             }
             if go.is_visible() == 0 {
                 go.set_visible(1);
+                raised_lower_overlay = true;
             }
         } else if go.is_visible() != 0 {
             go.set_visible(0);
@@ -993,11 +1003,25 @@ fn sync_cef_layout_and_tabs() {
     }
 
     if let Some(ref po) = plan.popover_overlay {
-        if !rect_eq(&po.bounds(), &plan.popover_rect) {
-            po.set_bounds(Some(&plan.popover_rect));
-        }
-        if po.is_visible() == 0 {
-            po.set_visible(1);
+        if plan.popover_open {
+            if !rect_eq(&po.bounds(), &plan.popover_rect) {
+                po.set_bounds(Some(&plan.popover_rect));
+            }
+            if po.is_visible() == 0 {
+                po.set_visible(1);
+            } else if raised_lower_overlay {
+                // Re-stack popover strictly above a newly shown content/glance overlay
+                // without touching CefWindow's FillLayout.
+                po.set_visible(0);
+                po.set_visible(1);
+            }
+        } else {
+            if !rect_eq(&po.bounds(), &HIDDEN_POPOVER_RECT) {
+                po.set_bounds(Some(&HIDDEN_POPOVER_RECT));
+            }
+            if po.is_visible() != 0 {
+                po.set_visible(0);
+            }
         }
     }
 }
@@ -1246,10 +1270,14 @@ fn hide_floating_popover() {
         }
     }
     if let Some(po) = po_opt {
-        // Park the overlay off-screen without toggling set_visible(0/1) so omnibox
-        // open/close never steals input focus and CefWindow's FillLayout is never touched.
+        // Hide and park the overlay off-screen (OverlayController is isolated from
+        // CefWindow's FillLayout, so hiding it causes zero flicker and ensures the next
+        // set_visible(1) stacks the popover strictly above content/glance overlays).
         if !rect_eq(&po.bounds(), &HIDDEN_POPOVER_RECT) {
             po.set_bounds(Some(&HIDDEN_POPOVER_RECT));
+        }
+        if po.is_visible() != 0 {
+            po.set_visible(0);
         }
     }
     if let Some(kind) = closed_kind {
@@ -5750,7 +5778,7 @@ wrap_window_delegate! {
                     let po = window.add_overlay_view(Some(&mut pview), DockingMode::CUSTOM, 1);
                     if let Some(ref overlay) = po {
                         overlay.set_bounds(Some(&HIDDEN_POPOVER_RECT));
-                        overlay.set_visible(1);
+                        overlay.set_visible(0);
                     }
                     CEF_STATE.with(|c| {
                         let mut st = c.borrow_mut();
