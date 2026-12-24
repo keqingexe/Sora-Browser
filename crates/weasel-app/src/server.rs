@@ -210,12 +210,23 @@ fn extract_header<'a>(request: &'a str, target_name: &str) -> Option<&'a str> {
     None
 }
 
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    std::hint::black_box(diff) == 0
+}
+
 fn has_valid_ipc_token(request: &str) -> bool {
     let expected = ipc_session_token().as_bytes();
     let Some(val) = extract_header(request, "x-weasel-token") else {
         return false;
     };
-    ring::constant_time::verify_slices_are_equal(val.as_bytes(), expected).is_ok()
+    constant_time_eq(val.as_bytes(), expected)
 }
 
 fn has_valid_loopback_host(request: &str, expected_port: u16) -> bool {
@@ -235,7 +246,7 @@ fn has_valid_ui_bootstrap(path: &str) -> bool {
     let expected = ui_bootstrap_secret().as_bytes();
     for pair in query.split('&') {
         if let Some(val) = pair.strip_prefix("ui_boot=") {
-            if ring::constant_time::verify_slices_are_equal(val.as_bytes(), expected).is_ok() {
+            if constant_time_eq(val.as_bytes(), expected) {
                 return true;
             }
         }

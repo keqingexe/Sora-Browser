@@ -2,6 +2,8 @@
 name = "weasel-app"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Weasel Browser standalone Rust + CEF desktop executable with embedded React UI, frameless OS window, multi-tab isolation, SQLite, adblock, and Web Audio engine"
 
 [[bin]]

@@ -769,6 +769,7 @@ pub fn custom_certs_dir() -> PathBuf {
     dir
 }
 
+#[allow(dead_code)]
 pub fn has_custom_certificates() -> bool {
     let dir = custom_certs_dir();
     fs::read_dir(&dir)

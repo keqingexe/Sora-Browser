@@ -763,6 +763,17 @@ fn fetch_expected_sha256_from_sums(sums_url: &str, target_asset_name: &str) -> O
     None
 }
 
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    std::hint::black_box(diff) == 0
+}
+
 fn compute_file_sha256(path: &Path) -> Result<String, String> {
     use ring::digest::{Context, SHA256};
     use std::io::Read as _;
@@ -929,12 +940,7 @@ where
     let actual_sha256 = compute_file_sha256(&dest_path)?;
     match expected_sha256 {
         Some(expected) => {
-            if ring::constant_time::verify_slices_are_equal(
-                actual_sha256.as_bytes(),
-                expected.as_bytes(),
-            )
-            .is_err()
-            {
+            if !constant_time_eq(actual_sha256.as_bytes(), expected.as_bytes()) {
                 let _ = fs::remove_file(&dest_path);
                 updater_log(&format!(
                     "GÜVENLİK HATASI: SHA-256 uyuşmazlığı! beklenen={expected} bulunan={actual_sha256}"

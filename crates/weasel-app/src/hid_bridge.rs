@@ -132,10 +132,21 @@ pub fn verify_hid_grant(origin: &str, device_id: &str, token: &str) -> Result<St
     let Some(expected) = map.get(&(norm_origin, dev_name.clone())) else {
         return Err("HID device not approved for this origin".to_string());
     };
-    if ring::constant_time::verify_slices_are_equal(expected.as_bytes(), token.as_bytes()).is_err() {
+    if !constant_time_eq(expected.as_bytes(), token.as_bytes()) {
         return Err("Forbidden: invalid WebHID grant token".to_string());
     }
     Ok(dev_name)
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    std::hint::black_box(diff) == 0
 }
 
 pub fn is_hid_device_approved(device_id: &str) -> bool {

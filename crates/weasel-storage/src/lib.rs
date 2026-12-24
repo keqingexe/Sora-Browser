@@ -231,6 +231,17 @@ fn sha256_bytes(data: &[u8]) -> [u8; 32] {
     out
 }
 
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    std::hint::black_box(diff) == 0
+}
+
 fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
     let mut k_block = [0u8; 64];
     if key.len() > 64 {
@@ -431,7 +442,7 @@ fn decrypt_vault_secret(stored: &str) -> String {
         mac_in.extend_from_slice(&nonce);
         mac_in.extend_from_slice(&ct);
         let expected_tag = hmac_sha256(&*mac_key, &mac_in);
-        if ring::constant_time::verify_slices_are_equal(&tag, &expected_tag).is_err() {
+        if !constant_time_eq(&tag, &expected_tag) {
             return String::new();
         }
 
