@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   CheckCircle2,
@@ -34,9 +34,20 @@ import {
 } from '../ipc/soraBridge';
 import { useTranslation } from '../i18n/LanguageContext';
 import { NewTabView } from './NewTabView';
-import { SoraPdfViewer } from './SoraPdfViewer';
-import { SoraDocxViewer } from './SoraDocxViewer';
-import { SoraFileViewer, detectBuiltinFileKind } from './SoraFileViewer';
+import { detectBuiltinFileKind } from './SoraFileViewer';
+
+const SoraPdfViewer = lazy(() =>
+  import('./SoraPdfViewer').then((m) => ({ default: m.SoraPdfViewer }))
+);
+const SoraDocxViewer = lazy(() =>
+  import('./SoraDocxViewer').then((m) => ({ default: m.SoraDocxViewer }))
+);
+const SoraFileViewer = lazy(() =>
+  import('./SoraFileViewer').then((m) => ({ default: m.SoraFileViewer }))
+);
+const SettingsView = lazy(() =>
+  import('./SettingsView').then((m) => ({ default: m.SettingsView }))
+);
 
 function isPdfUrl(url: string): boolean {
   const clean = (url || '').trim().split('?')[0].split('#')[0].toLowerCase();
@@ -47,7 +58,6 @@ function isDocxUrl(url: string): boolean {
   const clean = (url || '').trim().split('?')[0].split('#')[0].toLowerCase();
   return clean.endsWith('.docx');
 }
-import { SettingsView } from './SettingsView';
 
 interface WebViewportProps {
   activeTab: BrowserTab;
@@ -541,64 +551,72 @@ export const WebViewport: React.FC<WebViewportProps> = ({
 
   if (isPdfUrl(activeTab.url)) {
     return (
-      <SoraPdfViewer
-        sourceUrl={activeTab.url}
-        onOpenOtherPdf={(nextUrl) => onNavigate(nextUrl)}
-      />
+      <Suspense fallback={null}>
+        <SoraPdfViewer
+          sourceUrl={activeTab.url}
+          onOpenOtherPdf={(nextUrl) => onNavigate(nextUrl)}
+        />
+      </Suspense>
     );
   }
 
   if (isDocxUrl(activeTab.url)) {
     return (
-      <SoraDocxViewer
-        sourceUrl={activeTab.url}
-        onOpenOtherDoc={(nextUrl) => onNavigate(nextUrl)}
-      />
+      <Suspense fallback={null}>
+        <SoraDocxViewer
+          sourceUrl={activeTab.url}
+          onOpenOtherDoc={(nextUrl) => onNavigate(nextUrl)}
+        />
+      </Suspense>
     );
   }
 
   const builtinFileKind = detectBuiltinFileKind(activeTab.url);
   if (builtinFileKind) {
     return (
-      <SoraFileViewer
-        sourceUrl={activeTab.url}
-        kind={builtinFileKind}
-        onOpenOtherFile={(nextUrl) => onNavigate(nextUrl)}
-      />
+      <Suspense fallback={null}>
+        <SoraFileViewer
+          sourceUrl={activeTab.url}
+          kind={builtinFileKind}
+          onOpenOtherFile={(nextUrl) => onNavigate(nextUrl)}
+        />
+      </Suspense>
     );
   }
 
   if (internalRoute === 'sora://settings') {
     return (
-      <SettingsView
-        settings={settings}
-        isDefaultBrowser={isDefaultBrowser}
-        certificates={certificates}
-        notificationPermissions={notificationPermissions}
-        browsingDataClearedAt={browsingDataClearedAt}
-        cookieImportResult={cookieImportResult}
-        onUpdateSettings={onUpdateSettings}
-        onSetDefaultBrowser={onSetDefaultBrowser}
-        onImportCookies={onImportCookies}
-        onRequestNotificationPermissions={onRequestNotificationPermissions}
-        onSetNotificationPermission={onSetNotificationPermission}
-        onRemoveNotificationPermission={onRemoveNotificationPermission}
-        onTestNotification={onTestNotification}
-        onRequestCertificates={onRequestCertificates}
-        onClearBrowsingData={onClearBrowsingData}
-        onOpenUserDataFolder={onOpenUserDataFolder}
-        onOpenAbout={() => onNavigate('sora://about')}
-        onOpenDeveloperGithub={onOpenDeveloperGithub}
-        onOpenDeveloperInstagram={onOpenDeveloperInstagram}
-        updateStatus={updateStatus}
-        updateProgress={updateProgress}
-        backupMessage={backupMessage}
-        onExportBackup={onExportBackup}
-        onImportBackup={onImportBackup}
-        onOpenDevicePicker={onOpenDevicePicker}
-        onCheckUpdates={onCheckUpdates}
-        onInstallUpdate={onInstallUpdate}
-      />
+      <Suspense fallback={null}>
+        <SettingsView
+          settings={settings}
+          isDefaultBrowser={isDefaultBrowser}
+          certificates={certificates}
+          notificationPermissions={notificationPermissions}
+          browsingDataClearedAt={browsingDataClearedAt}
+          cookieImportResult={cookieImportResult}
+          onUpdateSettings={onUpdateSettings}
+          onSetDefaultBrowser={onSetDefaultBrowser}
+          onImportCookies={onImportCookies}
+          onRequestNotificationPermissions={onRequestNotificationPermissions}
+          onSetNotificationPermission={onSetNotificationPermission}
+          onRemoveNotificationPermission={onRemoveNotificationPermission}
+          onTestNotification={onTestNotification}
+          onRequestCertificates={onRequestCertificates}
+          onClearBrowsingData={onClearBrowsingData}
+          onOpenUserDataFolder={onOpenUserDataFolder}
+          onOpenAbout={() => onNavigate('sora://about')}
+          onOpenDeveloperGithub={onOpenDeveloperGithub}
+          onOpenDeveloperInstagram={onOpenDeveloperInstagram}
+          updateStatus={updateStatus}
+          updateProgress={updateProgress}
+          backupMessage={backupMessage}
+          onExportBackup={onExportBackup}
+          onImportBackup={onImportBackup}
+          onOpenDevicePicker={onOpenDevicePicker}
+          onCheckUpdates={onCheckUpdates}
+          onInstallUpdate={onInstallUpdate}
+        />
+      </Suspense>
     );
   }
 

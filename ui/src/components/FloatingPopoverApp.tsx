@@ -112,6 +112,7 @@ interface FloatingPopoverAppProps {
 declare global {
   interface Window {
     __SORA_POPOVER_SWITCH__?: (nextKind: PopoverKind) => void;
+    __SORA_POPOVER_HIDE__?: () => void;
     __SORA_OMNIBOX_UPDATE__?: (nextState: OmniboxPopoverState) => void;
   }
 }
@@ -187,6 +188,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
   const { t } = useTranslation();
 
   const [kind, setKind] = useState<PopoverKind>(initialKind);
+  const [isVisible, setIsVisible] = useState<boolean>(false);
   const [animKey, setAnimKey] = useState<number>(1);
   const [hidRequest, setHidRequest] = useState<HidChooserOpenHostEvent | null>(null);
   const [downloads, setDownloads] = useState<DownloadEntry[]>([]);
@@ -277,11 +279,16 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
   useEffect(() => {
     window.__SORA_POPOVER_SWITCH__ = (nextKind: PopoverKind) => {
       setKind(nextKind);
+      setIsVisible(true);
       setAnimKey((k) => k + 1);
       void loadState();
     };
+    window.__SORA_POPOVER_HIDE__ = () => {
+      setIsVisible(false);
+    };
     window.__SORA_OMNIBOX_UPDATE__ = (nextState: OmniboxPopoverState) => {
       if (!nextState) return;
+      setIsVisible(true);
       setOmniboxState({
         selectedIndex: typeof nextState.selectedIndex === 'number' ? nextState.selectedIndex : -1,
         suggestions: Array.isArray(nextState.suggestions) ? nextState.suggestions : [],
@@ -289,15 +296,18 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
     };
     return () => {
       delete window.__SORA_POPOVER_SWITCH__;
+      delete window.__SORA_POPOVER_HIDE__;
       delete window.__SORA_OMNIBOX_UPDATE__;
     };
   }, [loadState]);
 
   useEffect(() => {
+    if (!isVisible) return;
     void loadState();
+    if (kind === 'omnibox') return;
     const timer = window.setInterval(() => void loadState(), kind === 'downloads' ? 500 : 1200);
     return () => window.clearInterval(timer);
-  }, [kind, loadState]);
+  }, [isVisible, kind, loadState]);
 
   const closeCurrent = useCallback(() => {
     if (kind === 'hid' && hidRequest) {

@@ -404,6 +404,19 @@ fn tab_has_active_download(st: &CefAppState, tab_id: &str) -> bool {
     })
 }
 
+fn destroy_tab_browser_view(bv: BrowserView, win_opt: Option<Window>) {
+    bv.set_visible(0);
+    if let Some(host) = bv.browser().and_then(|b| b.host()) {
+        host.set_audio_muted(1);
+        host.close_browser(1);
+    }
+    if let Some(w) = win_opt {
+        let mut view: View = (&bv).into();
+        w.remove_child_view(Some(&mut view));
+    }
+    drop(bv);
+}
+
 fn cleanup_orphaned_download_views() {
     let to_drop: Vec<(BrowserView, Option<Window>)> = CEF_STATE.with(|cell| {
         let Ok(mut st) = cell.try_borrow_mut() else {
@@ -425,12 +438,7 @@ fn cleanup_orphaned_download_views() {
         removed
     });
     for (bv, win_opt) in to_drop {
-        bv.set_visible(0);
-        if let Some(w) = win_opt {
-            let mut view: View = (&bv).into();
-            w.remove_child_view(Some(&mut view));
-        }
-        drop(bv);
+        destroy_tab_browser_view(bv, win_opt);
     }
 }
 
@@ -860,19 +868,13 @@ fn open_glance_preview(raw_url: &str) {
 }
 
 fn close_glance_preview() {
-    let gv_opt = CEF_STATE.with(|c| {
+    let (gv_opt, win_opt) = CEF_STATE.with(|c| {
         let mut st = c.borrow_mut();
         st.glance_url = None;
-        st.glance_view.clone()
+        (st.glance_view.take(), st.window.clone())
     });
     if let Some(gv) = gv_opt {
-        gv.set_visible(0);
-        if let Some(browser) = gv.browser() {
-            if let Some(frame) = browser.main_frame() {
-                let blank = CefString::from("about:blank");
-                frame.load_url(Some(&blank));
-            }
-        }
+        destroy_tab_browser_view(gv, win_opt);
     }
     sync_cef_layout_and_tabs();
     emit_glance_ui_state();
@@ -997,6 +999,13 @@ fn hide_floating_popover() {
         // Park off-screen via set_bounds instead of set_visible(0) so CefWindow's
         // FillLayout NEVER invalidates and flashes the active webpage BrowserView.
         pv.set_bounds(Some(&HIDDEN_POPOVER_RECT));
+        if let Some(browser) = pv.browser() {
+            if let Some(frame) = browser.main_frame() {
+                let code = CefString::from("window.__SORA_POPOVER_HIDE__?.();");
+                let u = CefString::from("");
+                frame.execute_java_script(Some(&code), Some(&u), 0);
+            }
+        }
     }
     if let Some(kind) = closed_kind {
         let ev_name = match kind.as_str() {
@@ -1643,12 +1652,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     }
                 }
                 if let Some((bv, win_opt)) = detached {
-                    bv.set_visible(0);
-                    if let Some(w) = win_opt {
-                        let mut view: View = (&bv).into();
-                        w.remove_child_view(Some(&mut view));
-                    }
-                    drop(bv);
+                    destroy_tab_browser_view(bv, win_opt);
                 }
                 sync_cef_layout_and_tabs();
             }
@@ -1724,16 +1728,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     return;
                 }
                 if let Some((bv, win_opt)) = detached {
-                    bv.set_visible(0);
-                    if let Some(frame) = bv.browser().and_then(|b| b.main_frame()) {
-                        let blank = CefString::from("about:blank");
-                        frame.load_url(Some(&blank));
-                    }
-                    if let Some(w) = win_opt {
-                        let mut view: View = (&bv).into();
-                        w.remove_child_view(Some(&mut view));
-                    }
-                    drop(bv);
+                    destroy_tab_browser_view(bv, win_opt);
                 }
                 emit_cef_ui_event(
                     "ui",
@@ -1770,16 +1765,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     }
                 });
                 for (bv, win_opt) in detached_views {
-                    bv.set_visible(0);
-                    if let Some(frame) = bv.browser().and_then(|b| b.main_frame()) {
-                        let blank = CefString::from("about:blank");
-                        frame.load_url(Some(&blank));
-                    }
-                    if let Some(w) = win_opt {
-                        let mut view: View = (&bv).into();
-                        w.remove_child_view(Some(&mut view));
-                    }
-                    drop(bv);
+                    destroy_tab_browser_view(bv, win_opt);
                 }
                 for id in slept {
                     emit_cef_ui_event(
