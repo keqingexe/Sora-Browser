@@ -4,7 +4,7 @@
 
 **[🇬🇧 English](./README.md)** · **[🇹🇷 Türkçe](./README.tr.md)**
 
-**A privacy-first, Zen-inspired desktop web browser built for calm focus, effortless tab management, transparent tracker protection, native Chrome extensions, smart automatic updates, and modern web hardware support.**
+**A privacy-first desktop web browser built for calm focus, effortless tab management, transparent tracker protection, native Chrome extensions, smart automatic updates, and modern web hardware support.**
 
 [![License](https://img.shields.io/badge/License-GPL--3.0-10B981?style=for-the-badge)](./LICENSE)
 [![Source](https://img.shields.io/badge/Source-Open--Source-8B5CF6?style=for-the-badge)](#license--distribution)
@@ -20,7 +20,7 @@ Created and maintained by **[Yuheng Keqing (`@keqingexe`)](https://github.com/ke
 
 ## Overview
 
-**Sora Browser** pairs a distraction-free, floating-frame Zen workspace with a fast, GPU-accelerated modern browsing engine and built-in privacy protection. Crafted around the signature **Midnight Ember & Electric Coral** visual language, Sora keeps your tabs cleanly organized, your audio and video uninterrupted, and every blocked tracker visible at a glance.
+**Sora Browser** pairs a distraction-free, floating-frame workspace with a fast, GPU-accelerated modern browsing engine and built-in privacy protection. Crafted around the signature **Midnight Ember & Electric Coral** visual language, Sora keeps your tabs cleanly organized, your audio and video uninterrupted, and every blocked tracker visible at a glance.
 
 > **Open-Source (GPL-3.0):** Sora Browser is free and open-source software licensed under the **GNU General Public License v3.0**. Official builds are published directly on **[Releases](https://github.com/keqingexe/Sora-Browser/releases)**.
 
@@ -64,7 +64,7 @@ Official Linux builds are published on the [Releases](https://github.com/keqinge
 
 | Area | Highlights |
 | :--- | :--- |
-| **Zen Interface & Live Themes** | Floating viewport frame, collapsible animated sidebar, compact sidebar mode, animated omnibox with inline autocomplete, quick command palette (`Ctrl+K`), and 4 live switchable themes (*Midnight Ember & Electric Coral*, *Cyber Violet & Amethyst*, *Emerald & Liquid Gold*, *Zen Noir & Cream*). |
+| **Modern Interface & Live Themes** | Floating viewport frame, collapsible animated sidebar, compact sidebar mode, animated omnibox with inline autocomplete, quick command palette (`Ctrl+K`), and 4 live switchable themes (*Midnight Ember & Electric Coral*, *Cyber Violet & Amethyst*, *Emerald & Liquid Gold*, *Noir & Cream*). |
 | **Tabs, Workspaces & Memory Saver** | Vertical tab list with drag-to-reorder, workspaces, persistent pinned tabs, automatic tab hibernation to keep memory usage low, multi-window (`Ctrl+N`), private incognito windows (`Ctrl+Shift+N`), and a live Task Manager (`Shift+Esc`). |
 | **Reading & Browsing Comfort** | Built-in distraction-free **Reader Mode**, per-site **Force Dark Mode** for bright pages, and integrated **PDF**, **DOCX**, and local media/file viewers. |
 | **Privacy Shield & AdBlocker** | Built-in ad, tracker, telemetry, and crypto-miner blocking; automatic tracking parameter cleanup (`utm_*`, `fbclid`, `gclid`, and more); live per-tab blocked counter with category breakdown; and one-click per-site shield toggle. |
@@ -81,7 +81,7 @@ Official Linux builds are published on the [Releases](https://github.com/keqinge
 ## Interface & Workspace Experience
 
 - **Minimal Title Bar:** Clean frameless header with quick sidebar toggle (`Ctrl+B`) and window controls.
-- **Collapsible Zen Sidebar:** Keeps navigation, Media & Audio Engine, Workspaces, Bookmarks & Folders, Pinned Tabs, Vertical Tabs, Privacy Shield, Downloads, History, Extensions, and Settings within effortless reach.
+- **Collapsible Sidebar:** Keeps navigation, Media & Audio Engine, Workspaces, Bookmarks & Folders, Pinned Tabs, Vertical Tabs, Privacy Shield, Downloads, History, Extensions, and Settings within effortless reach.
 - **Animated Top Address Bar:** Smart inline autocomplete combining frequent sites, browsing history, and past searches, plus one-click SSL inspection and bookmarking.
 
 ---

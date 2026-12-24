@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppWindow, Copy, ExternalLink, Eye, Lock, Minus, PanelLeft, Sparkles, Square, X } from 'lucide-react';
-import { ZenSidebar } from './components/ZenSidebar';
+import { SoraSidebar } from './components/SoraSidebar';
 import { AiSidebar } from './components/AiSidebar';
 import type { AiPageContext } from './components/AiSidebar';
 import { BookmarkDrawer } from './components/BookmarkDrawer';
@@ -1528,7 +1528,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--v-bg)] text-[var(--v-text)]">
-      {/* Top Window Titlebar / Drag Bar (Firefox/Zen-style grab handle + OS window controls) */}
+      {/* Top Window Titlebar / Drag Bar (Firefox-style grab handle + OS window controls) */}
       <header
         onMouseDown={(e) => {
           if (e.button !== 0) return;
@@ -1657,13 +1657,13 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      {/* Zen Floating Workspace Frame */}
+      {/* Floating Workspace Frame */}
       <div
         className={`flex flex-1 min-h-0 overflow-hidden ${
           settings.floatingFramePadding ? 'gap-2 p-2' : 'gap-0 p-0'
         }`}
       >
-        <ZenSidebar
+        <SoraSidebar
           collapsed={sidebarCollapsed}
           tabs={tabs}
           activeTab={activeTab}

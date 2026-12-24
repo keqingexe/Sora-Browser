@@ -4,7 +4,7 @@
 
 **[🇬🇧 English](./README.md)** · **[🇹🇷 Türkçe](./README.tr.md)**
 
-**Odaklı gezinme, akıcı sekme yönetimi, şeffaf izleyici koruması, yerel Chrome eklenti desteği, akıllı otomatik güncellemeler ve modern web donanım sürücüleri için tasarlanmış; gizlilik odaklı, Zen felsefesinden ilham alan masaüstü web tarayıcısı.**
+**Odaklı gezinme, akıcı sekme yönetimi, şeffaf izleyici koruması, yerel Chrome eklenti desteği, akıllı otomatik güncellemeler ve modern web donanım sürücüleri için tasarlanmış; gizlilik odaklı masaüstü web tarayıcısı.**
 
 [![Lisans](https://img.shields.io/badge/Lisans-GPL--3.0-10B981?style=for-the-badge)](./LICENSE)
 [![Kaynak](https://img.shields.io/badge/Kaynak-A%C3%A7%C4%B1k%20Kaynak-8B5CF6?style=for-the-badge)](#lisans--dağıtım)
@@ -20,7 +20,7 @@ Geliştirici: **[Yuheng Keqing (`@keqingexe`)](https://github.com/keqingexe)**
 
 ## Genel Bakış
 
-**Sora Browser**, dikkat dağıtmayan yüzen çerçeveli Zen çalışma alanını GPU hızlandırmalı yüksek hızlı modern bir gezinme motoru ve yerleşik gizlilik korumasıyla birleştirir. İmzası olan **Midnight Ember & Electric Coral** tasarım dili üzerine kurulan Sora; sekmelerinizi düzenli tutar, medya ve video oynatımını kesintisiz sürdürür ve engellenen her izleyiciyi tek bakışta şeffaf biçimde görmenizi sağlar.
+**Sora Browser**, dikkat dağıtmayan yüzen çerçeveli çalışma alanını GPU hızlandırmalı yüksek hızlı modern bir gezinme motoru ve yerleşik gizlilik korumasıyla birleştirir. İmzası olan **Midnight Ember & Electric Coral** tasarım dili üzerine kurulan Sora; sekmelerinizi düzenli tutar, medya ve video oynatımını kesintisiz sürdürür ve engellenen her izleyiciyi tek bakışta şeffaf biçimde görmenizi sağlar.
 
 > **Açık Kaynak (GPL-3.0):** Sora Browser, **GNU General Public License v3.0** ile lisanslanmış özgür ve açık kaynaklı bir yazılımdır. Resmi sürümler doğrudan **[Releases](https://github.com/keqingexe/Sora-Browser/releases)** sayfasında yayınlanır.
 
@@ -64,7 +64,7 @@ Resmi Linux paketleri doğrudan [Releases](https://github.com/keqingexe/Sora-Bro
 
 | Alan | Yetenekler |
 | :--- | :--- |
-| **Zen Arayüz & Canlı Temalar** | Yüzen görünüm çerçevesi, daraltılabilir animasyonlu yan menü, kompakt mod, satır içi otomatik tamamlamalı üst adres çubuğu, hızlı komut paleti (`Ctrl+K`) ve anında değiştirilebilen 4 tema (*Midnight Ember & Electric Coral*, *Cyber Violet & Amethyst*, *Emerald & Liquid Gold*, *Zen Noir & Cream*). |
+| **Modern Arayüz & Canlı Temalar** | Yüzen görünüm çerçevesi, daraltılabilir animasyonlu yan menü, kompakt mod, satır içi otomatik tamamlamalı üst adres çubuğu, hızlı komut paleti (`Ctrl+K`) ve anında değiştirilebilen 4 tema (*Midnight Ember & Electric Coral*, *Cyber Violet & Amethyst*, *Emerald & Liquid Gold*, *Noir & Cream*). |
 | **Sekmeler, Çalışma Alanları & Bellek Tasarrufu** | Sürükle-bırak sıralanabilir dikey sekmeler, çalışma alanları, kalıcı sabitlenmiş sekmeler, bellek kullanımını düşük tutan otomatik sekme uyutma, çoklu pencere (`Ctrl+N`), gizli pencere (`Ctrl+Shift+N`) ve canlı Görev Yöneticisi (`Shift+Esc`). |
 | **Okuma & Gezinme Konforu** | Dikkat dağıtmayan yerleşik **Okuyucu Modu**, açık renkli siteler için site bazlı **Akıllı Karanlık Mod** ve yerleşik **PDF**, **DOCX** ile yerel medya/dosya görüntüleyicileri. |
 | **Gizlilik Kalkanı & Reklam Engelleyici** | Yerleşik reklam, izleyici, telemetri ve kripto-madenci engelleme; URL takip parametresi temizleyici (`utm_*`, `fbclid`, `gclid` vb.); sekmeye özel canlı engelleme sayacı ve tek tıkla site bazlı kalkan yönetimi. |
@@ -81,7 +81,7 @@ Resmi Linux paketleri doğrudan [Releases](https://github.com/keqingexe/Sora-Bro
 ## Arayüz & Çalışma Alanı Deneyimi
 
 - **Minimal Başlık Çubuğu:** Çerçevesiz sade üst şerit, hızlı yan panel aç/kapa (`Ctrl+B`) ve pencere kontrolleri.
-- **Daraltılabilir Zen Yan Menüsü:** Gezinme butonları, Medya & Ses Motoru, Çalışma Alanları, Yer İmleri & Klasörler, Sabitlenmiş Sekmeler, Dikey Sekmeler, Gizlilik Kalkanı, İndirmeler, Geçmiş, Eklentiler ve Ayarlar tek bir akıcı panelde.
+- **Daraltılabilir Yan Menü:** Gezinme butonları, Medya & Ses Motoru, Çalışma Alanları, Yer İmleri & Klasörler, Sabitlenmiş Sekmeler, Dikey Sekmeler, Gizlilik Kalkanı, İndirmeler, Geçmiş, Eklentiler ve Ayarlar tek bir akıcı panelde.
 - **Akıllı Üst Adres Çubuğu:** Sık ziyaret edilen siteler, geçmiş ve önceki aramaları birleştiren satır içi otomatik tamamlama, tek tıkla SSL sertifika inceleme ve yer imi ekleme.
 
 ---

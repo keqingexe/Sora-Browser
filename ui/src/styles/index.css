@@ -55,7 +55,7 @@
     --v-accent-contrast: #06120e;
   }
 
-  [data-theme='zen-noir'] {
+  [data-theme='noir-cream'] {
     color-scheme: dark;
     --v-bg: #121212;
     --v-surface: #1b1b1b;

@@ -77,7 +77,7 @@ interface SettingsViewProps {
 const THEMES: {
   id: ThemeId;
   name: string;
-  subtitleKey: 'themeMidnightDesc' | 'themeVioletDesc' | 'themeEmeraldDesc' | 'themeZenDesc';
+  subtitleKey: 'themeMidnightDesc' | 'themeVioletDesc' | 'themeEmeraldDesc' | 'themeNoirDesc';
   bg: string;
   surface: string;
   accentFrom: string;
@@ -111,9 +111,9 @@ const THEMES: {
     accentTo: '#F59E0B',
   },
   {
-    id: 'zen-noir',
-    name: 'Zen Noir & Cream',
-    subtitleKey: 'themeZenDesc',
+    id: 'noir-cream',
+    name: 'Noir & Cream',
+    subtitleKey: 'themeNoirDesc',
     bg: '#121212',
     surface: '#1B1B1B',
     accentFrom: '#D1CFC0',

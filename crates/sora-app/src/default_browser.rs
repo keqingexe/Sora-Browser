@@ -187,7 +187,7 @@ pub fn set_as_default_browser() -> (bool, bool) {
              Type=Application\n\
              Name=Sora Browser\n\
              GenericName=Web Browser\n\
-             Comment=Privacy-focused Zen desktop web browser\n\
+             Comment=Privacy-focused desktop web browser\n\
              Exec={exec_cmd}\n\
              Icon=sora-browser\n\
              Terminal=false\n\
@@ -255,7 +255,7 @@ pub fn set_as_default_browser() -> (bool, bool) {
             &["add", r"HKCU\Software\Clients\StartMenuInternet\SoraBrowser\DefaultIcon", "/ve", "/d", &icon_val, "/f"],
             &["add", r"HKCU\Software\Clients\StartMenuInternet\SoraBrowser\shell\open\command", "/ve", "/d", &exe_quoted, "/f"],
             &["add", r"HKCU\Software\Clients\StartMenuInternet\SoraBrowser\Capabilities", "/v", "ApplicationName", "/d", "Sora Browser", "/f"],
-            &["add", r"HKCU\Software\Clients\StartMenuInternet\SoraBrowser\Capabilities", "/v", "ApplicationDescription", "/d", "Privacy-first Zen desktop web browser", "/f"],
+            &["add", r"HKCU\Software\Clients\StartMenuInternet\SoraBrowser\Capabilities", "/v", "ApplicationDescription", "/d", "Privacy-first desktop web browser", "/f"],
             &["add", r"HKCU\Software\Clients\StartMenuInternet\SoraBrowser\Capabilities", "/v", "ApplicationIcon", "/d", &icon_val, "/f"],
             &["add", r"HKCU\Software\Clients\StartMenuInternet\SoraBrowser\Capabilities\URLAssociations", "/v", "http", "/d", "SoraBrowserURL", "/f"],
             &["add", r"HKCU\Software\Clients\StartMenuInternet\SoraBrowser\Capabilities\URLAssociations", "/v", "https", "/d", "SoraBrowserURL", "/f"],

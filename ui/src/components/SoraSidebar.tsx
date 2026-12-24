@@ -34,7 +34,7 @@ import type { UpdateProgressInfo, UpdateStatusInfo, WebStoreDetectionEvent } fro
 import { useTranslation } from '../i18n/LanguageContext';
 import { translateDefaultFolder } from '../i18n/translations';
 
-interface ZenSidebarProps {
+interface SoraSidebarProps {
   collapsed: boolean;
   tabs: BrowserTab[];
   activeTab: BrowserTab;
@@ -108,7 +108,7 @@ const TabFavicon: React.FC<{ url: string; size?: number }> = ({ url }) => {
   );
 };
 
-export const ZenSidebar: React.FC<ZenSidebarProps> = ({
+export const SoraSidebar: React.FC<SoraSidebarProps> = ({
   collapsed,
   tabs,
   activeTab,
@@ -559,7 +559,7 @@ export const ZenSidebar: React.FC<ZenSidebarProps> = ({
         {!collapsed && <span>{t('newTab')}</span>}
       </button>
 
-      {/* Zen Pinned Tabs Grid */}
+      {/* Pinned Tabs Grid */}
       {pinnedTabs.length > 0 && (
         <div
           className={`shrink-0 mb-2 pb-2 border-b border-white/10 ${
