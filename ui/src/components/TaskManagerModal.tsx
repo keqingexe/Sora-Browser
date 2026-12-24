@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Activity, Cpu, Moon, Play, Volume2, VolumeX, X } from 'lucide-react';
 import type { BrowserTab } from '../types/browser';
-import { soraIpc } from '../ipc/soraBridge';
+import { magpieIpc } from '../ipc/magpieBridge';
 import { useTranslation } from '../i18n/LanguageContext';
 
 interface TaskManagerModalProps {
@@ -52,7 +52,7 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
     if (!isOpen) return;
     let cancelled = false;
     const poll = () => {
-      soraIpc
+      magpieIpc
         .request<SystemMemStats>({ domain: 'settings', payload: { action: 'getSystemStats' } })
         .then((res) => {
           if (!cancelled && res) setStats(res);
@@ -89,7 +89,7 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
         map.set(tab.id, 0);
         continue;
       }
-      const isInternal = tab.url.startsWith('sora://');
+      const isInternal = tab.url.startsWith('magpie://');
       let w = isInternal ? 0.35 : 1.0;
       if (tab.id === activeTabId) w += 0.45;
       if (tab.hasActiveVideo || tab.isAudible) w += 0.65;
@@ -109,7 +109,7 @@ export const TaskManagerModal: React.FC<TaskManagerModalProps> = ({
   if (!isOpen) return null;
 
   const kindLabel = (kind: string) => {
-    if (kind === 'browser') return 'Sora Core';
+    if (kind === 'browser') return 'Magpie Core';
     if (kind === 'gpu') return 'GPU';
     if (kind === 'renderer') return 'Renderer';
     if (kind === 'utility') return 'Network / Utility';

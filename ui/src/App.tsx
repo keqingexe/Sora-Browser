@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppWindow, Copy, ExternalLink, Eye, Lock, Minus, PanelLeft, Sparkles, Square, X } from 'lucide-react';
-import { SoraSidebar } from './components/SoraSidebar';
+import { MagpieSidebar } from './components/MagpieSidebar';
 import { AiSidebar } from './components/AiSidebar';
 import type { AiPageContext } from './components/AiSidebar';
 import { BookmarkDrawer } from './components/BookmarkDrawer';
@@ -11,7 +11,7 @@ import { FindInPageBar } from './components/FindInPageBar';
 import { HidChooserPopover } from './components/HidChooserPopover';
 import { MediaControlPopover } from './components/MediaControlPopover';
 import { PermissionBanner } from './components/PermissionBanner';
-import { SoraLogo } from './components/SoraLogo';
+import { MagpieLogo } from './components/MagpieLogo';
 import { TaskManagerModal } from './components/TaskManagerModal';
 import { TopAddressBar } from './components/TopAddressBar';
 import { WebViewport } from './components/WebViewport';
@@ -20,7 +20,7 @@ import { useSearchHistory } from './hooks/useSearchHistory';
 import { useSettings } from './hooks/useSettings';
 import { useTopSites } from './hooks/useTopSites';
 import { useTranslation } from './i18n/LanguageContext';
-import { soraIpc } from './ipc/soraBridge';
+import { magpieIpc } from './ipc/magpieBridge';
 import type {
   HardwareDeviceInfo,
   HidChooserOpenHostEvent,
@@ -29,7 +29,7 @@ import type {
   UpdateProgressInfo,
   UpdateStatusInfo,
   WebStoreDetectionEvent,
-} from './ipc/soraBridge';
+} from './ipc/magpieBridge';
 import type {
   BlockedRequestLog,
   BookmarkItem,
@@ -48,14 +48,14 @@ function createFreshNewTab(workspace: WorkspaceId = 'genel'): BrowserTab {
     id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     workspace,
     title: 'Yeni Sekme',
-    url: 'sora://newtab',
+    url: 'magpie://newtab',
     pinned: false,
     lifecycle: 'active',
     estimatedRamMb: 64,
     isLoading: false,
     loadProgress: 100,
     isSecure: true,
-    history: ['sora://newtab'],
+    history: ['magpie://newtab'],
     historyIndex: 0,
   };
 }
@@ -92,9 +92,9 @@ function normalizeNavigationInput(
   rawQuery: string;
 } {
   const trimmed = raw.trim();
-  if (trimmed.startsWith('sora://') || trimmed.startsWith('sora://') || trimmed.startsWith('sora://')) {
-    const normalized = trimmed.replace(/^sora:\/\//, 'sora://');
-    const page = normalized.replace('sora://', '');
+  if (trimmed.startsWith('magpie://') || trimmed.startsWith('magpie://') || trimmed.startsWith('magpie://')) {
+    const normalized = trimmed.replace(/^magpie:\/\//, 'magpie://');
+    const page = normalized.replace('magpie://', '');
     const titleMap: Record<string, string> = {
       newtab: 'Yeni Sekme',
       history: 'Geçmiş',
@@ -105,7 +105,7 @@ function normalizeNavigationInput(
     };
     return {
       url: normalized,
-      title: titleMap[page] ?? `Sora · ${page}`,
+      title: titleMap[page] ?? `Magpie · ${page}`,
       isSecure: true,
       kind: 'internal',
       rawQuery: trimmed,
@@ -182,25 +182,25 @@ function normalizeNavigationInput(
   };
 }
 
-let soraAudioCtx: AudioContext | null = null;
-let lastSoraChimeAt = 0;
+let magpieAudioCtx: AudioContext | null = null;
+let lastMagpieChimeAt = 0;
 
-function playSoftSoraChime(force = false) {
+function playSoftMagpieChime(force = false) {
   const nowMs = Date.now();
-  if (!force && nowMs - lastSoraChimeAt < 2000) return;
-  lastSoraChimeAt = nowMs;
+  if (!force && nowMs - lastMagpieChimeAt < 2000) return;
+  lastMagpieChimeAt = nowMs;
   try {
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
-    if (!soraAudioCtx || soraAudioCtx.state === 'closed') {
-      soraAudioCtx = new AudioCtx();
+    if (!magpieAudioCtx || magpieAudioCtx.state === 'closed') {
+      magpieAudioCtx = new AudioCtx();
     }
-    if (soraAudioCtx.state === 'suspended') {
-      void soraAudioCtx.resume();
+    if (magpieAudioCtx.state === 'suspended') {
+      void magpieAudioCtx.resume();
     }
-    const ctx = soraAudioCtx;
+    const ctx = magpieAudioCtx;
     const t0 = ctx.currentTime;
 
     const playTone = (freq: number, startOffset: number, dur: number, peak: number) => {
@@ -225,9 +225,9 @@ function playSoftSoraChime(force = false) {
   }
 }
 
-const PINNED_TABS_KEY = 'sora.pinnedTabs.v1';
-const BOOKMARKS_KEY = 'sora.bookmarks.v1';
-const BOOKMARK_FOLDERS_KEY = 'sora.bookmarkFolders.v1';
+const PINNED_TABS_KEY = 'magpie.pinnedTabs.v1';
+const BOOKMARKS_KEY = 'magpie.bookmarks.v1';
+const BOOKMARK_FOLDERS_KEY = 'magpie.bookmarkFolders.v1';
 const DEFAULT_BOOKMARK_FOLDERS = ['Genel', 'Geliştirme', 'Koleksiyon'];
 
 function loadInitialTabsWithPinned(): BrowserTab[] {
@@ -249,7 +249,7 @@ function loadInitialTabsWithPinned(): BrowserTab[] {
         estimatedRamMb: 64,
         isLoading: false,
         loadProgress: 100,
-        isSecure: p.url.startsWith('https://') || p.url.startsWith('sora://') || p.url.startsWith('sora://'),
+        isSecure: p.url.startsWith('https://') || p.url.startsWith('magpie://') || p.url.startsWith('magpie://'),
         history: [p.url],
         historyIndex: 0,
       }));
@@ -320,7 +320,7 @@ export const App: React.FC = () => {
   const [taskManagerOpen, setTaskManagerOpen] = useState(false);
   const [pausedShieldHosts, setPausedShieldHosts] = useState<string[]>(() => {
     try {
-      const raw = localStorage.getItem('sora_paused_shield_hosts');
+      const raw = localStorage.getItem('magpie_paused_shield_hosts');
       return raw ? (JSON.parse(raw) as string[]) : [];
     } catch {
       return [];
@@ -328,7 +328,7 @@ export const App: React.FC = () => {
   });
   const [forceDarkHosts, setForceDarkHosts] = useState<string[]>(() => {
     try {
-      const raw = localStorage.getItem('sora_force_dark_hosts');
+      const raw = localStorage.getItem('magpie_force_dark_hosts');
       return raw ? (JSON.parse(raw) as string[]) : [];
     } catch {
       return [];
@@ -388,7 +388,7 @@ export const App: React.FC = () => {
   const [isDefaultBrowser, setIsDefaultBrowser] = useState<boolean>(true);
   const [defaultBrowserDismissed, setDefaultBrowserDismissed] = useState<boolean>(() => {
     try {
-      return window.localStorage.getItem('sora.defaultBrowserDismissed') === '1';
+      return window.localStorage.getItem('magpie.defaultBrowserDismissed') === '1';
     } catch {
       return false;
     }
@@ -404,13 +404,13 @@ export const App: React.FC = () => {
     setSidebarCollapsed(settings.compactSidebar);
   }, [settings.compactSidebar]);
 
-  // Drain any PDF/DOCX/URL passed via CLI or "Open With Sora Browser" on cold startup
+  // Drain any PDF/DOCX/URL passed via CLI or "Open With Magpie Browser" on cold startup
   useEffect(() => {
     const drain = () => {
-      const token = (window as unknown as { __SORA_IPC_TOKEN__?: string }).__SORA_IPC_TOKEN__ || '';
+      const token = (window as unknown as { __MAGPIE_IPC_TOKEN__?: string }).__MAGPIE_IPC_TOKEN__ || '';
       void fetch('/api/pending-open', {
         cache: 'no-store',
-        headers: { 'X-Sora-Token': token },
+        headers: { 'X-Magpie-Token': token },
       })
         .then((r) => r.json())
         .then((d) => {
@@ -443,7 +443,7 @@ export const App: React.FC = () => {
       if (e.key === 'Escape') {
         if (glanceState?.open) {
           setGlanceState(null);
-          soraIpc.send({ domain: 'window', payload: { action: 'closeGlance' } });
+          magpieIpc.send({ domain: 'window', payload: { action: 'closeGlance' } });
         }
         if (mediaOpen) setMediaOpen(false);
         if (downloadsOpen) setDownloadsOpen(false);
@@ -493,13 +493,13 @@ export const App: React.FC = () => {
       if (!isWeb) return;
       if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
         e.preventDefault();
-        soraIpc.send({ domain: 'tab', payload: { action: 'zoom', tab_id: activeTab.id, delta: 1 } });
+        magpieIpc.send({ domain: 'tab', payload: { action: 'zoom', tab_id: activeTab.id, delta: 1 } });
       } else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') {
         e.preventDefault();
-        soraIpc.send({ domain: 'tab', payload: { action: 'zoom', tab_id: activeTab.id, delta: -1 } });
+        magpieIpc.send({ domain: 'tab', payload: { action: 'zoom', tab_id: activeTab.id, delta: -1 } });
       } else if (e.key === '0' || e.code === 'Numpad0') {
         e.preventDefault();
-        soraIpc.send({ domain: 'tab', payload: { action: 'zoom', tab_id: activeTab.id, delta: 0 } });
+        magpieIpc.send({ domain: 'tab', payload: { action: 'zoom', tab_id: activeTab.id, delta: 0 } });
       }
     };
     window.addEventListener('keydown', onZoomKey);
@@ -528,10 +528,10 @@ export const App: React.FC = () => {
 
   // Listen to live host events from Electron (shield logs, context-menu new tab, extensions)
   useEffect(() => {
-    soraIpc.send({ domain: 'extension', payload: { action: 'list' } });
-    soraIpc.send({ domain: 'settings', payload: { action: 'checkDefaultBrowser' } });
-    soraIpc.send({ domain: 'settings', payload: { action: 'getNotificationPermissions' } });
-    return soraIpc.onUiEvent((ev) => {
+    magpieIpc.send({ domain: 'extension', payload: { action: 'list' } });
+    magpieIpc.send({ domain: 'settings', payload: { action: 'checkDefaultBrowser' } });
+    magpieIpc.send({ domain: 'settings', payload: { action: 'getNotificationPermissions' } });
+    return magpieIpc.onUiEvent((ev) => {
       if (!ev) return;
       if (ev.type === 'shield-blocked' && ev.entry) {
         setBlockedLogsByTab((prev) => {
@@ -594,7 +594,7 @@ export const App: React.FC = () => {
       } else if (ev.type === 'notification-permissions-data' && Array.isArray(ev.sites)) {
         setNotificationPermissions(ev.sites);
       } else if (ev.type === 'play-notification-sound') {
-        playSoftSoraChime();
+        playSoftMagpieChime();
       } else if (ev.type === 'hid-chooser-open') {
         setHidChooserRequest(ev);
       } else if (ev.type === 'tab-loading-state') {
@@ -633,7 +633,7 @@ export const App: React.FC = () => {
 
   // Automatically record real web page visits (link clicks, in-page navigation, title updates)
   useEffect(() => {
-    return soraIpc.onHistoryVisit((record) => {
+    return magpieIpc.onHistoryVisit((record) => {
       if (!record?.url) return;
       if (!record.url.startsWith('http://') && !record.url.startsWith('https://')) return;
       try {
@@ -672,7 +672,7 @@ export const App: React.FC = () => {
 
   // Listen to live downloads streamed from Electron `will-download` (`downloads-updated`)
   useEffect(() => {
-    return soraIpc.onDownloadsUpdated((list) => {
+    return magpieIpc.onDownloadsUpdated((list) => {
       if (!Array.isArray(list)) return;
       setDownloads(
         list.map((item) => ({
@@ -691,7 +691,7 @@ export const App: React.FC = () => {
 
   // Listen to Chrome Web Store extension page detection for one-click install banner
   useEffect(() => {
-    return soraIpc.onWebStoreDetected((info) => {
+    return magpieIpc.onWebStoreDetected((info) => {
       if (!info?.tabId) return;
       setWebStoreByTab((prev) => ({
         ...prev,
@@ -707,11 +707,11 @@ export const App: React.FC = () => {
     setCrxStatus(null);
     setExtensionError(null);
     try {
-      const result = await soraIpc.installCrxExtension(cleaned);
+      const result = await magpieIpc.installCrxExtension(cleaned);
       if (result.ok) {
         setCrxStatus({
           type: 'success',
-          message: `"${result.name || result.id}" eklentisi Sora'a kuruldu (v${result.version || '1.0'}).`,
+          message: `"${result.name || result.id}" eklentisi Magpie'a kuruldu (v${result.version || '1.0'}).`,
         });
       } else {
         setCrxStatus({
@@ -748,7 +748,7 @@ export const App: React.FC = () => {
       if (key === lastKey) return;
       lastKey = key;
 
-      soraIpc.send({
+      magpieIpc.send({
         domain: 'window',
         payload: {
           action: 'resizeViewport',
@@ -785,10 +785,10 @@ export const App: React.FC = () => {
       Boolean(siteSslModalCert) ||
       Boolean(extensionPopup) ||
       Boolean(permissionRequest) ||
-      (!soraIpc.usesExternalPopovers && (addressDropdownOpen || mediaOpen || downloadsOpen || Boolean(hidChooserRequest)));
+      (!magpieIpc.usesExternalPopovers && (addressDropdownOpen || mediaOpen || downloadsOpen || Boolean(hidChooserRequest)));
     if (prevOverlayFocusRef.current === anyOverlayOpen) return;
     prevOverlayFocusRef.current = anyOverlayOpen;
-    soraIpc.send({
+    magpieIpc.send({
       domain: 'window',
       payload: { action: 'setOverlayFocus', focused: anyOverlayOpen },
     });
@@ -812,7 +812,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!mediaOpen && !prevMediaOpenRef.current) return;
     prevMediaOpenRef.current = mediaOpen;
-    soraIpc.send({
+    magpieIpc.send({
       domain: 'window',
       payload: {
         action: 'setMediaPopover',
@@ -854,7 +854,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!downloadsOpen && !prevDownloadsOpenRef.current) return;
     prevDownloadsOpenRef.current = downloadsOpen;
-    soraIpc.send({
+    magpieIpc.send({
       domain: 'window',
       payload: {
         action: 'setDownloadsPopover',
@@ -875,11 +875,11 @@ export const App: React.FC = () => {
   useEffect(() => {
     const onMediaClosed = () => setMediaOpen(false);
     const onDownloadsClosed = () => setDownloadsOpen(false);
-    window.addEventListener('sora-media-popover-closed', onMediaClosed);
-    window.addEventListener('sora-downloads-popover-closed', onDownloadsClosed);
+    window.addEventListener('magpie-media-popover-closed', onMediaClosed);
+    window.addEventListener('magpie-downloads-popover-closed', onDownloadsClosed);
     return () => {
-      window.removeEventListener('sora-media-popover-closed', onMediaClosed);
-      window.removeEventListener('sora-downloads-popover-closed', onDownloadsClosed);
+      window.removeEventListener('magpie-media-popover-closed', onMediaClosed);
+      window.removeEventListener('magpie-downloads-popover-closed', onDownloadsClosed);
     };
   }, []);
 
@@ -918,7 +918,7 @@ export const App: React.FC = () => {
           return t;
         })
       );
-      soraIpc.send({
+      magpieIpc.send({
         domain: 'tab',
         payload: { action: 'activate', tab_id: tabId, url: target?.url },
       });
@@ -927,7 +927,7 @@ export const App: React.FC = () => {
   );
 
   const handleNewTab = useCallback(
-    (initialUrl = 'sora://newtab', workspaceOverride?: WorkspaceId) => {
+    (initialUrl = 'magpie://newtab', workspaceOverride?: WorkspaceId) => {
       const normalized = normalizeNavigationInput(initialUrl, settings.searchEngine);
       const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const mediaSite = isMediaPlatformUrl(normalized.url);
@@ -955,18 +955,18 @@ export const App: React.FC = () => {
       ]);
       setActiveWorkspace(targetWs);
       setActiveTabId(id);
-      soraIpc.send({
+      magpieIpc.send({
         domain: 'tab',
         payload: { action: 'create', tab_id: id, url: normalized.url, activate: true },
       });
-      if (normalized.url !== 'sora://newtab') {
+      if (normalized.url !== 'magpie://newtab') {
         if (normalized.kind === 'search') {
           addHistoryEntry(normalized.rawQuery, normalized.rawQuery, 'search');
         } else if (normalized.kind === 'url') {
           addHistoryEntry(normalized.url, normalized.title, 'url');
           recordVisit(normalized.url, normalized.title);
         }
-        soraIpc.send({
+        magpieIpc.send({
           domain: 'history',
           payload: { action: 'recordVisit', url: normalized.url, title: normalized.title },
         });
@@ -981,8 +981,8 @@ export const App: React.FC = () => {
   }, [handleNewTab]);
 
   const handleOpenInternalTab = useCallback(
-    (targetUrl: 'sora://settings' | 'sora://history' | 'sora://extensions', title: string) => {
-      const legacyUrl = targetUrl.replace(/^sora:\/\//, 'sora://');
+    (targetUrl: 'magpie://settings' | 'magpie://history' | 'magpie://extensions', title: string) => {
+      const legacyUrl = targetUrl.replace(/^magpie:\/\//, 'magpie://');
       const existing = tabs.find((t) => t.url === targetUrl || t.url === legacyUrl);
       if (existing) {
         handleSelectTab(existing.id);
@@ -1012,7 +1012,7 @@ export const App: React.FC = () => {
         newTab,
       ]);
       setActiveTabId(id);
-      soraIpc.send({
+      magpieIpc.send({
         domain: 'tab',
         payload: { action: 'create', tab_id: id, url: targetUrl, activate: true },
       });
@@ -1027,7 +1027,7 @@ export const App: React.FC = () => {
       if (firstInWs) {
         handleSelectTab(firstInWs.id);
       } else {
-        handleNewTab('sora://newtab', ws);
+        handleNewTab('magpie://newtab', ws);
       }
     },
     [tabs, handleSelectTab, handleNewTab]
@@ -1080,7 +1080,7 @@ export const App: React.FC = () => {
   const handleCloseTab = useCallback(
     (tabId: string, forceRemove = false) => {
       const target = tabs.find((t) => t.id === tabId);
-      soraIpc.send({ domain: 'tab', payload: { action: 'close', tab_id: tabId } });
+      magpieIpc.send({ domain: 'tab', payload: { action: 'close', tab_id: tabId } });
       setBlockedLogsByTab((prev) => {
         if (!(tabId in prev)) return prev;
         const copy = { ...prev };
@@ -1096,11 +1096,11 @@ export const App: React.FC = () => {
           setTabs([...tabs.map((t) => (t.id === tabId ? { ...t, lifecycle: 'sleeping' as const } : t)), freshTab]);
           setActiveTabId(freshTab.id);
           setActiveWorkspace(freshTab.workspace);
-          soraIpc.send({
+          magpieIpc.send({
             domain: 'tab',
             payload: { action: 'create', tab_id: freshTab.id, url: freshTab.url, activate: true },
           });
-          soraIpc.send({
+          magpieIpc.send({
             domain: 'tab',
             payload: { action: 'activate', tab_id: freshTab.id, url: freshTab.url },
           });
@@ -1118,7 +1118,7 @@ export const App: React.FC = () => {
           if (closingActive) {
             setActiveTabId(fallback.id);
             setActiveWorkspace(fallback.workspace);
-            soraIpc.send({
+            magpieIpc.send({
               domain: 'tab',
               payload: { action: 'activate', tab_id: fallback.id, url: fallback.url },
             });
@@ -1136,11 +1136,11 @@ export const App: React.FC = () => {
         setTabs([...remaining, freshTab]);
         setActiveTabId(freshTab.id);
         setActiveWorkspace(freshTab.workspace);
-        soraIpc.send({
+        magpieIpc.send({
           domain: 'tab',
           payload: { action: 'create', tab_id: freshTab.id, url: freshTab.url, activate: true },
         });
-        soraIpc.send({
+        magpieIpc.send({
           domain: 'tab',
           payload: { action: 'activate', tab_id: freshTab.id, url: freshTab.url },
         });
@@ -1158,7 +1158,7 @@ export const App: React.FC = () => {
         );
         setActiveTabId(fallback.id);
         setActiveWorkspace(fallback.workspace);
-        soraIpc.send({
+        magpieIpc.send({
           domain: 'tab',
           payload: { action: 'activate', tab_id: fallback.id, url: fallback.url },
         });
@@ -1174,7 +1174,7 @@ export const App: React.FC = () => {
       setTabs((prev) => {
         const others = prev.filter((t) => t.workspace !== activeWorkspace);
         const next = [...others, ...reorderedWsTabs];
-        soraIpc.send({
+        magpieIpc.send({
           domain: 'tab',
           payload: { action: 'reorder', tab_ids: next.map((t) => t.id) },
         });
@@ -1211,11 +1211,11 @@ export const App: React.FC = () => {
         })
       );
 
-      soraIpc.send({
+      magpieIpc.send({
         domain: 'tab',
         payload: { action: 'navigate', tab_id: targetId, url },
       });
-      if (!url.startsWith('sora://')) {
+      if (!url.startsWith('magpie://')) {
         setBlockedLogsByTab((prev) => ({ ...prev, [targetId]: [] }));
         if (kind === 'search') {
           addHistoryEntry(rawQuery, rawQuery, 'search');
@@ -1223,7 +1223,7 @@ export const App: React.FC = () => {
           addHistoryEntry(url, title, 'url');
           recordVisit(url, title);
         }
-        soraIpc.send({
+        magpieIpc.send({
           domain: 'history',
           payload: { action: 'recordVisit', url, title },
         });
@@ -1236,7 +1236,7 @@ export const App: React.FC = () => {
   const handleBack = useCallback(() => {
     const isWeb = activeTab.url.startsWith('http://') || activeTab.url.startsWith('https://');
     if (isWeb && activeTab.canGoBack) {
-      soraIpc.send({ domain: 'tab', payload: { action: 'goBack', tab_id: activeTab.id } });
+      magpieIpc.send({ domain: 'tab', payload: { action: 'goBack', tab_id: activeTab.id } });
       triggerLoadingAnimation(activeTab.id);
       return;
     }
@@ -1250,7 +1250,7 @@ export const App: React.FC = () => {
           : t
       )
     );
-    soraIpc.send({
+    magpieIpc.send({
       domain: 'tab',
       payload: { action: 'navigate', tab_id: activeTab.id, url: prevUrl },
     });
@@ -1260,7 +1260,7 @@ export const App: React.FC = () => {
   const handleForward = useCallback(() => {
     const isWeb = activeTab.url.startsWith('http://') || activeTab.url.startsWith('https://');
     if (isWeb && activeTab.canGoForward) {
-      soraIpc.send({ domain: 'tab', payload: { action: 'goForward', tab_id: activeTab.id } });
+      magpieIpc.send({ domain: 'tab', payload: { action: 'goForward', tab_id: activeTab.id } });
       triggerLoadingAnimation(activeTab.id);
       return;
     }
@@ -1274,7 +1274,7 @@ export const App: React.FC = () => {
           : t
       )
     );
-    soraIpc.send({
+    magpieIpc.send({
       domain: 'tab',
       payload: { action: 'navigate', tab_id: activeTab.id, url: nextUrl },
     });
@@ -1282,7 +1282,7 @@ export const App: React.FC = () => {
   }, [activeTab, triggerLoadingAnimation]);
 
   const handleReload = useCallback(() => {
-    soraIpc.send({
+    magpieIpc.send({
       domain: 'tab',
       payload: { action: 'reload', tab_id: activeTab.id, ignore_cache: false },
     });
@@ -1294,7 +1294,7 @@ export const App: React.FC = () => {
       prev.map((t) => {
         if (t.id !== tabId) return t;
         const nextMuted = !t.isMuted;
-        soraIpc.send({
+        magpieIpc.send({
           domain: 'media',
           payload: { action: 'setMuted', tab_id: tabId, muted: nextMuted },
         });
@@ -1318,7 +1318,7 @@ export const App: React.FC = () => {
         return t;
       })
     );
-    soraIpc.send({ domain: 'tab', payload: { action: 'sleepInactive' } });
+    magpieIpc.send({ domain: 'tab', payload: { action: 'sleepInactive' } });
   }, [activeTabId]);
 
   const handleToggleShield = useCallback(() => {
@@ -1328,9 +1328,9 @@ export const App: React.FC = () => {
         const nextEnabled = !currentlyEnabled;
         if (nextEnabled && !shieldEnabled) {
           setShieldEnabled(true);
-          soraIpc.send({ domain: 'shield', payload: { action: 'setEnabled', enabled: true } });
+          magpieIpc.send({ domain: 'shield', payload: { action: 'setEnabled', enabled: true } });
         }
-        soraIpc.send({
+        magpieIpc.send({
           domain: 'shield',
           payload: { action: 'setSiteEnabled', site: activeSiteHost, enabled: nextEnabled },
         });
@@ -1341,7 +1341,7 @@ export const App: React.FC = () => {
 
     setShieldEnabled((prev) => {
       const next = !prev;
-      soraIpc.send({ domain: 'shield', payload: { action: 'setEnabled', enabled: next } });
+      magpieIpc.send({ domain: 'shield', payload: { action: 'setEnabled', enabled: next } });
       return next;
     });
   }, [activeSiteHost, shieldEnabled]);
@@ -1360,10 +1360,10 @@ export const App: React.FC = () => {
       setFindQuery(q);
       if (!q.trim()) {
         setFindMatch({ active: 0, total: 0 });
-        soraIpc.send({ domain: 'tab', payload: { action: 'stopFinding', tab_id: activeTab.id } });
+        magpieIpc.send({ domain: 'tab', payload: { action: 'stopFinding', tab_id: activeTab.id } });
         return;
       }
-      soraIpc.send({
+      magpieIpc.send({
         domain: 'tab',
         payload: {
           action: 'findInPage',
@@ -1382,7 +1382,7 @@ export const App: React.FC = () => {
   const handleFindNext = useCallback(
     (forward: boolean) => {
       if (!findQuery.trim()) return;
-      soraIpc.send({
+      magpieIpc.send({
         domain: 'tab',
         payload: {
           action: 'findInPage',
@@ -1402,7 +1402,7 @@ export const App: React.FC = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'F12') {
         e.preventDefault();
-        soraIpc.send({
+        magpieIpc.send({
           domain: 'tab',
           payload: { action: 'openDevTools', tab_id: activeTab.id },
         });
@@ -1427,7 +1427,7 @@ export const App: React.FC = () => {
         handleNewTab();
       } else if (key === 'n') {
         e.preventDefault();
-        soraIpc.send({
+        magpieIpc.send({
           domain: 'window',
           payload: { action: 'newWindow', incognito: e.shiftKey },
         });
@@ -1436,9 +1436,9 @@ export const App: React.FC = () => {
         setSidebarCollapsed((c) => !c);
       } else if (key === 'f') {
         const isViewer =
-          activeTab.url.startsWith('sora://pdf') ||
-          activeTab.url.startsWith('sora://docx') ||
-          activeTab.url.startsWith('sora://file');
+          activeTab.url.startsWith('magpie://pdf') ||
+          activeTab.url.startsWith('magpie://docx') ||
+          activeTab.url.startsWith('magpie://file');
         if (!isViewer) {
           e.preventDefault();
           setFindOpen(true);
@@ -1446,7 +1446,7 @@ export const App: React.FC = () => {
       } else if (key === 'p') {
         e.preventDefault();
         if (activeTab.url.startsWith('http://') || activeTab.url.startsWith('https://')) {
-          soraIpc.send({ domain: 'tab', payload: { action: 'print', tab_id: activeTab.id } });
+          magpieIpc.send({ domain: 'tab', payload: { action: 'print', tab_id: activeTab.id } });
         } else {
           window.print();
         }
@@ -1463,19 +1463,19 @@ export const App: React.FC = () => {
         }
       }
     };
-    window.addEventListener('sora-open-task-manager', onOpenTm);
-    window.addEventListener('sora-bookmarks-imported', onBookmarksImported);
+    window.addEventListener('magpie-open-task-manager', onOpenTm);
+    window.addEventListener('magpie-bookmarks-imported', onBookmarksImported);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('sora-open-task-manager', onOpenTm);
-      window.removeEventListener('sora-bookmarks-imported', onBookmarksImported);
+      window.removeEventListener('magpie-open-task-manager', onOpenTm);
+      window.removeEventListener('magpie-bookmarks-imported', onBookmarksImported);
     };
   }, [activeTab.id, handleNewTab, handleSaveBookmark]);
 
   // Sync persisted paused shield hosts to CEF on mount
   useEffect(() => {
     for (const host of pausedShieldHosts) {
-      soraIpc.send({
+      magpieIpc.send({
         domain: 'shield',
         payload: { action: 'setSiteEnabled', site: `https://${host}`, enabled: false },
       });
@@ -1496,7 +1496,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!activeHost || activeTab.isLoading) return;
     if (forceDarkHosts.includes(activeHost)) {
-      soraIpc.send({
+      magpieIpc.send({
         domain: 'tab',
         payload: { action: 'toggleForceDark', tab_id: activeTab.id, enabled: true },
       });
@@ -1513,7 +1513,7 @@ export const App: React.FC = () => {
         totalBytes: 0,
         speedBytesPerSec: 0,
       });
-      soraIpc.send({
+      magpieIpc.send({
         domain: 'settings',
         payload: {
           action: 'installUpdate',
@@ -1527,7 +1527,7 @@ export const App: React.FC = () => {
   }, [handleNewTab, updateProgress, updateStatus]);
 
   const handleDeviceScan = useCallback((kind: string) => {
-    soraIpc.send({ domain: 'device', payload: { action: 'scan', kind } });
+    magpieIpc.send({ domain: 'device', payload: { action: 'scan', kind } });
   }, []);
 
   const isIncognitoWindow =
@@ -1540,19 +1540,19 @@ export const App: React.FC = () => {
       <header
         onMouseDown={(e) => {
           if (e.button !== 0) return;
-          if ((e.target as HTMLElement).closest('.sora-no-drag')) return;
-          soraIpc.send({ domain: 'window', payload: { action: 'startDrag' } });
+          if ((e.target as HTMLElement).closest('.magpie-no-drag')) return;
+          magpieIpc.send({ domain: 'window', payload: { action: 'startDrag' } });
         }}
         onDoubleClick={(e) => {
-          if ((e.target as HTMLElement).closest('.sora-no-drag')) return;
+          if ((e.target as HTMLElement).closest('.magpie-no-drag')) return;
           setWindowState((s) => ({ ...s, isMaximized: !s.isMaximized }));
-          soraIpc.send({ domain: 'window', payload: { action: 'toggleMaximize' } });
+          magpieIpc.send({ domain: 'window', payload: { action: 'toggleMaximize' } });
         }}
-        className="sora-drag-region group relative z-30 flex h-[38px] w-full shrink-0 select-none items-center justify-between border-b border-white/[0.08] bg-[var(--v-surface)]/95 px-2 shadow-[0_1px_0_rgba(255,255,255,0.03)]"
+        className="magpie-drag-region group relative z-30 flex h-[38px] w-full shrink-0 select-none items-center justify-between border-b border-white/[0.08] bg-[var(--v-surface)]/95 px-2 shadow-[0_1px_0_rgba(255,255,255,0.03)]"
       >
         {/* Left: Sidebar Toggle, New Window Button & Brand (brand itself remains draggable) */}
         <div className="flex shrink-0 items-center gap-1.5">
-          <div className="sora-no-drag flex items-center gap-1">
+          <div className="magpie-no-drag flex items-center gap-1">
             <button
               type="button"
               onClick={() => {
@@ -1569,7 +1569,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                soraIpc.send({
+                magpieIpc.send({
                   domain: 'window',
                   payload: { action: 'newWindow', incognito: false },
                 });
@@ -1583,9 +1583,9 @@ export const App: React.FC = () => {
           </div>
 
           <div className="pointer-events-none ml-1 flex items-center gap-1.5">
-            <SoraLogo size={16} />
+            <MagpieLogo size={16} />
             <span className="font-serif text-[11px] font-semibold tracking-[0.26em] text-[var(--v-text)]/85">
-              SORA
+              MAGPIE
             </span>
             {isIncognitoWindow && (
               <span className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-medium text-purple-300">
@@ -1599,21 +1599,21 @@ export const App: React.FC = () => {
         <div className="pointer-events-none mx-3 flex min-w-0 flex-1 items-center justify-center gap-2">
           <span className="h-1 w-6 rounded-full bg-white/[0.14] transition-colors group-hover:bg-white/[0.26]" />
           <span className="max-w-[420px] truncate text-xs font-medium text-[var(--v-muted)]">
-            {activeTab?.title || 'Sora Browser'}
+            {activeTab?.title || 'Magpie Browser'}
           </span>
           <span className="h-1 w-6 rounded-full bg-white/[0.14] transition-colors group-hover:bg-white/[0.26]" />
         </div>
 
-        {/* Right: Sora AI Toggle + Minimize, Maximize/Restore & Close Controls */}
-        <div className="sora-no-drag flex shrink-0 items-center gap-1">
+        {/* Right: Magpie AI Toggle + Minimize, Maximize/Restore & Close Controls */}
+        <div className="magpie-no-drag flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => setAiOpen((v) => !v)}
-            title="Sora AI (Yerel Ollama / API)"
-            aria-label="Sora AI"
+            title="Magpie AI (Yerel Ollama / API)"
+            aria-label="Magpie AI"
             className={`mr-1 inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium transition-colors ${
               aiOpen
-                ? 'sora-accent-gradient shadow-sm'
+                ? 'magpie-accent-gradient shadow-sm'
                 : 'text-[var(--v-muted)] hover:bg-white/[0.10] hover:text-[var(--v-text)]'
             }`}
           >
@@ -1625,7 +1625,7 @@ export const App: React.FC = () => {
             type="button"
             onClick={() => {
               setWindowState((s) => ({ ...s, isMinimized: true }));
-              soraIpc.send({ domain: 'window', payload: { action: 'minimize' } });
+              magpieIpc.send({ domain: 'window', payload: { action: 'minimize' } });
             }}
             title={t('minimize')}
             aria-label={t('minimize')}
@@ -1638,7 +1638,7 @@ export const App: React.FC = () => {
             type="button"
             onClick={() => {
               setWindowState((s) => ({ ...s, isMaximized: !s.isMaximized }));
-              soraIpc.send({ domain: 'window', payload: { action: 'toggleMaximize' } });
+              magpieIpc.send({ domain: 'window', payload: { action: 'toggleMaximize' } });
             }}
             title={windowState.isMaximized ? t('restore') : t('maximize')}
             aria-label={windowState.isMaximized ? t('restore') : t('maximize')}
@@ -1654,7 +1654,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              soraIpc.send({ domain: 'window', payload: { action: 'close' } });
+              magpieIpc.send({ domain: 'window', payload: { action: 'close' } });
             }}
             title={t('close')}
             aria-label={t('close')}
@@ -1671,7 +1671,7 @@ export const App: React.FC = () => {
           settings.floatingFramePadding ? 'gap-2 p-2' : 'gap-0 p-0'
         }`}
       >
-        <SoraSidebar
+        <MagpieSidebar
           collapsed={sidebarCollapsed}
           tabs={tabs}
           activeTab={activeTab}
@@ -1691,12 +1691,12 @@ export const App: React.FC = () => {
           updateProgress={updateProgress}
           onInstallUpdate={handleInstallUpdate}
           onSetDefaultBrowser={() => {
-            soraIpc.send({ domain: 'settings', payload: { action: 'setDefaultBrowser' } });
+            magpieIpc.send({ domain: 'settings', payload: { action: 'setDefaultBrowser' } });
           }}
           onDismissDefaultBrowser={() => {
             setDefaultBrowserDismissed(true);
             try {
-              window.localStorage.setItem('sora.defaultBrowserDismissed', '1');
+              window.localStorage.setItem('magpie.defaultBrowserDismissed', '1');
             } catch {
               // Ignore
             }
@@ -1725,7 +1725,7 @@ export const App: React.FC = () => {
           onForward={handleForward}
           onReload={handleReload}
           onStopLoad={() => {
-            soraIpc.send({ domain: 'tab', payload: { action: 'stop', tab_id: activeTab.id } });
+            magpieIpc.send({ domain: 'tab', payload: { action: 'stop', tab_id: activeTab.id } });
             setTabs((prev) =>
               prev.map((tab) =>
                 tab.id === activeTab.id ? { ...tab, isLoading: false, loadProgress: 100 } : tab
@@ -1746,14 +1746,14 @@ export const App: React.FC = () => {
             setDownloadsOpen(false);
             setMediaOpen((v) => !v);
           }}
-          onOpenHistory={() => handleOpenInternalTab('sora://history', t('history'))}
+          onOpenHistory={() => handleOpenInternalTab('magpie://history', t('history'))}
           onOpenExtensions={() => {
-            soraIpc.send({ domain: 'extension', payload: { action: 'list' } });
-            handleOpenInternalTab('sora://extensions', t('extensions'));
+            magpieIpc.send({ domain: 'extension', payload: { action: 'list' } });
+            handleOpenInternalTab('magpie://extensions', t('extensions'));
           }}
-          onOpenSettings={() => handleOpenInternalTab('sora://settings', t('settings'))}
+          onOpenSettings={() => handleOpenInternalTab('magpie://settings', t('settings'))}
           onOpenGithub={() => {
-            if (activeTab.url === 'sora://newtab') {
+            if (activeTab.url === 'magpie://newtab') {
               handleNavigate('https://github.com');
             } else {
               handleNewTab('https://github.com');
@@ -1773,7 +1773,7 @@ export const App: React.FC = () => {
             onInstallUpdate={handleInstallUpdate}
             onNavigate={handleNavigate}
             onStopLoad={() => {
-              soraIpc.send({ domain: 'tab', payload: { action: 'stop', tab_id: activeTab.id } });
+              magpieIpc.send({ domain: 'tab', payload: { action: 'stop', tab_id: activeTab.id } });
               setTabs((prev) =>
                 prev.map((tab) =>
                   tab.id === activeTab.id ? { ...tab, isLoading: false, loadProgress: 100 } : tab
@@ -1795,7 +1795,7 @@ export const App: React.FC = () => {
               if (!activeTab.url.startsWith('http://') && !activeTab.url.startsWith('https://')) {
                 return;
               }
-              soraIpc.send({
+              magpieIpc.send({
                 domain: 'settings',
                 payload: {
                   action: 'createDesktopShortcut',
@@ -1807,7 +1807,7 @@ export const App: React.FC = () => {
             onRemoveHistoryEntry={removeHistoryEntry}
             onOpenCommandPalette={() => setCommandPaletteOpen(true)}
             onInspectSsl={() => {
-              soraIpc.send({
+              magpieIpc.send({
                 domain: 'settings',
                 payload: { action: 'inspectSiteSsl', url: activeTab.url },
               });
@@ -1822,9 +1822,9 @@ export const App: React.FC = () => {
                 : [...pausedShieldHosts, activeHost];
               setPausedShieldHosts(nextList);
               try {
-                localStorage.setItem('sora_paused_shield_hosts', JSON.stringify(nextList));
+                localStorage.setItem('magpie_paused_shield_hosts', JSON.stringify(nextList));
               } catch {}
-              soraIpc.send({
+              magpieIpc.send({
                 domain: 'shield',
                 payload: {
                   action: 'setSiteEnabled',
@@ -1832,7 +1832,7 @@ export const App: React.FC = () => {
                   enabled: currentlyPaused,
                 },
               });
-              soraIpc.send({
+              magpieIpc.send({
                 domain: 'tab',
                 payload: { action: 'reload', tab_id: activeTab.id, ignore_cache: false },
               });
@@ -1847,21 +1847,21 @@ export const App: React.FC = () => {
                 : forceDarkHosts.filter((h) => h !== activeHost);
               setForceDarkHosts(nextList);
               try {
-                localStorage.setItem('sora_force_dark_hosts', JSON.stringify(nextList));
+                localStorage.setItem('magpie_force_dark_hosts', JSON.stringify(nextList));
               } catch {}
-              soraIpc.send({
+              magpieIpc.send({
                 domain: 'tab',
                 payload: { action: 'toggleForceDark', tab_id: activeTab.id, enabled: nextEnabled },
               });
             }}
             onToggleReaderMode={() => {
-              soraIpc.send({
+              magpieIpc.send({
                 domain: 'tab',
                 payload: { action: 'toggleReaderMode', tab_id: activeTab.id },
               });
             }}
             onTogglePip={() => {
-              soraIpc.send({
+              magpieIpc.send({
                 domain: 'media',
                 payload: { action: 'togglePip', tab_id: activeTab.id },
               });
@@ -1886,7 +1886,7 @@ export const App: React.FC = () => {
             onClose={() => {
               setFindOpen(false);
               setFindQuery('');
-              soraIpc.send({
+              magpieIpc.send({
                 domain: 'tab',
                 payload: { action: 'stopFinding', tab_id: activeTab.id },
               });
@@ -1909,48 +1909,48 @@ export const App: React.FC = () => {
             cookieImportResult={cookieImportResult}
             onNavigate={handleNavigate}
             onSetDefaultBrowser={() => {
-              soraIpc.send({ domain: 'settings', payload: { action: 'setDefaultBrowser' } });
+              magpieIpc.send({ domain: 'settings', payload: { action: 'setDefaultBrowser' } });
             }}
             onImportCookies={() => {
-              soraIpc.send({ domain: 'settings', payload: { action: 'importCookies' } });
+              magpieIpc.send({ domain: 'settings', payload: { action: 'importCookies' } });
             }}
             onRequestNotificationPermissions={() => {
-              soraIpc.send({
+              magpieIpc.send({
                 domain: 'settings',
                 payload: { action: 'getNotificationPermissions' },
               });
             }}
             onSetNotificationPermission={(origin, permission) => {
-              soraIpc.send({
+              magpieIpc.send({
                 domain: 'settings',
                 payload: { action: 'setNotificationPermission', origin, permission },
               });
             }}
             onRemoveNotificationPermission={(origin) => {
-              soraIpc.send({
+              magpieIpc.send({
                 domain: 'settings',
                 payload: { action: 'removeNotificationPermission', origin },
               });
             }}
             onTestNotification={() => {
-              playSoftSoraChime(true);
-              soraIpc.send({ domain: 'settings', payload: { action: 'testNotification' } });
+              playSoftMagpieChime(true);
+              magpieIpc.send({ domain: 'settings', payload: { action: 'testNotification' } });
             }}
             onInstallCrx={handleInstallCrx}
             onOpenChromeWebStore={() => handleNewTab('https://chromewebstore.google.com')}
             onUpdateSettings={updateSettings}
             onRequestCertificates={() => {
-              soraIpc.send({ domain: 'settings', payload: { action: 'getCertificates' } });
+              magpieIpc.send({ domain: 'settings', payload: { action: 'getCertificates' } });
             }}
             onClearBrowsingData={() => {
               clearHistory();
-              soraIpc.send({ domain: 'settings', payload: { action: 'clearBrowsingData' } });
-              if (!soraIpc.isNativeHost) {
+              magpieIpc.send({ domain: 'settings', payload: { action: 'clearBrowsingData' } });
+              if (!magpieIpc.isNativeHost) {
                 setBrowsingDataClearedAt(Date.now());
               }
             }}
             onOpenUserDataFolder={() => {
-              soraIpc.send({ domain: 'settings', payload: { action: 'openUserDataFolder' } });
+              magpieIpc.send({ domain: 'settings', payload: { action: 'openUserDataFolder' } });
             }}
             onOpenDeveloperGithub={() => handleNewTab('https://github.com/keqingexe')}
             onOpenDeveloperInstagram={() =>
@@ -1961,52 +1961,52 @@ export const App: React.FC = () => {
             backupMessage={backupMessage}
             onExportBackup={(passphrase) => {
               setBackupMessage(null);
-              soraIpc.send({
+              magpieIpc.send({
                 domain: 'settings',
                 payload: { action: 'exportBackup', passphrase },
               });
             }}
             onImportBackup={(passphrase) => {
               setBackupMessage(null);
-              soraIpc.send({
+              magpieIpc.send({
                 domain: 'settings',
                 payload: { action: 'importBackup', passphrase },
               });
             }}
             onOpenDevicePicker={() => setDevicePickerOpen(true)}
             onCheckUpdates={() => {
-              soraIpc.send({ domain: 'settings', payload: { action: 'checkUpdates' } });
+              magpieIpc.send({ domain: 'settings', payload: { action: 'checkUpdates' } });
             }}
             onInstallUpdate={handleInstallUpdate}
             onRemoveHistoryEntry={removeHistoryEntry}
             onClearHistory={clearHistory}
             onLoadUnpackedExtension={() => {
               setExtensionError(null);
-              soraIpc.send({ domain: 'extension', payload: { action: 'loadUnpacked' } });
+              magpieIpc.send({ domain: 'extension', payload: { action: 'loadUnpacked' } });
             }}
             onRemoveExtension={(extensionId) => {
-              soraIpc.removeCrxExtension(extensionId).catch(() => {});
+              magpieIpc.removeCrxExtension(extensionId).catch(() => {});
             }}
             onOpenExtensionPopup={(extensionId) => {
               const found = installedExtensions.find((e) => e.id === extensionId);
               if (found?.popupUrl) {
                 setExtensionPopup({ extensionId, popupUrl: found.popupUrl });
               }
-              soraIpc.send({
+              magpieIpc.send({
                 domain: 'extension',
                 payload: { action: 'openPopup', extension_id: extensionId },
               });
             }}
             onTogglePinSite={(id) => {
               togglePinSite(id);
-              soraIpc.send({
+              magpieIpc.send({
                 domain: 'history',
                 payload: { action: 'togglePinSite', site_id: id },
               });
             }}
             onRemoveSite={(id) => {
               removeSite(id);
-              soraIpc.send({
+              magpieIpc.send({
                 domain: 'history',
                 payload: { action: 'removeSite', site_id: id },
               });
@@ -2035,7 +2035,7 @@ export const App: React.FC = () => {
       />
 
       <MediaControlPopover
-        isOpen={mediaOpen && !soraIpc.usesExternalPopovers}
+        isOpen={mediaOpen && !magpieIpc.usesExternalPopovers}
         sidebarCollapsed={sidebarCollapsed}
         tab={activeTab}
         onClose={() => setMediaOpen(false)}
@@ -2047,7 +2047,7 @@ export const App: React.FC = () => {
                 : t
             )
           );
-          soraIpc.send({
+          magpieIpc.send({
             domain: 'media',
             payload: {
               action: 'setVolumeBoost',
@@ -2063,16 +2063,16 @@ export const App: React.FC = () => {
           setTabs((prev) =>
             prev.map((t) => (t.id === activeTab.id ? { ...t, audioOnly: next } : t))
           );
-          soraIpc.send({
+          magpieIpc.send({
             domain: 'media',
             payload: { action: 'setAudioOnly', tab_id: activeTab.id, enabled: next },
           });
         }}
         onTogglePip={() => {
-          soraIpc.send({ domain: 'media', payload: { action: 'togglePip', tab_id: activeTab.id } });
+          magpieIpc.send({ domain: 'media', payload: { action: 'togglePip', tab_id: activeTab.id } });
         }}
         onTransport={(control) => {
-          soraIpc.send({
+          magpieIpc.send({
             domain: 'media',
             payload: { action: 'transport', tab_id: activeTab.id, control },
           });
@@ -2080,17 +2080,17 @@ export const App: React.FC = () => {
       />
 
       <HidChooserPopover
-        request={soraIpc.usesExternalPopovers ? null : hidChooserRequest}
+        request={magpieIpc.usesExternalPopovers ? null : hidChooserRequest}
         onSelect={(requestId, deviceId) => {
           setHidChooserRequest(null);
-          soraIpc.send({
+          magpieIpc.send({
             domain: 'device',
             payload: { action: 'select', request_id: requestId, device_id: deviceId },
           });
         }}
         onCancel={(requestId) => {
           setHidChooserRequest(null);
-          soraIpc.send({
+          magpieIpc.send({
             domain: 'device',
             payload: { action: 'cancel', request_id: requestId },
           });
@@ -2098,7 +2098,7 @@ export const App: React.FC = () => {
       />
 
       <DownloadPanel
-        isOpen={downloadsOpen && !soraIpc.usesExternalPopovers}
+        isOpen={downloadsOpen && !magpieIpc.usesExternalPopovers}
         downloads={downloads}
         onClose={() => setDownloadsOpen(false)}
         onTogglePause={(id) => {
@@ -2109,7 +2109,7 @@ export const App: React.FC = () => {
               d.id === id ? { ...d, status: resuming ? 'inprogress' : 'paused' } : d
             )
           );
-          soraIpc.send(
+          magpieIpc.send(
             resuming
               ? { domain: 'download', payload: { action: 'resume', download_id: id } }
               : { domain: 'download', payload: { action: 'pause', download_id: id } }
@@ -2119,14 +2119,14 @@ export const App: React.FC = () => {
           setDownloads((prev) =>
             prev.map((d) => (d.id === id ? { ...d, status: 'cancelled' } : d))
           );
-          soraIpc.send({ domain: 'download', payload: { action: 'cancel', download_id: id } });
+          magpieIpc.send({ domain: 'download', payload: { action: 'cancel', download_id: id } });
         }}
         onRevealInFolder={(id) => {
           const target = downloads.find((d) => d.id === id);
           if (target?.savePath) {
-            soraIpc.showItemInFolder(target.savePath);
+            magpieIpc.showItemInFolder(target.savePath);
           } else {
-            soraIpc.send({
+            magpieIpc.send({
               domain: 'download',
               payload: { action: 'revealInFolder', download_id: id },
             });
@@ -2137,7 +2137,7 @@ export const App: React.FC = () => {
       <PermissionBanner
         request={permissionRequest}
         onRespond={(requestId, allow, remember) => {
-          soraIpc.send({
+          magpieIpc.send({
             domain: 'permission',
             payload: { action: 'respond', request_id: requestId, allow, remember },
           });
@@ -2151,7 +2151,7 @@ export const App: React.FC = () => {
         onClose={() => setDevicePickerOpen(false)}
         onScan={handleDeviceScan}
         onConnect={(dev) => {
-          soraIpc.send({
+          magpieIpc.send({
             domain: 'device',
             payload: { action: 'select', request_id: 'manual', device_id: dev.device_id },
           });
@@ -2270,7 +2270,7 @@ export const App: React.FC = () => {
         onSelectTab={handleSelectTab}
         onToggleMuteTab={handleToggleMuteTab}
         onSleepTab={(tabId) => {
-          soraIpc.send({
+          magpieIpc.send({
             domain: 'tab',
             payload: { action: 'sleep', tab_id: tabId, thumbnail_data_url: null },
           });
@@ -2279,7 +2279,7 @@ export const App: React.FC = () => {
           );
         }}
         onWakeTab={(tabId) => {
-          soraIpc.send({ domain: 'tab', payload: { action: 'wake', tab_id: tabId } });
+          magpieIpc.send({ domain: 'tab', payload: { action: 'wake', tab_id: tabId } });
           setTabs((prev) =>
             prev.map((tab) => (tab.id === tabId ? { ...tab, lifecycle: 'background' } : tab))
           );
@@ -2293,7 +2293,7 @@ export const App: React.FC = () => {
         <div
           onClick={() => {
             setGlanceState(null);
-            soraIpc.send({ domain: 'window', payload: { action: 'closeGlance' } });
+            magpieIpc.send({ domain: 'window', payload: { action: 'closeGlance' } });
           }}
           className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
         >
@@ -2325,7 +2325,7 @@ export const App: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setGlanceState(null);
-                    soraIpc.send({ domain: 'window', payload: { action: 'promoteGlanceToTab' } });
+                    magpieIpc.send({ domain: 'window', payload: { action: 'promoteGlanceToTab' } });
                   }}
                   className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-white/[0.08] px-2.5 text-xs font-medium text-[var(--v-text)] transition-colors hover:bg-[var(--v-accent-solid)] hover:text-[var(--v-accent-contrast)]"
                 >
@@ -2336,7 +2336,7 @@ export const App: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setGlanceState(null);
-                    soraIpc.send({ domain: 'window', payload: { action: 'closeGlance' } });
+                    magpieIpc.send({ domain: 'window', payload: { action: 'closeGlance' } });
                   }}
                   title="Kapat (Esc)"
                   aria-label="Glance kapat"

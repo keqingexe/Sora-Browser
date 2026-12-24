@@ -1,0 +1,24 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Magpie Browser
+GenericName=Web Browser
+Comment=Privacy-focused desktop web browser powered by Rust and CEF
+Exec=magpie-browser %U
+Icon=io.github.keqingexe.MagpieBrowser
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/json;text/csv;text/markdown;text/plain;image/png;image/jpeg;image/webp;image/svg+xml;
+StartupWMClass=magpie-browser
+StartupNotify=true
+Actions=new-window;new-private-window;
+
+[Desktop Action new-window]
+Name=New Window
+Name[tr]=Yeni Pencere
+Exec=magpie-browser --new-window
+
+[Desktop Action new-private-window]
+Name=New Incognito Window
+Name[tr]=Yeni Gizli Pencere
+Exec=magpie-browser --new-window --incognito

@@ -1,0 +1,52 @@
+app-id: io.github.keqingexe.MagpieBrowser
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: magpie-browser
+separate-locales: false
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  # Required for GPU acceleration AND WebHID (/dev/hidraw*) mouse/keyboard web drivers (e.g. ATK Hub)
+  - --device=all
+  - --filesystem=xdg-download
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.portal.Desktop
+  - --talk-name=org.freedesktop.ScreenSaver
+  - --own-name=org.mpris.MediaPlayer2.MagpieBrowser
+
+modules:
+  - name: magpie-browser
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 apply_extra /app/bin/apply_extra
+      - install -Dm755 magpie-wrapper.sh /app/bin/magpie-browser
+      - install -Dm644 io.github.keqingexe.MagpieBrowser.desktop /app/share/applications/io.github.keqingexe.MagpieBrowser.desktop
+      - install -Dm644 io.github.keqingexe.MagpieBrowser.metainfo.xml /app/share/metainfo/io.github.keqingexe.MagpieBrowser.metainfo.xml
+      - install -Dm644 logo.svg /app/share/icons/hicolor/scalable/apps/io.github.keqingexe.MagpieBrowser.svg
+      - install -Dm644 magpie-icon-256.png /app/share/icons/hicolor/256x256/apps/io.github.keqingexe.MagpieBrowser.png
+    sources:
+      - type: extra-data
+        filename: magpie-browser.tar.gz
+        only-arches:
+          - x86_64
+        # Update URL, sha256 and size from Magpie-Browser-<version>-flathub-info.txt produced by GitHub Actions
+        url: https://github.com/keqingexe/Magpie-Browser/releases/download/v2.0.0/Magpie-Browser-2.0.0-linux-x86_64.tar.gz
+        sha256: ee708d4e0a47f7ed5290f1e08f057c82d1d1a15b5d575676cff40627a5422020
+        size: 453193614
+      - type: file
+        path: apply_extra
+      - type: file
+        path: magpie-wrapper.sh
+      - type: file
+        path: io.github.keqingexe.MagpieBrowser.desktop
+      - type: file
+        path: io.github.keqingexe.MagpieBrowser.metainfo.xml
+      - type: file
+        path: ../../ui/src/assets/logo.svg
+      - type: file
+        path: ../../crates/magpie-app/assets/magpie-icon-256.png

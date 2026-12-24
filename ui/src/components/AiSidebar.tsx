@@ -17,7 +17,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { soraIpc } from '../ipc/soraBridge';
+import { magpieIpc } from '../ipc/magpieBridge';
 
 export type AiProvider = 'ollama' | 'gemini' | 'claude' | 'openai' | 'custom-openai';
 
@@ -60,7 +60,7 @@ const DEFAULT_API_MODELS: Record<Exclude<AiProvider, 'ollama'>, string> = {
 };
 
 function getIpcToken(): string {
-  return (window as unknown as { __SORA_IPC_TOKEN__?: string }).__SORA_IPC_TOKEN__ || '';
+  return (window as unknown as { __MAGPIE_IPC_TOKEN__?: string }).__MAGPIE_IPC_TOKEN__ || '';
 }
 
 export const AiSidebar: React.FC<AiSidebarProps> = ({
@@ -104,7 +104,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
     try {
       const res = await fetch('/api/ai/config', {
         cache: 'no-store',
-        headers: { 'X-Sora-Token': getIpcToken() },
+        headers: { 'X-Magpie-Token': getIpcToken() },
       });
       const data = await res.json();
       if (data?.ok && data?.config) {
@@ -121,7 +121,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
     try {
       const res = await fetch('/api/ai/ollama-models', {
         cache: 'no-store',
-        headers: { 'X-Sora-Token': getIpcToken() },
+        headers: { 'X-Magpie-Token': getIpcToken() },
       });
       const data = await res.json();
       if (data?.ok && Array.isArray(data.models)) {
@@ -168,7 +168,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'X-Sora-Token': getIpcToken(),
+            'X-Magpie-Token': getIpcToken(),
           },
           body: JSON.stringify(patch),
         });
@@ -217,7 +217,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'X-Sora-Token': getIpcToken(),
+            'X-Magpie-Token': getIpcToken(),
           },
           body: JSON.stringify({
             messages: nextHistory.slice(-16).map((m) => ({ role: m.role, content: m.content })),
@@ -255,7 +255,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
       if (sending) return;
       if (activeTabUrl.startsWith('http')) {
         pendingActionRef.current = prompt;
-        soraIpc.send({ domain: 'tab', payload: { action: 'extractPageText', tab_id: activeTabId } });
+        magpieIpc.send({ domain: 'tab', payload: { action: 'extractPageText', tab_id: activeTabId } });
         // Fallback if page extraction doesn't respond within 700ms
         setTimeout(() => {
           if (pendingActionRef.current === prompt) {
@@ -291,7 +291,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="text-xs font-semibold text-[var(--v-text)]">Sora AI</span>
+              <span className="text-xs font-semibold text-[var(--v-text)]">Magpie AI</span>
               <span className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--v-muted)]">
                 {isLocalMode ? 'Yerel' : 'API'}
               </span>
@@ -346,7 +346,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
             onClick={() => void persistConfig({ provider: 'ollama' })}
             className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-medium transition-colors ${
               isLocalMode
-                ? 'sora-accent-gradient shadow-sm'
+                ? 'magpie-accent-gradient shadow-sm'
                 : 'text-[var(--v-muted)] hover:text-[var(--v-text)]'
             }`}
           >
@@ -363,7 +363,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
             }}
             className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-medium transition-colors ${
               !isLocalMode
-                ? 'sora-accent-gradient shadow-sm'
+                ? 'magpie-accent-gradient shadow-sm'
                 : 'text-[var(--v-muted)] hover:text-[var(--v-text)]'
             }`}
           >
@@ -441,7 +441,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
                     ollamaModel: config.ollamaModel,
                   })
                 }
-                className="sora-accent-gradient flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11.5px] font-semibold"
+                className="magpie-accent-gradient flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11.5px] font-semibold"
               >
                 {savedToast ? <Check className="h-3.5 w-3.5" /> : null}
                 <span>{savedToast ? 'Kaydedildi' : 'Ollama Ayarlarını Kaydet'}</span>
@@ -544,7 +544,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
                       ...(apiKeyDraft.trim() ? { apiKey: apiKeyDraft.trim() } : {}),
                     })
                   }
-                  className="sora-accent-gradient flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11.5px] font-semibold"
+                  className="magpie-accent-gradient flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11.5px] font-semibold"
                 >
                   {savedToast ? <Check className="h-3.5 w-3.5" /> : null}
                   <span>{savedToast ? 'Kaydedildi' : 'API Ayarlarını Kaydet'}</span>
@@ -617,7 +617,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--v-accent-soft)] text-[var(--v-accent-solid)]">
               <Bot className="h-5 w-5" />
             </div>
-            <p className="text-xs font-semibold text-[var(--v-text)]">Sora AI Hazır</p>
+            <p className="text-xs font-semibold text-[var(--v-text)]">Magpie AI Hazır</p>
             <p className="max-w-[260px] text-[11px] leading-relaxed">
               {isLocalMode
                 ? 'Yerel Ollama modelinle gizli sohbet et veya açık sayfayı tek tıkla özetle.'
@@ -640,7 +640,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
               <div
                 className={`max-w-[92%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-xs leading-relaxed ${
                   m.role === 'user'
-                    ? 'sora-accent-gradient rounded-br-sm'
+                    ? 'magpie-accent-gradient rounded-br-sm'
                     : 'rounded-bl-sm border border-white/10 bg-white/[0.05] text-[var(--v-text)]'
                 }`}
               >
@@ -721,7 +721,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
           <button
             type="submit"
             disabled={sending || !input.trim()}
-            className="sora-accent-gradient flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-opacity disabled:opacity-40"
+            className="magpie-accent-gradient flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-opacity disabled:opacity-40"
           >
             <Send className="h-3.5 w-3.5" />
           </button>

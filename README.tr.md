@@ -1,10 +1,10 @@
 <div align="center">
 
-# SORA BROWSER
+# MAGPIE BROWSER
 
 **[🇬🇧 English](./README.md)** · **[🇹🇷 Türkçe](./README.tr.md)**
 
-**Rust ve CEF 158 ile geliştirilen gizlilik odaklı, açık kaynaklı Linux masaüstü web tarayıcısı — Glance yüzen bağlantı önizlemesi, 5 bantlı Sora Audio Studio ekolayzır, yerel Ollama ve BYOK yapay zeka kenar çubuğu, dikey çalışma alanları, şeffaf izleyici engelleme, Chrome eklenti desteği ve modern web donanım sürücüleriyle.**
+**Rust ve CEF 158 ile geliştirilen gizlilik odaklı, açık kaynaklı Linux masaüstü web tarayıcısı — Glance yüzen bağlantı önizlemesi, 5 bantlı Magpie Audio Studio ekolayzır, yerel Ollama ve BYOK yapay zeka kenar çubuğu, dikey çalışma alanları, şeffaf izleyici engelleme, Chrome eklenti desteği ve modern web donanım sürücüleriyle.**
 
 [![Lisans](https://img.shields.io/badge/Lisans-GPL--3.0-10B981?style=for-the-badge)](./LICENSE)
 [![Kaynak](https://img.shields.io/badge/Kaynak-A%C3%A7%C4%B1k%20Kaynak-8B5CF6?style=for-the-badge)](#lisans--dağıtım)
@@ -21,59 +21,59 @@ Geliştirici: **[Yuheng Keqing (`@keqingexe`)](https://github.com/keqingexe)**
 
 ## Genel Bakış
 
-**Sora Browser**, dikkat dağıtmayan sade bir masaüstü çalışma alanını GPU hızlandırmalı, yüksek hızlı **Rust + CEF 158 (Chromium)** gezinme motoru ve yerleşik gizlilik korumasıyla birleştirir. İmzası olan **Midnight Ember & Electric Coral** tasarım dili üzerine kurulan Sora; sekmelerinizi ve çalışma alanlarınızı düzenli tutar, ses ve video deneyimini özel stüdyo ekolayzırıyla geliştirir, kendi Ollama kurulumunuz veya API anahtarınızla çalışan isteğe bağlı gizli bir yapay zeka asistanı sunar ve engellenen her izleyiciyi tek bakışta görmenizi sağlar.
+**Magpie Browser**, dikkat dağıtmayan sade bir masaüstü çalışma alanını GPU hızlandırmalı, yüksek hızlı **Rust + CEF 158 (Chromium)** gezinme motoru ve yerleşik gizlilik korumasıyla birleştirir. İmzası olan **Midnight Ember & Electric Coral** tasarım dili üzerine kurulan Magpie; sekmelerinizi ve çalışma alanlarınızı düzenli tutar, ses ve video deneyimini özel stüdyo ekolayzırıyla geliştirir, kendi Ollama kurulumunuz veya API anahtarınızla çalışan isteğe bağlı gizli bir yapay zeka asistanı sunar ve engellenen her izleyiciyi tek bakışta görmenizi sağlar.
 
-> **Açık Kaynak (GPL-3.0):** Sora Browser, **GNU General Public License v3.0** ile lisanslanmış özgür ve açık kaynaklı bir yazılımdır. Resmi Linux paketleri GitHub Actions üzerinden derlenip doğrudan **[Releases](https://github.com/keqingexe/Sora-Browser/releases)** sayfasında yayınlanır.
+> **Açık Kaynak (GPL-3.0):** Magpie Browser, **GNU General Public License v3.0** ile lisanslanmış özgür ve açık kaynaklı bir yazılımdır. Resmi Linux paketleri GitHub Actions üzerinden derlenip doğrudan **[Releases](https://github.com/keqingexe/Magpie-Browser/releases)** sayfasında yayınlanır.
 
-![Sora Browser](./screenshots/sora-main.png)
+![Magpie Browser](./screenshots/magpie-main.png)
 
 ---
 
 ## Kurulum
 
-Resmi Linux paketleri, `SHA256SUMS.txt` doğrulama özetleriyle birlikte [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasında yayınlanır.
+Resmi Linux paketleri, `SHA256SUMS.txt` doğrulama özetleriyle birlikte [Releases](https://github.com/keqingexe/Magpie-Browser/releases) sayfasında yayınlanır.
 
 ### Ubuntu / Debian (`.deb`)
-1. [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasından `Sora-Browser-*-linux-amd64.deb` paketini indirin.
+1. [Releases](https://github.com/keqingexe/Magpie-Browser/releases) sayfasından `Magpie-Browser-*-linux-amd64.deb` paketini indirin.
 2. Terminal üzerinden kurun:
    ```bash
-   sudo apt install ./Sora-Browser-*-linux-amd64.deb
+   sudo apt install ./Magpie-Browser-*-linux-amd64.deb
    ```
 
 ### Fedora / RHEL / openSUSE (`.rpm`)
-1. [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasından `Sora-Browser-*-linux-x86_64.rpm` paketini indirin.
+1. [Releases](https://github.com/keqingexe/Magpie-Browser/releases) sayfasından `Magpie-Browser-*-linux-x86_64.rpm` paketini indirin.
 2. Terminal üzerinden kurun:
    - **Fedora / RHEL / Nobara / Rocky / Alma:**
      ```bash
-     sudo dnf install ./Sora-Browser-*-linux-x86_64.rpm
+     sudo dnf install ./Magpie-Browser-*-linux-x86_64.rpm
      ```
    - **openSUSE:**
      ```bash
-     sudo zypper install ./Sora-Browser-*-linux-x86_64.rpm
+     sudo zypper install ./Magpie-Browser-*-linux-x86_64.rpm
      ```
 
 ### Arch Linux ve Diğer Dağıtımlar (`.AppImage`)
-1. [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasından `Sora-Browser-*-x86_64.AppImage` dosyasını indirin.
+1. [Releases](https://github.com/keqingexe/Magpie-Browser/releases) sayfasından `Magpie-Browser-*-x86_64.AppImage` dosyasını indirin.
 2. Kalıcı bir klasöre taşıyıp çalıştırılabilir hale getirin:
    ```bash
    mkdir -p ~/Applications
-   mv ~/Downloads/Sora-Browser-*-x86_64.AppImage ~/Applications/SoraBrowser.AppImage
-   chmod +x ~/Applications/SoraBrowser.AppImage
+   mv ~/Downloads/Magpie-Browser-*-x86_64.AppImage ~/Applications/MagpieBrowser.AppImage
+   chmod +x ~/Applications/MagpieBrowser.AppImage
    ```
 3. **Varsayılan Tarayıcı & Uygulama Menüsü Entegrasyonu:**
-   - **Sora Browser → Ayarlar** bölümünü açıp **Varsayılan Yap** butonuna tıklayın (yolun geçerli kalması için önce `.AppImage` dosyasını kalıcı klasörüne taşıyın).
+   - **Magpie Browser → Ayarlar** bölümünü açıp **Varsayılan Yap** butonuna tıklayın (yolun geçerli kalması için önce `.AppImage` dosyasını kalıcı klasörüne taşıyın).
    - *Arch / Wayland kullanıcıları için ipucu:* AppImage dosyasını uygulama menünüze entegre etmek için **Gear Lever** veya **AppImageLauncher** da kullanabilirsiniz.
 
 ### Taşınabilir Arşiv (`.tar.gz`)
-1. [Releases](https://github.com/keqingexe/Sora-Browser/releases) sayfasından `Sora-Browser-*-linux-x86_64.tar.gz` dosyasını indirin.
+1. [Releases](https://github.com/keqingexe/Magpie-Browser/releases) sayfasından `Magpie-Browser-*-linux-x86_64.tar.gz` dosyasını indirin.
 2. Arşivi çıkarıp çalıştırın:
    ```bash
-   tar -xzf Sora-Browser-*-linux-x86_64.tar.gz -C ~/Applications/sora-browser
-   ~/Applications/sora-browser/sora-app
+   tar -xzf Magpie-Browser-*-linux-x86_64.tar.gz -C ~/Applications/magpie-browser
+   ~/Applications/magpie-browser/magpie-app
    ```
 
 ### Flatpak / Flathub
-Flatpak manifestosu ve başlatıcı betikleri depodaki [`packaging/flathub/`](./packaging/flathub/) klasöründe tutulmaktadır. Sora, Flathub inceleme ve yayınlama sürecine hazırlık olarak Flatpak/bubblewrap uyumluluğunu aktif şekilde geliştirmektedir.
+Flatpak manifestosu ve başlatıcı betikleri depodaki [`packaging/flathub/`](./packaging/flathub/) klasöründe tutulmaktadır. Magpie, Flathub inceleme ve yayınlama sürecine hazırlık olarak Flatpak/bubblewrap uyumluluğunu aktif şekilde geliştirmektedir.
 
 ---
 
@@ -83,13 +83,13 @@ Flatpak manifestosu ve başlatıcı betikleri depodaki [`packaging/flathub/`](./
 | :--- | :--- |
 | **Sade Arayüz & Canlı Temalar** | Sürüklenebilir üst başlık çubuğu ve yerel pencere kontrollerine sahip çerçevesiz pencere, daraltılabilir animasyonlu yan menü, kompakt yan panel modu, satır içi otomatik tamamlamalı üst adres çubuğu, hızlı komut paleti (`Ctrl+K`), kalıcı pencere boyutu/konumu ve anında değiştirilebilen 4 tema (*Midnight Ember & Electric Coral*, *Cyber Violet & Amethyst*, *Emerald & Liquid Gold*, *Noir & Cream*). |
 | **Glance Bağlantı Önizleme** | Mevcut sekmenizden ayrılmadan herhangi bir bağlantıyı yüzen pencerede önizleyin (`Alt+Tık` veya sağ tık → *Glance'te Aç*). `Esc` ile kapatın veya tek tıkla tam sekmeye dönüştürün. |
-| **Sora AI Kenar Çubuğu** | Hem **yerel Ollama modellerini** (yerel uç noktadan otomatik listeleme) hem de **kendi API anahtarınızı (BYOK)** (*Gemini*, *Claude*, *OpenAI* veya OpenAI uyumlu özel uç noktalar) destekleyen, isteğe bağlı aktif sayfa bağlamı okuyabilen yerleşik yapay zeka paneli. |
+| **Magpie AI Kenar Çubuğu** | Hem **yerel Ollama modellerini** (yerel uç noktadan otomatik listeleme) hem de **kendi API anahtarınızı (BYOK)** (*Gemini*, *Claude*, *OpenAI* veya OpenAI uyumlu özel uç noktalar) destekleyen, isteğe bağlı aktif sayfa bağlamı okuyabilen yerleşik yapay zeka paneli. |
 | **Sekmeler, Çalışma Alanları & Çoklu Pencere** | Sürükle-bırak sıralanabilir dikey sekme listesi, çalışma alanları, kalıcı sabitlenmiş sekmeler, bellek kullanımını düşük tutan otomatik sekme uyutma, sınırsız eşzamanlı pencere (`Ctrl+N`), gizli pencere (`Ctrl+Shift+N`) ve canlı Görev Yöneticisi (`Shift+Esc`). |
-| **Sora Audio Studio 2.0** | **5 bantlı ekolayzır**, tek tıkla ses ön ayarları (*Düz*, *Müzik*, *Bas*, *Ses*, *Oyun*), **%0–%400 Ses Yükseltici**, **150Hz Bas Güçlendirme**, Saf Ses modu, sekme susturma ve Resim İçinde Resim (PiP) sunan yüzen medya paneli. |
+| **Magpie Audio Studio 2.0** | **5 bantlı ekolayzır**, tek tıkla ses ön ayarları (*Düz*, *Müzik*, *Bas*, *Ses*, *Oyun*), **%0–%400 Ses Yükseltici**, **150Hz Bas Güçlendirme**, Saf Ses modu, sekme susturma ve Resim İçinde Resim (PiP) sunan yüzen medya paneli. |
 | **Okuma & Yerleşik Görüntüleyiciler** | Dikkat dağıtmayan **Okuyucu Modu**, açık renkli siteler için site bazlı **Akıllı Karanlık Mod**, genel sayfa yakınlaştırma (`Ctrl+` / `Ctrl-`) ve yerleşik **PDF**, **DOCX**, JSON/CSV/kod/görsel/medya görüntüleyicileri. |
 | **Gizlilik Kalkanı & Reklam Engelleyici** | Yerleşik `adblock-rust` reklam, izleyici, telemetri ve kripto-madenci engelleme; otomatik URL takip parametresi temizleyici (`utm_*`, `fbclid`, `gclid` vb.); kategori kırılımlı sekmeye özel canlı engelleme sayacı ve tek tıkla site bazlı kalkan yönetimi. |
 | **Güvenlik & Şifre Kasası** | Otomatik kaydetme ve doldurma destekli şifreli yerel **Şifre Yöneticisi**, otomatik HTTPS-Only yükseltme, WebRTC IP sızıntısı koruması, 3. taraf çerez engelleme, tıklanabilir **SSL/TLS Sertifika Görüntüleyici**, sertifika yöneticisi ve tek tıkla tarama verisi temizleme. |
-| **Kolay Geçiş** | Chrome, Firefox, Brave, Edge, Chromium, Vivaldi, Opera ve diğer uyumlu Chromium/Firefox profillerindeki yer imlerinizi, geçmişinizi, çerezlerinizi ve kayıtlı girişlerinizi tek tıkla Sora'ya aktarın. |
+| **Kolay Geçiş** | Chrome, Firefox, Brave, Edge, Chromium, Vivaldi, Opera ve diğer uyumlu Chromium/Firefox profillerindeki yer imlerinizi, geçmişinizi, çerezlerinizi ve kayıtlı girişlerinizi tek tıkla Magpie'ya aktarın. |
 | **Medya & Kodek Desteği** | CEF 158 üzerinden geniş modern web medya desteği (H.264/AAC/MP3) ve otomatik Widevine DRM algılama (`UserData/WidevineCdm`). |
 | **Chrome Web Mağazası Eklentileri** | Chrome Web Mağazası'ndan `.crx` eklenti kurulumu, URL/ID ile doğrudan yükleme veya yerel `.crx` paket desteği (açılır pencere ve içerik betiği desteğiyle). |
 | **Web Donanım Sürücüleri** | **WebHID**, **WebUSB**, **WebSerial** ve **WebBluetooth** desteğiyle tarayıcı tabanlı klavye, fare ve çevre birimi yapılandırıcılarıyla doğrudan uyumlu. |
@@ -100,7 +100,7 @@ Flatpak manifestosu ve başlatıcı betikleri depodaki [`packaging/flathub/`](./
 
 ## Arayüz & Çalışma Alanı Deneyimi
 
-- **Sürüklenebilir Üst Başlık Çubuğu:** Pencereyi rahatça taşımanızı, yan menüyü açıp kapatmanızı (`Ctrl+B`), Sora AI panelini açmanızı ve küçültme/büyütme/kapatma kontrollerine ulaşmanızı sağlayan çerçevesiz sade üst şerit.
+- **Sürüklenebilir Üst Başlık Çubuğu:** Pencereyi rahatça taşımanızı, yan menüyü açıp kapatmanızı (`Ctrl+B`), Magpie AI panelini açmanızı ve küçültme/büyütme/kapatma kontrollerine ulaşmanızı sağlayan çerçevesiz sade üst şerit.
 - **Kalıcı Pencere Boyutu & Konumu:** İlk açılışta tam boyutta açılır; sonraki açılışlarda tekli ve çoklu monitör kurulumlarında en son bıraktığınız pencere boyutunu, konumunu ve tam ekran durumunu hatırlar.
 - **Daraltılabilir Dikey Yan Menü:** Gezinme butonları, Medya & Audio Studio, Çalışma Alanları, Yer İmleri & Klasörler, Sabitlenmiş Sekmeler, Dikey Sekmeler, Gizlilik Kalkanı, İndirmeler, Geçmiş, Eklentiler ve Ayarlar tek bir akıcı panelde.
 - **Akıllı Üst Adres Çubuğu:** Sık ziyaret edilen siteler, geçmiş ve önceki aramaları birleştiren satır içi otomatik tamamlama, tek tıkla SSL sertifika inceleme ve yer imi ekleme.
@@ -108,14 +108,14 @@ Flatpak manifestosu ve başlatıcı betikleri depodaki [`packaging/flathub/`](./
 
 ---
 
-## Sora AI & Gizlilik
+## Magpie AI & Gizlilik
 
-**Sora AI** kenar çubuğu tamamen isteğe bağlıdır ve kullanıcı kontrolü merkeze alınarak tasarlanmıştır:
+**Magpie AI** kenar çubuğu tamamen isteğe bağlıdır ve kullanıcı kontrolü merkeze alınarak tasarlanmıştır:
 
 - **Yerel Ollama Modu:** Doğrudan yerel Ollama sunucunuza bağlanır, kurulu modelleri otomatik listeler ve bulut bağımlılığı olmadan sohbet etmenizi sağlar.
 - **BYOK API Modu:** **Google Gemini**, **Anthropic Claude**, **OpenAI** veya **OpenAI uyumlu özel bir HTTPS uç noktası** için kendi API anahtarınızı kullanabilirsiniz.
 - **Gizlilik Korumaları:** API anahtarları arayüzde maskelenir ve hiçbir zaman açık biçimde kaydedilmez/loglanmaz. Şifresiz veri aktarımını önlemek için uzak uç noktalarda düz HTTP engellenir.
-- **Aktif Sayfa Bağlamı:** İsterseniz Sora AI'dan bir sayfayı özetlemesini veya yanıtlamasını istediğinizde aktif sekmedeki okunabilir metni bağlam olarak gönderebilirsiniz.
+- **Aktif Sayfa Bağlamı:** İsterseniz Magpie AI'dan bir sayfayı özetlemesini veya yanıtlamasını istediğinizde aktif sekmedeki okunabilir metni bağlam olarak gönderebilirsiniz.
 
 ---
 
@@ -136,7 +136,7 @@ Flatpak manifestosu ve başlatıcı betikleri depodaki [`packaging/flathub/`](./
 
 ## Yerelleştirme & Erişilebilirlik
 
-Sora ilk açılışta işletim sisteminizin dilini otomatik algılar (eşleşmezse İngilizce açılır) ve şu **24 dili** eksiksiz olarak destekler:
+Magpie ilk açılışta işletim sisteminizin dilini otomatik algılar (eşleşmezse İngilizce açılır) ve şu **24 dili** eksiksiz olarak destekler:
 
 `Türkçe` · `English` · `Deutsch` · `Français` · `Español` · `Italiano` · `Português` · `Русский` · `日本語` · `한국어` · `中文 (简体)` · `العربية (RTL)` · `हिन्दी` · `Nederlands` · `Polski` · `Svenska` · `Norsk` · `Dansk` · `Suomi` · `Українська` · `Čeština` · `Ελληνικά` · `Bahasa Indonesia` · `Tiếng Việt`
 
@@ -144,7 +144,7 @@ Sora ilk açılışta işletim sisteminizin dilini otomatik algılar (eşleşmez
 
 ## Web Donanım Sürücüleri
 
-Sora; *Wooting Wootility*, *VIA/QMK*, *Vial*, *Keychron Launcher*, *Lamzu*, *Pulsar*, *VGN* ve *Attack Shark* gibi tarayıcı tabanlı donanım yapılandırıcıları için yerleşik **WebHID**, **WebUSB**, **WebSerial** ve **WebBluetooth** cihaz seçicileri sunar. Linux sistemlerde cihazınızın görünmesi için ilgili donanımın standart `udev` kurallarının tanımlı olması yeterlidir.
+Magpie; *Wooting Wootility*, *VIA/QMK*, *Vial*, *Keychron Launcher*, *Lamzu*, *Pulsar*, *VGN* ve *Attack Shark* gibi tarayıcı tabanlı donanım yapılandırıcıları için yerleşik **WebHID**, **WebUSB**, **WebSerial** ve **WebBluetooth** cihaz seçicileri sunar. Linux sistemlerde cihazınızın görünmesi için ilgili donanımın standart `udev` kurallarının tanımlı olması yeterlidir.
 
 ---
 
@@ -162,9 +162,9 @@ Sora; *Wooting Wootility*, *VIA/QMK*, *Vial*, *Keychron Launcher*, *Lamzu*, *Pul
 
 Telif Hakkı © 2026 **Yuheng Keqing (`@keqingexe`)**.
 
-Sora Browser özgür ve açık kaynaklı bir yazılımdır:
+Magpie Browser özgür ve açık kaynaklı bir yazılımdır:
 - Kaynak kodu inceleyebilir, değiştirebilir ve **GNU GPL v3.0** şartları altında paylaşabilirsiniz.
-- Katkılar ve hata bildirimleri **[keqingexe/Sora-Browser](https://github.com/keqingexe/Sora-Browser)** üzerinden memnuniyetle kabul edilir.
-- Resmi paketler GitHub Actions tarafından otomatik derlenip **[Releases](https://github.com/keqingexe/Sora-Browser/releases)** sayfasında yayınlanır.
+- Katkılar ve hata bildirimleri **[keqingexe/Magpie-Browser](https://github.com/keqingexe/Magpie-Browser)** üzerinden memnuniyetle kabul edilir.
+- Resmi paketler GitHub Actions tarafından otomatik derlenip **[Releases](https://github.com/keqingexe/Magpie-Browser/releases)** sayfasında yayınlanır.
 
 Tam lisans metni için [LICENSE](./LICENSE) dosyasına bakın.

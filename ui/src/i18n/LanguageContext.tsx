@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { soraIpc } from '../ipc/soraBridge';
+import { magpieIpc } from '../ipc/magpieBridge';
 import {
   getTranslation,
   isSupportedLanguage,
@@ -9,7 +9,7 @@ import {
   type TranslationKey,
 } from './translations';
 
-const LANG_STORAGE_KEY = 'sora-lang';
+const LANG_STORAGE_KEY = 'magpie-lang';
 
 interface LanguageContextValue {
   /** Effective resolved language code (one of the 24 languages) */
@@ -41,7 +41,7 @@ function loadStoredPreference(): LanguagePreference {
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [preference, setPreference] = useState<LanguagePreference>(loadStoredPreference);
   const [systemLang] = useState<LanguageCode>(() =>
-    resolveSystemLanguage(soraIpc.getSystemLocale())
+    resolveSystemLanguage(magpieIpc.getSystemLocale())
   );
 
   const lang: LanguageCode = preference === 'auto' ? systemLang : preference;

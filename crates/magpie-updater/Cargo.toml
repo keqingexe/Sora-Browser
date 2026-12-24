@@ -1,0 +1,12 @@
+[package]
+name = "magpie-updater"
+version.workspace = true
+edition.workspace = true
+description = "Smart GitHub Releases auto-updater with automatic AppImage / .deb / Windows Setup.exe detection for Magpie Browser"
+
+[dependencies]
+ring = "0.17"
+url = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+magpie-storage = { path = "../magpie-storage" }

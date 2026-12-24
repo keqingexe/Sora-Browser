@@ -24,26 +24,26 @@ import type {
   HistoryEntry,
   InstalledExtension,
   TopSiteItem,
-  SoraSettings,
+  MagpieSettings,
 } from '../types/browser';
 import {
-  soraIpc,
+  magpieIpc,
   type NotificationPermissionEntry,
   type UpdateProgressInfo,
   type UpdateStatusInfo,
-} from '../ipc/soraBridge';
+} from '../ipc/magpieBridge';
 import { useTranslation } from '../i18n/LanguageContext';
 import { NewTabView } from './NewTabView';
-import { detectBuiltinFileKind } from './SoraFileViewer';
+import { detectBuiltinFileKind } from './MagpieFileViewer';
 
-const SoraPdfViewer = lazy(() =>
-  import('./SoraPdfViewer').then((m) => ({ default: m.SoraPdfViewer }))
+const MagpiePdfViewer = lazy(() =>
+  import('./MagpiePdfViewer').then((m) => ({ default: m.MagpiePdfViewer }))
 );
-const SoraDocxViewer = lazy(() =>
-  import('./SoraDocxViewer').then((m) => ({ default: m.SoraDocxViewer }))
+const MagpieDocxViewer = lazy(() =>
+  import('./MagpieDocxViewer').then((m) => ({ default: m.MagpieDocxViewer }))
 );
-const SoraFileViewer = lazy(() =>
-  import('./SoraFileViewer').then((m) => ({ default: m.SoraFileViewer }))
+const MagpieFileViewer = lazy(() =>
+  import('./MagpieFileViewer').then((m) => ({ default: m.MagpieFileViewer }))
 );
 const SettingsView = lazy(() =>
   import('./SettingsView').then((m) => ({ default: m.SettingsView }))
@@ -67,7 +67,7 @@ interface WebViewportProps {
   extensionError: string | null;
   crxInstalling: boolean;
   crxStatus: { type: 'success' | 'error'; message: string } | null;
-  settings: SoraSettings;
+  settings: MagpieSettings;
   isDefaultBrowser: boolean;
   certificates: CertificateSummary | null;
   notificationPermissions: NotificationPermissionEntry[];
@@ -87,7 +87,7 @@ interface WebViewportProps {
   onTestNotification: () => void;
   onInstallCrx: (rawInput: string) => void;
   onOpenChromeWebStore: () => void;
-  onUpdateSettings: (patch: Partial<SoraSettings>) => void;
+  onUpdateSettings: (patch: Partial<MagpieSettings>) => void;
   onRequestCertificates: () => void;
   onClearBrowsingData: () => void;
   onOpenUserDataFolder: () => void;
@@ -181,9 +181,9 @@ export const WebViewport: React.FC<WebViewportProps> = ({
     );
   }, [history, historyFilter]);
 
-  const internalRoute = activeTab.url.replace(/^sora:\/\//, 'sora://');
+  const internalRoute = activeTab.url.replace(/^magpie:\/\//, 'magpie://');
 
-  if (internalRoute === 'sora://newtab') {
+  if (internalRoute === 'magpie://newtab') {
     return (
       <NewTabView
         topSites={topSites}
@@ -199,13 +199,13 @@ export const WebViewport: React.FC<WebViewportProps> = ({
     );
   }
 
-  if (internalRoute === 'sora://history') {
+  if (internalRoute === 'magpie://history') {
     return (
-      <div className="h-full w-full overflow-y-auto sora-radial-bg p-8 sm:p-12 text-[var(--v-text)]">
+      <div className="h-full w-full overflow-y-auto magpie-radial-bg p-8 sm:p-12 text-[var(--v-text)]">
         <div className="mx-auto max-w-3xl space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-5">
             <div>
-              <span className="font-mono text-xs text-[var(--v-accent-to)]">sora://history</span>
+              <span className="font-mono text-xs text-[var(--v-accent-to)]">magpie://history</span>
               <h1 className="mt-1.5 font-serif text-3xl font-medium text-[var(--v-text)]">
                 {t('searchHistoryTitle')}
               </h1>
@@ -300,24 +300,24 @@ export const WebViewport: React.FC<WebViewportProps> = ({
     );
   }
 
-  if (internalRoute === 'sora://architecture') {
+  if (internalRoute === 'magpie://architecture') {
     return (
       <motion.div
         key="arch-page"
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
-        className="h-full overflow-y-auto sora-radial-bg p-8 sm:p-14 text-[var(--v-text)]"
+        className="h-full overflow-y-auto magpie-radial-bg p-8 sm:p-14 text-[var(--v-text)]"
       >
         <div className="mx-auto max-w-3xl space-y-8">
           <div className="border-b border-white/10 pb-6">
             <span className="font-mono text-[11px] tracking-[0.16em] text-[var(--v-accent-to)]">
-              sora://architecture
+              magpie://architecture
             </span>
             <h1 className="mt-2 font-serif text-3xl font-medium text-[var(--v-text)]">
               Sistem Mimarisi
             </h1>
             <p className="mt-2 max-w-xl text-sm text-[var(--v-muted)] leading-relaxed">
-              Sora çekirdek performansı, Chromium eklenti uyumluluğu ve akıcı React arayüz katmanı.
+              Magpie çekirdek performansı, Chromium eklenti uyumluluğu ve akıcı React arayüz katmanı.
             </p>
           </div>
 
@@ -361,19 +361,19 @@ export const WebViewport: React.FC<WebViewportProps> = ({
     );
   }
 
-  if (internalRoute === 'sora://extensions') {
+  if (internalRoute === 'magpie://extensions') {
     return (
       <motion.div
         key="ext-page"
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
-        className="sora-radial-bg h-full overflow-y-auto p-8 sm:p-14 text-[var(--v-text)]"
+        className="magpie-radial-bg h-full overflow-y-auto p-8 sm:p-14 text-[var(--v-text)]"
       >
         <div className="mx-auto max-w-3xl space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-6">
             <div>
               <span className="font-mono text-[11px] tracking-[0.16em] text-[var(--v-accent-to)]">
-                sora://extensions
+                magpie://extensions
               </span>
               <h1 className="mt-2 font-serif text-3xl font-medium text-[var(--v-text)]">
                 {t('extensionStoreTitle')}
@@ -412,7 +412,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
               <button
                 type="submit"
                 disabled={crxInstalling || !crxInput.trim()}
-                className="sora-accent-gradient inline-flex h-11 shrink-0 items-center gap-2 rounded-xl px-4 text-xs font-semibold shadow-lg transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="magpie-accent-gradient inline-flex h-11 shrink-0 items-center gap-2 rounded-xl px-4 text-xs font-semibold shadow-lg transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 {crxInstalling ? (
                   <>
@@ -422,7 +422,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
                 ) : (
                   <>
                     <Download className="h-4 w-4" />
-                    {t('installToSora')}
+                    {t('installToMagpie')}
                   </>
                 )}
               </button>
@@ -552,7 +552,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
   if (isPdfUrl(activeTab.url)) {
     return (
       <Suspense fallback={null}>
-        <SoraPdfViewer
+        <MagpiePdfViewer
           sourceUrl={activeTab.url}
           onOpenOtherPdf={(nextUrl) => onNavigate(nextUrl)}
         />
@@ -563,7 +563,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
   if (isDocxUrl(activeTab.url)) {
     return (
       <Suspense fallback={null}>
-        <SoraDocxViewer
+        <MagpieDocxViewer
           sourceUrl={activeTab.url}
           onOpenOtherDoc={(nextUrl) => onNavigate(nextUrl)}
         />
@@ -575,7 +575,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
   if (builtinFileKind) {
     return (
       <Suspense fallback={null}>
-        <SoraFileViewer
+        <MagpieFileViewer
           sourceUrl={activeTab.url}
           kind={builtinFileKind}
           onOpenOtherFile={(nextUrl) => onNavigate(nextUrl)}
@@ -584,7 +584,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
     );
   }
 
-  if (internalRoute === 'sora://settings') {
+  if (internalRoute === 'magpie://settings') {
     return (
       <Suspense fallback={null}>
         <SettingsView
@@ -604,7 +604,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
           onRequestCertificates={onRequestCertificates}
           onClearBrowsingData={onClearBrowsingData}
           onOpenUserDataFolder={onOpenUserDataFolder}
-          onOpenAbout={() => onNavigate('sora://about')}
+          onOpenAbout={() => onNavigate('magpie://about')}
           onOpenDeveloperGithub={onOpenDeveloperGithub}
           onOpenDeveloperInstagram={onOpenDeveloperInstagram}
           updateStatus={updateStatus}
@@ -620,21 +620,21 @@ export const WebViewport: React.FC<WebViewportProps> = ({
     );
   }
 
-  if (internalRoute === 'sora://about') {
+  if (internalRoute === 'magpie://about') {
     return (
       <motion.div
         key="about-page"
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
-        className="h-full overflow-y-auto sora-radial-bg p-8 sm:p-14 text-[var(--v-text)]"
+        className="h-full overflow-y-auto magpie-radial-bg p-8 sm:p-14 text-[var(--v-text)]"
       >
         <div className="mx-auto max-w-3xl space-y-6">
           <div className="border-b border-white/10 pb-6">
             <span className="font-mono text-[11px] tracking-[0.16em] text-[var(--v-accent-to)]">
-              sora://about
+              magpie://about
             </span>
             <h1 className="mt-2 font-serif text-3xl font-medium text-[var(--v-text)]">
-              Sora v{updateStatus?.currentVersion || '2.0.0'}
+              Magpie v{updateStatus?.currentVersion || '2.0.0'}
             </h1>
             <p className="mt-2 text-xs text-[var(--v-muted)]">
               {t('aboutSubtitle')}
@@ -688,7 +688,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
   }
 
   // External URL Viewport Container (Native WebView / Electron WebContentsView Mount Area)
-  if (soraIpc.isNativeHost) {
+  if (magpieIpc.isNativeHost) {
     return (
       <div
         key={activeTab.id}

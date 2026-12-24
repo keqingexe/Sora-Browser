@@ -11,7 +11,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { SoraLogo } from './SoraLogo';
+import { MagpieLogo } from './MagpieLogo';
 import type { BrowserTab, WindowState } from '../types/browser';
 
 interface TopTabBarProps {
@@ -30,7 +30,7 @@ interface TopTabBarProps {
 }
 
 const TabFavicon: React.FC<{ url: string; isActive: boolean }> = ({ url, isActive }) => {
-  if (url.startsWith('sora://')) {
+  if (url.startsWith('magpie://')) {
     return (
       <Sparkles
         className={`h-4 w-4 shrink-0 ${isActive ? 'text-[#C5A059]' : 'text-[#9E9791]'}`}
@@ -79,18 +79,18 @@ export const TopTabBar: React.FC<TopTabBarProps> = ({
     <div
       onMouseDown={(e) => {
         if (e.button !== 0) return;
-        if ((e.target as HTMLElement).closest('.sora-no-drag')) return;
+        if ((e.target as HTMLElement).closest('.magpie-no-drag')) return;
         onStartDrag();
       }}
       onDoubleClick={(e) => {
-        if ((e.target as HTMLElement).closest('.sora-no-drag')) return;
+        if ((e.target as HTMLElement).closest('.magpie-no-drag')) return;
         onToggleMaximize();
       }}
-      className="sora-drag-region relative z-30 flex h-[44px] w-full shrink-0 items-center bg-[#141214] px-2"
+      className="magpie-drag-region relative z-30 flex h-[44px] w-full shrink-0 items-center bg-[#141214] px-2"
     >
-      {/* Far Left: Aged Brass Sora Icon */}
-      <div className="sora-no-drag mr-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg">
-        <SoraLogo size={22} />
+      {/* Far Left: Aged Brass Magpie Icon */}
+      <div className="magpie-no-drag mr-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg">
+        <MagpieLogo size={22} />
       </div>
 
       {/* Center: Floating Firefox Proton Pill Tabs */}
@@ -107,7 +107,7 @@ export const TopTabBar: React.FC<TopTabBarProps> = ({
               <Reorder.Item
                 key={tab.id}
                 value={tab}
-                className="sora-no-drag list-none shrink-0"
+                className="magpie-no-drag list-none shrink-0"
               >
                 <div
                   onClick={() => onSelectTab(tab.id)}
@@ -173,14 +173,14 @@ export const TopTabBar: React.FC<TopTabBarProps> = ({
           type="button"
           onClick={onNewTab}
           title="Yeni Sekme (Ctrl+T)"
-          className="sora-no-drag ml-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#9E9791] transition-colors hover:bg-[#1E1B1F] hover:text-[#F2EFE9]"
+          className="magpie-no-drag ml-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#9E9791] transition-colors hover:bg-[#1E1B1F] hover:text-[#F2EFE9]"
         >
           <Plus className="h-4 w-4" />
         </button>
       </div>
 
       {/* Far Right: OS Window Controls */}
-      <div className="sora-no-drag ml-2 flex shrink-0 items-center gap-0.5">
+      <div className="magpie-no-drag ml-2 flex shrink-0 items-center gap-0.5">
         <button
           onClick={onMinimize}
           aria-label="Küçült"

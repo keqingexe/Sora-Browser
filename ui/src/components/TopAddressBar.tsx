@@ -2,9 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { BookOpen, Check, Clock, Download, Flame, Globe, Loader2, Lock, MonitorDown, Moon, PictureInPicture2, Search, Shield, ShieldOff, Star, X } from 'lucide-react';
 import type { BrowserTab, HistoryEntry, TopSiteItem } from '../types/browser';
-import type { UpdateProgressInfo, UpdateStatusInfo } from '../ipc/soraBridge';
+import type { UpdateProgressInfo, UpdateStatusInfo } from '../ipc/magpieBridge';
 import { useTranslation } from '../i18n/LanguageContext';
-import { soraIpc } from '../ipc/soraBridge';
+import { magpieIpc } from '../ipc/magpieBridge';
 
 interface TopAddressBarProps {
   activeTab: BrowserTab;
@@ -84,19 +84,19 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const isInternalNewTab =
-    activeTab.url === 'sora://newtab' ||
-    activeTab.url === 'sora://newtab' ||
-    activeTab.url === 'sora://newtab';
+    activeTab.url === 'magpie://newtab' ||
+    activeTab.url === 'magpie://newtab' ||
+    activeTab.url === 'magpie://newtab';
   const canBookmark =
     !isInternalNewTab &&
     activeTab.url.trim().length > 0 &&
-    !activeTab.url.startsWith('sora://') &&
-    !activeTab.url.startsWith('sora://') &&
-    !activeTab.url.startsWith('sora://');
+    !activeTab.url.startsWith('magpie://') &&
+    !activeTab.url.startsWith('magpie://') &&
+    !activeTab.url.startsWith('magpie://');
 
   const formattedDisplayUrl = isInternalNewTab
     ? ''
-    : activeTab.url.replace(/^sora:\/\//, 'sora://');
+    : activeTab.url.replace(/^magpie:\/\//, 'magpie://');
 
   useEffect(() => {
     if (!focused) {
@@ -233,7 +233,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
     };
   }, [focused, isDirty, inputValue, suggestions]);
 
-  const useExternalOmnibox = soraIpc.usesExternalPopovers;
+  const useExternalOmnibox = magpieIpc.usesExternalPopovers;
   const showDropdown = focused && suggestions.length > 0;
 
   useEffect(() => {
@@ -247,7 +247,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
   useEffect(() => {
     if (!useExternalOmnibox) return;
     if (!showDropdown) {
-      soraIpc.send({
+      magpieIpc.send({
         domain: 'window',
         payload: { action: 'setOmniboxPopover', open: false },
       });
@@ -258,7 +258,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
     const rect = anchor.getBoundingClientRect();
     const rowHeight = 38;
     const computedHeight = Math.min(300, Math.max(52, suggestions.length * rowHeight + 16));
-    soraIpc.send({
+    magpieIpc.send({
       domain: 'window',
       payload: {
         action: 'setOmniboxPopover',
@@ -284,7 +284,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
   useEffect(() => {
     if (!useExternalOmnibox) return;
     return () => {
-      soraIpc.send({
+      magpieIpc.send({
         domain: 'window',
         payload: { action: 'setOmniboxPopover', open: false },
       });
@@ -319,11 +319,11 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
         onRemoveHistoryEntry(id);
       }
     };
-    window.addEventListener('sora-omnibox-select', onSelect);
-    window.addEventListener('sora-omnibox-remove-history', onRemoveHistory);
+    window.addEventListener('magpie-omnibox-select', onSelect);
+    window.addEventListener('magpie-omnibox-remove-history', onRemoveHistory);
     return () => {
-      window.removeEventListener('sora-omnibox-select', onSelect);
-      window.removeEventListener('sora-omnibox-remove-history', onRemoveHistory);
+      window.removeEventListener('magpie-omnibox-select', onSelect);
+      window.removeEventListener('magpie-omnibox-remove-history', onRemoveHistory);
     };
   }, [useExternalOmnibox, onNavigate, onRemoveHistoryEntry]);
 
@@ -361,7 +361,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
           disabled={isUpdating}
           onClick={onInstallUpdate}
           title={`${t('updateAvailableLabel')} ${updateStatus.latestVersion}`}
-          className="sora-accent-gradient relative z-10 inline-flex h-8 shrink-0 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-xl px-2.5 text-[11px] font-semibold shadow-lg transition-opacity hover:opacity-90 disabled:opacity-90"
+          className="magpie-accent-gradient relative z-10 inline-flex h-8 shrink-0 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-xl px-2.5 text-[11px] font-semibold shadow-lg transition-opacity hover:opacity-90 disabled:opacity-90"
         >
           {updateProgress && (
             <span

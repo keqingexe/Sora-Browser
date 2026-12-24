@@ -68,7 +68,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     if (q) {
       const looksLikeUrl =
         q.includes('.') ||
-        q.startsWith('sora://') ||
+        q.startsWith('magpie://') ||
         q.startsWith('http') ||
         q.startsWith('file://') ||
         /^localhost(:\d+)?(\/|$)/.test(q) ||
@@ -118,25 +118,25 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'cmd-extensions',
         group: 'Komutlar',
         label: 'Chrome Eklentileri',
-        sublabel: 'sora://extensions',
+        sublabel: 'magpie://extensions',
         icon: <Puzzle className="h-3.5 w-3.5 text-[var(--v-muted)]" />,
-        action: () => onNavigate('sora://extensions'),
+        action: () => onNavigate('magpie://extensions'),
       },
       {
         id: 'cmd-settings',
         group: 'Komutlar',
         label: 'Ayarlar',
-        sublabel: 'sora://settings',
+        sublabel: 'magpie://settings',
         icon: <Settings className="h-3.5 w-3.5 text-[var(--v-muted)]" />,
-        action: () => onNavigate('sora://settings'),
+        action: () => onNavigate('magpie://settings'),
       },
       {
         id: 'cmd-about',
         group: 'Komutlar',
-        label: 'Sora Hakkında & Lisanslar',
-        sublabel: 'sora://about',
+        label: 'Magpie Hakkında & Lisanslar',
+        sublabel: 'magpie://about',
         icon: <Compass className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />,
-        action: () => onNavigate('sora://about'),
+        action: () => onNavigate('magpie://about'),
       },
     ];
 
@@ -239,7 +239,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: -8 }}
             transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-            className="sora-glass relative z-10 w-full max-w-xl overflow-hidden rounded-2xl border border-white/[0.08] shadow-[0_24px_70px_-16px_rgba(0,0,0,0.85)]"
+            className="magpie-glass relative z-10 w-full max-w-xl overflow-hidden rounded-2xl border border-white/[0.08] shadow-[0_24px_70px_-16px_rgba(0,0,0,0.85)]"
           >
             {/* Input Row */}
             <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3.5">

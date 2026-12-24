@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { soraIpc } from '../ipc/soraBridge';
-import type { SoraSettings } from '../types/browser';
+import { magpieIpc } from '../ipc/magpieBridge';
+import type { MagpieSettings } from '../types/browser';
 
-const STORAGE_KEY = 'sora.settings.v1';
+const STORAGE_KEY = 'magpie.settings.v1';
 
-export const DEFAULT_SETTINGS: SoraSettings = {
+export const DEFAULT_SETTINGS: MagpieSettings = {
   theme: 'midnight-coral',
   newTabBackground: null,
   compactSidebar: false,
@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS: SoraSettings = {
   memorySaverMinutes: '15',
 };
 
-function loadSettings(): SoraSettings {
+function loadSettings(): MagpieSettings {
   if (typeof window === 'undefined') return DEFAULT_SETTINGS;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -32,7 +32,7 @@ function loadSettings(): SoraSettings {
 }
 
 export function useSettings() {
-  const [settings, setSettings] = useState<SoraSettings>(loadSettings);
+  const [settings, setSettings] = useState<MagpieSettings>(loadSettings);
 
   useEffect(() => {
     try {
@@ -45,7 +45,7 @@ export function useSettings() {
       document.documentElement.dataset.theme = settings.theme;
     }
 
-    soraIpc.send({
+    magpieIpc.send({
       domain: 'settings',
       payload: {
         action: 'apply',
@@ -56,7 +56,7 @@ export function useSettings() {
     });
   }, [settings]);
 
-  const updateSettings = useCallback((patch: Partial<SoraSettings>) => {
+  const updateSettings = useCallback((patch: Partial<MagpieSettings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 

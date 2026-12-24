@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
 set -eu
-mkdir -p /app/extra/sora
-tar -xzf /app/extra/sora-browser.tar.gz -C /app/extra/sora
-rm -f /app/extra/sora-browser.tar.gz
+mkdir -p /app/extra/magpie
+tar -xzf /app/extra/magpie-browser.tar.gz -C /app/extra/magpie
+rm -f /app/extra/magpie-browser.tar.gz

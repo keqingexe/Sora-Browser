@@ -100,7 +100,7 @@ export type ThemeId = 'midnight-coral' | 'cyber-violet' | 'emerald-gold' | 'noir
 export type SearchEngineId = 'duckduckgo' | 'google' | 'brave' | 'startpage';
 export type SleepTimeoutOption = '5' | '15' | '30' | 'off';
 
-export interface SoraSettings {
+export interface MagpieSettings {
   theme: ThemeId;
   newTabBackground?: string | null;
   compactSidebar: boolean;

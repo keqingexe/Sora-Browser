@@ -1748,6 +1748,95 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c41e0c4fef86961ac6d6f8a82609f55f31b05e4fce149ac5710e439df7619ba4"
 
 [[package]]
+name = "magpie-app"
+version = "2.4.8"
+dependencies = [
+ "cef",
+ "gtk",
+ "magpie-cef",
+ "magpie-extensions",
+ "magpie-ipc",
+ "magpie-privacy",
+ "magpie-storage",
+ "magpie-tabs",
+ "magpie-updater",
+ "ring",
+ "rust-embed",
+ "serde",
+ "serde_json",
+ "tao",
+ "url",
+ "wry",
+]
+
+[[package]]
+name = "magpie-cef"
+version = "2.4.8"
+dependencies = [
+ "magpie-ipc",
+ "magpie-privacy",
+ "magpie-storage",
+ "serde",
+]
+
+[[package]]
+name = "magpie-extensions"
+version = "2.4.8"
+dependencies = [
+ "magpie-storage",
+ "ring",
+ "serde",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
+name = "magpie-ipc"
+version = "2.4.8"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "magpie-privacy"
+version = "2.4.8"
+dependencies = [
+ "adblock",
+ "serde",
+]
+
+[[package]]
+name = "magpie-storage"
+version = "2.4.8"
+dependencies = [
+ "directories",
+ "psl",
+ "ring",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
+name = "magpie-tabs"
+version = "2.4.8"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "magpie-updater"
+version = "2.4.8"
+dependencies = [
+ "magpie-storage",
+ "ring",
+ "serde",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "malloc_buf"
 version = "0.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2918,95 +3007,6 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
-
-[[package]]
-name = "sora-app"
-version = "2.4.7"
-dependencies = [
- "cef",
- "gtk",
- "ring",
- "rust-embed",
- "serde",
- "serde_json",
- "sora-cef",
- "sora-extensions",
- "sora-ipc",
- "sora-privacy",
- "sora-storage",
- "sora-tabs",
- "sora-updater",
- "tao",
- "url",
- "wry",
-]
-
-[[package]]
-name = "sora-cef"
-version = "2.4.7"
-dependencies = [
- "serde",
- "sora-ipc",
- "sora-privacy",
- "sora-storage",
-]
-
-[[package]]
-name = "sora-extensions"
-version = "2.4.7"
-dependencies = [
- "ring",
- "serde",
- "serde_json",
- "sora-storage",
- "zip",
-]
-
-[[package]]
-name = "sora-ipc"
-version = "2.4.7"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "sora-privacy"
-version = "2.4.7"
-dependencies = [
- "adblock",
- "serde",
-]
-
-[[package]]
-name = "sora-storage"
-version = "2.4.7"
-dependencies = [
- "directories",
- "psl",
- "ring",
- "rusqlite",
- "serde",
- "serde_json",
- "zeroize",
-]
-
-[[package]]
-name = "sora-tabs"
-version = "2.4.7"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "sora-updater"
-version = "2.4.7"
-dependencies = [
- "ring",
- "serde",
- "serde_json",
- "sora-storage",
- "url",
-]
 
 [[package]]
 name = "soup3"

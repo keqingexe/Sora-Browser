@@ -1,18 +1,18 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/sora-ipc",
-    "crates/sora-storage",
-    "crates/sora-privacy",
-    "crates/sora-tabs",
-    "crates/sora-cef",
-    "crates/sora-extensions",
-    "crates/sora-updater",
-    "crates/sora-app",
+    "crates/magpie-ipc",
+    "crates/magpie-storage",
+    "crates/magpie-privacy",
+    "crates/magpie-tabs",
+    "crates/magpie-cef",
+    "crates/magpie-extensions",
+    "crates/magpie-updater",
+    "crates/magpie-app",
 ]
 
 [workspace.package]
-version = "2.4.7"
+version = "2.4.8"
 edition = "2021"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/keqingexe/Sora-Browser"
+repository = "https://github.com/keqingexe/Magpie-Browser"
