@@ -2829,7 +2829,7 @@ wrap_app! {
             }
             #[cfg(target_os = "linux")]
             {
-                let sandbox_enabled = std::env::var("SORA_NO_SANDBOX").as_deref() != Ok("1");
+                let sandbox_enabled = linux_should_enable_sandbox();
                 switches.push(("class", Some("sora-browser")));
                 if !sandbox_enabled {
                     switches.push(("no-sandbox", None));
@@ -5522,7 +5522,70 @@ fn start_linux_x11_window_drag(xid: u64) {
     }
 }
 
-/// Entrypoint for real CEF 144 multi-process execution.
+/// Determines whether Chromium/CEF sandboxing can be safely enabled on Linux.
+/// Prevents fatal "No usable sandbox!" crashes on AppImage (nosuid FUSE), Flatpak
+/// (bubblewrap), Ubuntu 24.04+ (AppArmor unprivileged userns restriction), hardened
+/// kernels (`unprivileged_userns_clone=0`), root sessions, and containers while
+/// keeping sandboxing enabled whenever a SUID `chrome-sandbox` or userns is usable.
+#[cfg(target_os = "linux")]
+fn linux_should_enable_sandbox() -> bool {
+    if std::env::var("SORA_NO_SANDBOX").as_deref() == Ok("1")
+        || std::env::args().any(|a| a == "--no-sandbox")
+    {
+        return false;
+    }
+    if std::env::var("SORA_ENABLE_SANDBOX").as_deref() == Ok("1") {
+        return true;
+    }
+    // Check for a setuid-root chrome-sandbox next to the executable (e.g. .deb / .rpm).
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let helper = dir.join("chrome-sandbox");
+            if let Ok(meta) = std::fs::metadata(&helper) {
+                use std::os::unix::fs::{MetadataExt, PermissionsExt};
+                if meta.uid() == 0 && (meta.permissions().mode() & 0o4000) != 0 {
+                    return true;
+                }
+            }
+        }
+    }
+    // Flatpak already sandboxes via bubblewrap; nested Chromium userns fails inside it.
+    if std::path::Path::new("/.flatpak-info").exists() {
+        return false;
+    }
+    // Running as root requires disabling the Chromium sandbox.
+    if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
+        if let Some(line) = status.lines().find(|l| l.starts_with("Uid:")) {
+            if let Some(euid) = line.split_whitespace().nth(2) {
+                if euid == "0" {
+                    return false;
+                }
+            }
+        }
+    }
+    // Debian/hardened kernels that disable unprivileged user namespaces.
+    if let Ok(val) = std::fs::read_to_string("/proc/sys/kernel/unprivileged_userns_clone") {
+        if val.trim() == "0" {
+            return false;
+        }
+    }
+    // Ubuntu 24.04+ restricts unprivileged user namespaces via AppArmor by default.
+    if let Ok(val) =
+        std::fs::read_to_string("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+    {
+        if val.trim() == "1" {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(not(target_os = "linux"))]
+fn linux_should_enable_sandbox() -> bool {
+    std::env::var("SORA_NO_SANDBOX").as_deref() != Ok("1")
+}
+
+/// Entrypoint for real CEF 158 multi-process execution.
 /// Must be invoked at the very start of `main()` before binding any local ports.
 pub fn run_cef_main() -> Result<(), String> {
     let _ = cef::api_hash(sys::CEF_API_VERSION_LAST, 0);
@@ -5540,7 +5603,7 @@ pub fn run_cef_main() -> Result<(), String> {
     let is_incognito = cli_args.iter().any(|a| a == "--incognito")
         || std::env::var("SORA_INCOGNITO").as_deref() == Ok("1");
     let force_new_window = cli_args.iter().any(|a| a == "--new-window");
-    let sandbox_enabled = std::env::var("SORA_NO_SANDBOX").as_deref() != Ok("1");
+    let sandbox_enabled = linux_should_enable_sandbox();
 
     let mut startup_urls: Vec<String> = Vec::new();
     for arg in &cli_args {
