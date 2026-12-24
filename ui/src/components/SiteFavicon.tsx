@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Globe, Sparkles } from 'lucide-react';
 
 interface SiteFaviconProps {
@@ -10,28 +10,30 @@ interface SiteFaviconProps {
   className?: string;
   fallbackClassName?: string;
   sparkleClassName?: string;
+  isActive?: boolean;
 }
 
-function extractCleanHost(url?: string, hostname?: string): string {
+function extractHost(url?: string, hostname?: string): string {
   const raw = hostname?.trim();
   if (raw) {
-    return raw.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').replace(/^www\./i, '');
+    return raw
+      .toLowerCase()
+      .replace(/^https?:\/\//, '')
+      .replace(/\/.*$/, '')
+      .replace(/\.$/, '');
   }
   if (!url) return '';
   try {
-    return new URL(url).hostname.replace(/^www\./i, '');
+    return new URL(url).hostname.trim().toLowerCase().replace(/\.$/, '');
   } catch {
     return '';
   }
 }
 
 /**
- * Loads a crisp real website favicon with multi-source fallback:
- * 1. Explicit `faviconUrl` (if provided)
- * 2. Google S2 Favicon API (high-res PNG)
- * 3. DuckDuckGo icon service
- * 4. Site origin `/favicon.ico`
- * 5. Stylized initial letter fallback
+ * Loads a website favicon through Magpie's privacy-preserving same-origin proxy
+ * (`/api/favicon?host=...`) so strict `img-src 'self'` CSP stays intact with zero
+ * third-party (Google/DuckDuckGo) domain leaks, falling back to an initial letter.
  */
 export const SiteFavicon: React.FC<SiteFaviconProps> = ({
   url,
@@ -42,72 +44,62 @@ export const SiteFavicon: React.FC<SiteFaviconProps> = ({
   className = '',
   fallbackClassName = '',
   sparkleClassName = '',
+  isActive = false,
 }) => {
+  const [failed, setFailed] = useState(false);
+
   const isInternal = Boolean(url && url.startsWith('magpie://'));
-  const cleanHost = useMemo(
-    () => (isInternal ? '' : extractCleanHost(url, hostname)),
-    [isInternal, url, hostname]
-  );
-
-  const candidates = useMemo(() => {
-    if (!cleanHost) return [];
-    const list: string[] = [];
-    if (faviconUrl) list.push(faviconUrl);
-    const sz = size >= 28 ? 128 : 64;
-    list.push(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(cleanHost)}&sz=${sz}`);
-    list.push(`https://icons.duckduckgo.com/ip3/${encodeURIComponent(cleanHost)}.ico`);
-    list.push(`https://${cleanHost}/favicon.ico`);
-    return list;
-  }, [cleanHost, faviconUrl, size]);
-
-  const [sourceIndex, setSourceIndex] = useState(0);
+  const host = isInternal ? '' : extractHost(url, hostname);
+  const canFetch = Boolean(host && host.includes('.') && host !== 'localhost');
 
   useEffect(() => {
-    setSourceIndex(0);
-  }, [cleanHost, faviconUrl]);
+    setFailed(false);
+  }, [host, faviconUrl]);
 
   if (isInternal) {
     return (
       <Sparkles
         style={{ width: size, height: size }}
-        className={`shrink-0 ${sparkleClassName}`}
+        className={`shrink-0 ${sparkleClassName || (isActive ? 'text-[#C5A059]' : 'text-[#9E9791]')} ${className}`}
       />
     );
   }
 
-  if (!cleanHost) {
+  if (!host) {
     return (
       <Globe
         style={{ width: size, height: size }}
-        className={`shrink-0 ${fallbackClassName}`}
+        className={`shrink-0 ${isActive ? 'text-[#F2EFE9]' : 'text-[#9E9791]'} ${fallbackClassName} ${className}`}
       />
     );
   }
 
-  const currentSrc = candidates[sourceIndex];
-  if (currentSrc) {
+  if (canFetch && !failed) {
     return (
       <img
-        src={currentSrc}
-        alt={title || cleanHost}
+        src={`/api/favicon?host=${encodeURIComponent(host)}`}
+        alt={title || host}
         width={size}
         height={size}
         loading="lazy"
         decoding="async"
-        referrerPolicy="no-referrer"
         draggable={false}
-        onError={() => setSourceIndex((prev) => prev + 1)}
+        onError={() => setFailed(true)}
         style={{ width: size, height: size }}
         className={`shrink-0 rounded-[4px] object-contain select-none ${className}`}
       />
     );
   }
 
+  const cleanHost = host.replace(/^www\./, '');
   const initial = (title.trim()[0] || cleanHost[0] || 'M').toUpperCase();
+  if (fallbackClassName) {
+    return <span className={`select-none ${fallbackClassName}`}>{initial}</span>;
+  }
   return (
     <span
       style={{ width: size, height: size }}
-      className={`flex shrink-0 items-center justify-center rounded-sm bg-white/10 font-bold text-[var(--v-text)] select-none ${fallbackClassName}`}
+      className={`flex shrink-0 items-center justify-center rounded-sm bg-white/10 text-[10px] font-bold text-[var(--v-text)] select-none ${className}`}
     >
       {initial}
     </span>

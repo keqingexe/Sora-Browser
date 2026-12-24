@@ -2435,7 +2435,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
             }
             SettingsCommand::CheckUpdates => {
                 std::thread::spawn(|| {
-                    let status = magpie_updater::check_for_updates(env!("CARGO_PKG_VERSION"));
+                    let status = magpie_updater::check_for_updates_force(env!("CARGO_PKG_VERSION"), true);
                     emit_cef_ui_event("ui", json!({ "type": "update-status", "status": status }));
                 });
             }

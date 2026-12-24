@@ -95,6 +95,7 @@ interface WebViewportProps {
   onOpenDeveloperInstagram: () => void;
   updateStatus?: UpdateStatusInfo | null;
   updateProgress?: UpdateProgressInfo | null;
+  isCheckingUpdates?: boolean;
   backupMessage?: string | null;
   onExportBackup?: (passphrase: string) => void;
   onImportBackup?: (passphrase: string) => void;
@@ -154,6 +155,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
   onOpenDeveloperInstagram,
   updateStatus,
   updateProgress,
+  isCheckingUpdates,
   backupMessage,
   onExportBackup,
   onImportBackup,
@@ -609,6 +611,7 @@ export const WebViewport: React.FC<WebViewportProps> = ({
           onOpenDeveloperInstagram={onOpenDeveloperInstagram}
           updateStatus={updateStatus}
           updateProgress={updateProgress}
+          isCheckingUpdates={isCheckingUpdates}
           backupMessage={backupMessage}
           onExportBackup={onExportBackup}
           onImportBackup={onImportBackup}

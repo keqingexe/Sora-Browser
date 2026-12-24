@@ -12,6 +12,7 @@ import {
   Globe,
   Image as ImageIcon,
   Instagram,
+  Loader2,
   Lock,
   Mail,
   Palette,
@@ -24,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslation } from '../i18n/LanguageContext';
+import developerAvatar from '../assets/developer-avatar.jpg';
 import { SUPPORTED_LANGUAGES, type LanguagePreference } from '../i18n/translations';
 import {
   magpieIpc,
@@ -66,6 +68,7 @@ interface SettingsViewProps {
   onOpenDeveloperInstagram: () => void;
   updateStatus?: UpdateStatusInfo | null;
   updateProgress?: UpdateProgressInfo | null;
+  isCheckingUpdates?: boolean;
   backupMessage?: string | null;
   onExportBackup?: (passphrase: string) => void;
   onImportBackup?: (passphrase: string) => void;
@@ -269,6 +272,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenDeveloperInstagram,
   updateStatus = null,
   updateProgress = null,
+  isCheckingUpdates = false,
   onOpenDevicePicker,
   onCheckUpdates,
   onInstallUpdate,
@@ -1303,27 +1307,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="text-sm font-medium text-[var(--v-text)]">
-                    {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.5.0'})
+                    {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.5.1'})
                   </div>
-                  <div className="text-xs text-[var(--v-muted)]">
+                  <div className={`text-xs ${updateStatus?.error ? 'text-[#FF9966]' : 'text-[var(--v-muted)]'}`}>
                     {updateProgress
                       ? updateProgress.stage === 'installing'
                         ? `${updateProgress.percent}% — ${t('updatePreparingLabel')}`
                         : updateProgress.totalBytes > 0
                           ? `%${updateProgress.percent} — ${(updateProgress.downloadedBytes / 1048576).toFixed(1)} / ${(updateProgress.totalBytes / 1048576).toFixed(1)} MB (${(updateProgress.speedBytesPerSec / 1048576).toFixed(1)} MB/s)`
                           : `${(updateProgress.downloadedBytes / 1048576).toFixed(1)} MB (${(updateProgress.speedBytesPerSec / 1048576).toFixed(1)} MB/s)`
-                      : updateStatus?.updateAvailable
-                        ? `${t('updateAvailableLabel')} ${updateStatus.latestVersion}`
-                        : t('upToDateLabel')}
+                      : isCheckingUpdates
+                        ? `${t('checkUpdates')}...`
+                        : updateStatus?.error
+                          ? updateStatus.error
+                          : updateStatus?.updateAvailable
+                            ? `${t('updateAvailableLabel')} ${updateStatus.latestVersion}`
+                            : t('upToDateLabel')}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={Boolean(updateProgress)}
+                    disabled={Boolean(updateProgress) || isCheckingUpdates}
                     onClick={onCheckUpdates}
-                    className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-2 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3 py-2 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] disabled:opacity-50"
                   >
+                    {isCheckingUpdates && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     {t('checkUpdates')}
                   </button>
                   {updateStatus?.updateAvailable && onInstallUpdate && (
@@ -1383,7 +1392,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
                 ) : (
                   <img
-                    src="https://github.com/keqingexe.png?size=160"
+                    src={developerAvatar}
                     alt="Yuheng Keqing"
                     onError={() => setAvatarFailed(true)}
                     className="h-full w-full rounded-full object-cover bg-[var(--v-surface)]"

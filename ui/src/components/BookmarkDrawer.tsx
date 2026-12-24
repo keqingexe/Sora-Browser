@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Bookmark, ExternalLink, Search, Trash2, X } from 'lucide-react';
+import { SiteFavicon } from './SiteFavicon';
 import type { BookmarkItem } from '../types/browser';
 
 interface BookmarkDrawerProps {
@@ -124,12 +125,15 @@ export const BookmarkDrawer: React.FC<BookmarkDrawerProps> = ({
                     }}
                     className="group flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-transparent p-2.5 transition-colors hover:border-white/10 hover:bg-white/[0.05]"
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-xs font-medium text-[var(--v-text)]">
-                        {bm.title}
-                      </div>
-                      <div className="mt-0.5 truncate font-mono text-[10px] text-[var(--v-muted)]">
-                        {bm.url}
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      <SiteFavicon url={bm.url} title={bm.title} size={16} />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-medium text-[var(--v-text)]">
+                          {bm.title}
+                        </div>
+                        <div className="mt-0.5 truncate font-mono text-[10px] text-[var(--v-muted)]">
+                          {bm.url}
+                        </div>
                       </div>
                     </div>
 

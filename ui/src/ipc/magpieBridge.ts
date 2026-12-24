@@ -350,6 +350,7 @@ export interface UpdateStatusInfo {
   assetName: string | null;
   downloadUrl: string | null;
   releaseUrl: string;
+  error?: string;
 }
 
 export interface HardwareDeviceInfo {

@@ -188,6 +188,8 @@ pub struct UpdateCheckResult {
     pub asset_name: Option<String>,
     pub download_url: Option<String>,
     pub release_url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 pub fn detect_install_kind() -> InstallKind {
@@ -310,6 +312,10 @@ fn evaluate_update_state(
 }
 
 pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
+    check_for_updates_force(current_version, false)
+}
+
+pub fn check_for_updates_force(current_version: &str, force: bool) -> UpdateCheckResult {
     let install_kind = detect_install_kind();
     let fallback = UpdateCheckResult {
         current_version: current_version.to_string(),
@@ -319,21 +325,27 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         asset_name: None,
         download_url: None,
         release_url: "https://github.com/keqingexe/Magpie-Browser/releases".to_string(),
+        error: None,
     };
 
-    let cached_etag = updater_cache()
-        .lock()
-        .ok()
-        .and_then(|c| c.etag.clone());
+    let cached_etag = if force {
+        None
+    } else {
+        updater_cache()
+            .lock()
+            .ok()
+            .and_then(|c| c.etag.clone())
+    };
 
     let updates_dir = magpie_storage::resolve_user_data_dir().join("Updates");
     let _ = fs::create_dir_all(&updates_dir);
     let header_dump = updates_dir.join("magpie-updater-headers.txt");
+    let _ = fs::remove_file(&header_dump);
     let mut cmd = Command::new("curl");
     cmd.args([
         "-sSL",
         "--max-time",
-        "8",
+        "10",
         "-D",
         &header_dump.to_string_lossy(),
         "-H",
@@ -354,18 +366,33 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
                 Err(e) => e.to_string(),
             };
             updater_log(&format!("HATA: GitHub'a ulaşılamadı ({reason})"));
-            return updater_cache()
-                .lock()
-                .ok()
-                .and_then(|c| c.last_result.clone())
-                .unwrap_or(fallback);
+            if !force {
+                if let Some(prev) = updater_cache()
+                    .lock()
+                    .ok()
+                    .and_then(|c| c.last_result.clone())
+                {
+                    return prev;
+                }
+            }
+            let mut err_res = fallback;
+            err_res.error = Some(if reason.is_empty() {
+                "GitHub API bağlantısı kurulamadı.".to_string()
+            } else {
+                format!("GitHub'a ulaşılamadı: {reason}")
+            });
+            return err_res;
         }
     };
 
     let headers_raw = fs::read_to_string(&header_dump).unwrap_or_default();
-    let is_304 = headers_raw
+    let http_status: Option<u16> = headers_raw
         .lines()
-        .any(|l| l.starts_with("HTTP/") && l.contains(" 304"));
+        .filter(|l| l.starts_with("HTTP/"))
+        .last()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|code| code.parse().ok());
+    let is_304 = !force && http_status == Some(304);
     if is_304 {
         if let Some(prev) = updater_cache()
             .lock()
@@ -380,6 +407,15 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         }
     }
 
+    if let Some(code) = http_status {
+        if code != 200 && code != 304 {
+            updater_log(&format!("HATA: GitHub API HTTP {code} döndürdü."));
+            let mut err_res = fallback;
+            err_res.error = Some(format!("GitHub API hatası (HTTP {code})."));
+            return err_res;
+        }
+    }
+
     let new_etag = headers_raw.lines().find_map(|l| {
         let lower = l.to_lowercase();
         if lower.starts_with("etag:") {
@@ -390,11 +426,18 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
     });
 
     let Ok(json) = serde_json::from_slice::<Value>(&output.stdout) else {
-        return updater_cache()
-            .lock()
-            .ok()
-            .and_then(|c| c.last_result.clone())
-            .unwrap_or(fallback);
+        if !force {
+            if let Some(prev) = updater_cache()
+                .lock()
+                .ok()
+                .and_then(|c| c.last_result.clone())
+            {
+                return prev;
+            }
+        }
+        let mut err_res = fallback;
+        err_res.error = Some("GitHub yanıtı çözümlenemedi.".to_string());
+        return err_res;
     };
 
     let tag = json
@@ -482,7 +525,7 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         }
     }
 
-    let update_available = (is_newer || asset_replaced) && download_url.is_some();
+    let update_available = is_newer || (asset_replaced && download_url.is_some());
 
     updater_log(&format!(
         "Kontrol: kurulu={} | uzak={} (tag={}) | dosya={} id={} tarih={} | kayıtlı={} | yeniSürüm={} dosyaDeğişti={} => GÜNCELLEME={}",
@@ -512,6 +555,7 @@ pub fn check_for_updates(current_version: &str) -> UpdateCheckResult {
         asset_name,
         download_url: download_url.clone(),
         release_url,
+        error: None,
     };
 
     if let Ok(mut cache) = updater_cache().lock() {

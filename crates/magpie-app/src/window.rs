@@ -1137,7 +1137,7 @@ pub fn run_frameless_window(
                                 let p = proxy.clone();
                                 std::thread::spawn(move || {
                                     let status =
-                                        magpie_updater::check_for_updates(env!("CARGO_PKG_VERSION"));
+                                        magpie_updater::check_for_updates_force(env!("CARGO_PKG_VERSION"), true);
                                     let _ = p.send_event(AppUserEvent::HostEvent {
                                         channel: "ui",
                                         payload: json!({

@@ -556,6 +556,63 @@ fn handle_connection(
         return;
     }
 
+    // Privacy-preserving same-origin favicon proxy & disk cache (`/api/favicon?host=...`)
+    // Avoids third-party favicon leaks (e.g. Google S2) while keeping strict `img-src 'self'`.
+    if method == "GET" && path.starts_with("/api/favicon?") {
+        let query = path.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let mut raw_host = String::new();
+        for pair in query.split('&') {
+            if let Some(val) = pair.strip_prefix("host=") {
+                raw_host = percent_decode_url(val);
+                break;
+            }
+        }
+        let host = raw_host
+            .trim()
+            .to_ascii_lowercase()
+            .trim_start_matches("http://")
+            .trim_start_matches("https://")
+            .split('/')
+            .next()
+            .unwrap_or("")
+            .trim_end_matches('.')
+            .to_string();
+
+        let is_valid_host = !host.is_empty()
+            && host.len() <= 253
+            && host.contains('.')
+            && host != "localhost"
+            && !host.ends_with(".localhost")
+            && !host.ends_with(".local")
+            && host.parse::<IpAddr>().is_err()
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+            && !is_ssrf_blocked_url(&format!("https://{host}/favicon.ico"));
+
+        if !is_valid_host {
+            let resp = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n";
+            let _ = stream.write_all(resp.as_bytes());
+            return;
+        }
+
+        match fetch_or_load_favicon(&host) {
+            Some((mime, bytes)) => {
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nX-Content-Type-Options: nosniff\r\nCache-Control: public, max-age=86400\r\nContent-Length: {}\r\n\r\n",
+                    bytes.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(&bytes);
+            }
+            None => {
+                let resp = "HTTP/1.1 404 Not Found\r\nCache-Control: max-age=600\r\nContent-Length: 0\r\n\r\n";
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        }
+        return;
+    }
+
     if path.starts_with("/api/pdf?") {
         if !has_valid_ipc_token(&request) {
             send_forbidden(&mut stream, "Forbidden: missing or invalid X-Magpie-Token");
@@ -975,6 +1032,115 @@ fn handle_connection(
         let _ = stream.write_all(header.as_bytes());
         let _ = stream.write_all(body.as_bytes());
     }
+}
+
+fn detect_favicon_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.len() < 4 {
+        return None;
+    }
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return Some("image/png");
+    }
+    if bytes.starts_with(&[0x00, 0x00, 0x01, 0x00]) || bytes.starts_with(&[0x00, 0x00, 0x02, 0x00]) {
+        return Some("image/x-icon");
+    }
+    if bytes.starts_with(b"GIF8") {
+        return Some("image/gif");
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some("image/jpeg");
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some("image/webp");
+    }
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(256)]).to_ascii_lowercase();
+    if head.contains("<svg") {
+        return Some("image/svg+xml");
+    }
+    None
+}
+
+fn fetch_or_load_favicon(host: &str) -> Option<(&'static str, Vec<u8>)> {
+    use std::collections::HashMap;
+    use std::time::{Duration, Instant, SystemTime};
+
+    static MISS_CACHE: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+    let miss_map = MISS_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(map) = miss_map.lock() {
+        if let Some(at) = map.get(host) {
+            if at.elapsed() < Duration::from_secs(600) {
+                return None;
+            }
+        }
+    }
+
+    let safe_key: String = host
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
+        .collect();
+    let cache_dir = magpie_storage::resolve_user_data_dir().join("Favicons");
+    let cache_file = cache_dir.join(format!("{safe_key}.ico"));
+
+    if let Ok(meta) = std::fs::metadata(&cache_file) {
+        let fresh = meta
+            .modified()
+            .ok()
+            .and_then(|m| SystemTime::now().duration_since(m).ok())
+            .map(|age| age < Duration::from_secs(7 * 86_400))
+            .unwrap_or(false);
+        if fresh {
+            if let Ok(bytes) = std::fs::read(&cache_file) {
+                if let Some(mime) = detect_favicon_mime(&bytes) {
+                    return Some((mime, bytes));
+                }
+            }
+        }
+    }
+
+    let mut candidates = vec![format!("https://{host}/favicon.ico")];
+    if !host.starts_with("www.") {
+        candidates.push(format!("https://www.{host}/favicon.ico"));
+    }
+
+    for url in candidates {
+        if is_ssrf_blocked_url(&url) {
+            continue;
+        }
+        let out = std::process::Command::new("curl")
+            .args([
+                "-fsSL",
+                "--proto",
+                "=https",
+                "--max-redirs",
+                "4",
+                "--max-filesize",
+                "262144",
+                "--max-time",
+                "6",
+                "-A",
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36",
+                "--",
+                &url,
+            ])
+            .output();
+        if let Ok(o) = out {
+            if o.status.success() {
+                if let Some(mime) = detect_favicon_mime(&o.stdout) {
+                    let _ = std::fs::create_dir_all(&cache_dir);
+                    let _ = std::fs::write(&cache_file, &o.stdout);
+                    return Some((mime, o.stdout));
+                }
+            }
+        }
+    }
+
+    if let Ok(mut map) = miss_map.lock() {
+        if map.len() > 512 {
+            map.clear();
+        }
+        map.insert(host.to_string(), Instant::now());
+    }
+    None
 }
 
 fn fold_case_tr(s: &str) -> String {

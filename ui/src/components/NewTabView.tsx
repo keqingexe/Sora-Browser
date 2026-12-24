@@ -294,7 +294,8 @@ export const NewTabView: React.FC<NewTabViewProps> = ({
                     hostname={site.hostname}
                     title={site.title}
                     size={36}
-                    fallbackClassName="font-serif text-2xl font-semibold bg-transparent"
+                    className="rounded-lg"
+                    fallbackClassName="font-serif text-2xl font-semibold bg-transparent text-[var(--v-text)]"
                   />
                   {site.pinned && (
                     <span className="absolute bottom-2 right-2 h-1.5 w-1.5 rounded-full magpie-accent-gradient" />

@@ -8,7 +8,7 @@
 
 **Rust ve CEF 158 ile geliştirilen gizlilik odaklı, açık kaynaklı Linux masaüstü web tarayıcısı — Glance yüzen bağlantı önizlemesi, 5 bantlı Magpie Audio Studio ekolayzır, yerel Ollama ve BYOK yapay zeka kenar çubuğu, dikey çalışma alanları, şeffaf izleyici engelleme, Chrome eklenti desteği ve modern web donanım sürücüleriyle.**
 
-[![Sürüm](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v2.5.0-FF6B4A?style=for-the-badge)](https://github.com/keqingexe/Magpie-Browser/releases/tag/v2.5.0)
+[![Sürüm](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v2.5.1-FF6B4A?style=for-the-badge)](https://github.com/keqingexe/Magpie-Browser/releases/tag/v2.5.1)
 [![Lisans](https://img.shields.io/badge/Lisans-GPL--3.0-10B981?style=for-the-badge)](./LICENSE)
 [![Kaynak](https://img.shields.io/badge/Kaynak-A%C3%A7%C4%B1k%20Kaynak-8B5CF6?style=for-the-badge)](#lisans--dağıtım)
 [![Platform](https://img.shields.io/badge/Platform-Linux-FF9966?style=for-the-badge)](#kurulum)

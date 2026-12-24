@@ -662,7 +662,7 @@ impl MagpieRuntime {
                     }
                 }
                 SettingsCommand::CheckUpdates => {
-                    let info = magpie_updater::check_for_updates(env!("CARGO_PKG_VERSION"));
+                    let info = magpie_updater::check_for_updates_force(env!("CARGO_PKG_VERSION"), true);
                     Ok(json!(info))
                 }
                 SettingsCommand::InstallUpdate {

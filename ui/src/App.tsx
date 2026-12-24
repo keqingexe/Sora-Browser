@@ -369,6 +369,8 @@ export const App: React.FC = () => {
   >([]);
   const [updateStatus, setUpdateStatus] = useState<UpdateStatusInfo | null>(null);
   const [updateProgress, setUpdateProgress] = useState<UpdateProgressInfo | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const checkUpdatesTimerRef = useRef<number | null>(null);
   const [devicePickerOpen, setDevicePickerOpen] = useState(false);
   const [hidChooserRequest, setHidChooserRequest] = useState<HidChooserOpenHostEvent | null>(null);
   const [hardwareDevices, setHardwareDevices] = useState<HardwareDeviceInfo[]>([]);
@@ -630,6 +632,11 @@ export const App: React.FC = () => {
           )
         );
       } else if (ev.type === 'update-status' && ev.status) {
+        if (checkUpdatesTimerRef.current !== null) {
+          window.clearTimeout(checkUpdatesTimerRef.current);
+          checkUpdatesTimerRef.current = null;
+        }
+        setCheckingUpdates(false);
         setUpdateStatus(ev.status);
       } else if (ev.type === 'update-progress' && ev.progress) {
         setUpdateProgress(ev.progress);
@@ -1976,6 +1983,7 @@ export const App: React.FC = () => {
             }
             updateStatus={updateStatus}
             updateProgress={updateProgress}
+            isCheckingUpdates={checkingUpdates}
             backupMessage={backupMessage}
             onExportBackup={(passphrase) => {
               setBackupMessage(null);
@@ -1993,6 +2001,14 @@ export const App: React.FC = () => {
             }}
             onOpenDevicePicker={() => setDevicePickerOpen(true)}
             onCheckUpdates={() => {
+              setCheckingUpdates(true);
+              if (checkUpdatesTimerRef.current !== null) {
+                window.clearTimeout(checkUpdatesTimerRef.current);
+              }
+              checkUpdatesTimerRef.current = window.setTimeout(() => {
+                setCheckingUpdates(false);
+                checkUpdatesTimerRef.current = null;
+              }, 12000);
               magpieIpc.send({ domain: 'settings', payload: { action: 'checkUpdates' } });
             }}
             onInstallUpdate={handleInstallUpdate}
