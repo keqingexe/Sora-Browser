@@ -200,6 +200,7 @@ struct CefAppState {
     glance_url: Option<String>,
     tab_views: HashMap<String, BrowserView>,
     orphaned_download_views: HashMap<String, BrowserView>,
+    closing_views: HashMap<i32, BrowserView>,
     tab_urls: HashMap<String, String>,
     tab_last_active: HashMap<String, Instant>,
     tab_unread_counts: HashMap<String, u32>,
@@ -244,6 +245,7 @@ impl Default for CefAppState {
             glance_url: None,
             tab_views: HashMap::new(),
             orphaned_download_views: HashMap::new(),
+            closing_views: HashMap::new(),
             tab_urls: HashMap::new(),
             tab_last_active: HashMap::new(),
             tab_unread_counts: HashMap::new(),
@@ -404,11 +406,100 @@ fn tab_has_active_download(st: &CefAppState, tab_id: &str) -> bool {
     })
 }
 
+fn detach_closing_browser_view(browser_id: i32) {
+    let detached: Option<(BrowserView, Option<Window>, bool)> = CEF_STATE.with(|cell| {
+        let Ok(mut st) = cell.try_borrow_mut() else {
+            return None;
+        };
+        let win_opt = st.window.clone();
+        if let Some(bv) = st.closing_views.remove(&browser_id) {
+            return Some((bv, win_opt, false));
+        }
+        let matching_tab = st
+            .tab_views
+            .iter()
+            .find(|(_, bv)| bv.browser().map(|b| b.identifier()) == Some(browser_id))
+            .map(|(k, _)| k.clone());
+        if let Some(tid) = matching_tab {
+            if let Some(bv) = st.tab_views.remove(&tid) {
+                return Some((bv, win_opt, false));
+            }
+        }
+        let matching_orphan = st
+            .orphaned_download_views
+            .iter()
+            .find(|(_, bv)| bv.browser().map(|b| b.identifier()) == Some(browser_id))
+            .map(|(k, _)| k.clone());
+        if let Some(tid) = matching_orphan {
+            if let Some(bv) = st.orphaned_download_views.remove(&tid) {
+                return Some((bv, win_opt, false));
+            }
+        }
+        let is_glance = st
+            .glance_view
+            .as_ref()
+            .and_then(|gv| gv.browser())
+            .map(|b| b.identifier())
+            == Some(browser_id);
+        if is_glance {
+            st.glance_url = None;
+            if let Some(gv) = st.glance_view.take() {
+                return Some((gv, win_opt, true));
+            }
+        }
+        None
+    });
+
+    if let Some((bv, win_opt, was_glance)) = detached {
+        bv.set_visible(0);
+        if let Some(w) = win_opt {
+            let mut view: View = (&bv).into();
+            w.remove_child_view(Some(&mut view));
+        }
+        drop(bv);
+        if was_glance {
+            sync_cef_layout_and_tabs();
+            emit_glance_ui_state();
+        }
+    }
+}
+
+wrap_task! {
+    struct CefDetachClosedBrowserViewTask {
+        browser_id: i32,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            detach_closing_browser_view(self.browser_id);
+        }
+    }
+}
+
 fn destroy_tab_browser_view(bv: BrowserView, win_opt: Option<Window>) {
     bv.set_visible(0);
-    if let Some(host) = bv.browser().and_then(|b| b.host()) {
-        host.set_audio_muted(1);
-        host.close_browser(1);
+    bv.set_bounds(Some(&HIDDEN_POPOVER_RECT));
+    if let Some(browser) = bv.browser() {
+        let browser_id = browser.identifier();
+        if let Some(host) = browser.host() {
+            host.set_audio_muted(1);
+            // Keep the BrowserView attached to its parent CefWindow until
+            // SoraTabLifeSpanHandler::do_close() runs after async renderer teardown.
+            // Detaching immediately before ClosePageIgnoringUnloadEvents finishes
+            // triggers SIGTRAP in CefBrowserPlatformDelegateViews::GetWindowWidget().
+            let parked = CEF_STATE.with(|cell| {
+                if let Ok(mut st) = cell.try_borrow_mut() {
+                    st.closing_views.insert(browser_id, bv.clone());
+                    true
+                } else {
+                    false
+                }
+            });
+            if parked {
+                host.close_browser(1);
+                return;
+            }
+        }
     }
     if let Some(w) = win_opt {
         let mut view: View = (&bv).into();
@@ -4797,6 +4888,33 @@ wrap_life_span_handler! {
             }
             0
         }
+
+        fn do_close(&self, browser: Option<&mut Browser>) -> i32 {
+            let Some(browser) = browser else {
+                return 0;
+            };
+            // Real popup windows (OAuth, 3DS, etc.) own their own top-level CefWindow:
+            // let CEF's default CloseHostWindow() close that popup window normally.
+            if browser.is_popup() != 0 {
+                return 0;
+            }
+            // Tab and Glance BrowserViews share Sora's single main CefWindow.
+            // Returning 0 invokes CefBrowserPlatformDelegateViews::CloseHostWindow(),
+            // which either crashes in GetWindowWidget() if already detached or closes
+            // the entire main browser window. Instead, detach only this BrowserView
+            // on the next UI tick after WebContentsImpl::Close() unwinds, and return 1.
+            let mut task = CefDetachClosedBrowserViewTask::new(browser.identifier());
+            let _ = cef::post_task(ThreadId::UI, Some(&mut task));
+            1
+        }
+
+        fn on_before_close(&self, browser: Option<&mut Browser>) {
+            if let Some(browser) = browser {
+                if browser.is_popup() == 0 {
+                    detach_closing_browser_view(browser.identifier());
+                }
+            }
+        }
     }
 }
 
@@ -5379,6 +5497,7 @@ wrap_window_delegate! {
                 let mut st = c.borrow_mut();
                 let tabs = std::mem::take(&mut st.tab_views);
                 let orphans = std::mem::take(&mut st.orphaned_download_views);
+                let closing = std::mem::take(&mut st.closing_views);
                 let dl_cbs = std::mem::take(&mut st.download_callbacks);
                 st.download_tab.clear();
                 let pop = st.popover_view.take();
@@ -5387,7 +5506,7 @@ wrap_window_delegate! {
                 st.glance_url = None;
                 let ui = st.ui_view.take();
                 let win = st.window.take();
-                (tabs, orphans, dl_cbs, pop, glance, ui, win)
+                (tabs, orphans, closing, dl_cbs, pop, glance, ui, win)
             });
             drop(drained);
             cef::quit_message_loop();
