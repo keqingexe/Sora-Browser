@@ -3489,7 +3489,7 @@ dependencies = [
 
 [[package]]
 name = "weasel-app"
-version = "2.5.4"
+version = "2.5.5"
 dependencies = [
  "cef",
  "gtk",
@@ -3511,7 +3511,7 @@ dependencies = [
 
 [[package]]
 name = "weasel-cef"
-version = "2.5.4"
+version = "2.5.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -3522,7 +3522,7 @@ dependencies = [
 
 [[package]]
 name = "weasel-extensions"
-version = "2.5.4"
+version = "2.5.5"
 dependencies = [
  "ring",
  "serde",
@@ -3533,14 +3533,14 @@ dependencies = [
 
 [[package]]
 name = "weasel-ipc"
-version = "2.5.4"
+version = "2.5.5"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "weasel-privacy"
-version = "2.5.4"
+version = "2.5.5"
 dependencies = [
  "adblock",
  "serde",
@@ -3548,7 +3548,7 @@ dependencies = [
 
 [[package]]
 name = "weasel-storage"
-version = "2.5.4"
+version = "2.5.5"
 dependencies = [
  "directories",
  "psl",
@@ -3561,14 +3561,14 @@ dependencies = [
 
 [[package]]
 name = "weasel-tabs"
-version = "2.5.4"
+version = "2.5.5"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "weasel-updater"
-version = "2.5.4"
+version = "2.5.5"
 dependencies = [
  "ring",
  "serde",

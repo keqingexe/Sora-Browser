@@ -5452,20 +5452,9 @@ wrap_client! {
 
 const WEASEL_ICON_MIDNIGHT_CORAL_PNG: &[u8] =
     include_bytes!("../assets/weasel-icon-midnight-coral-256.png");
-const WEASEL_ICON_CYBER_VIOLET_PNG: &[u8] =
-    include_bytes!("../assets/weasel-icon-cyber-violet-256.png");
-const WEASEL_ICON_EMERALD_GOLD_PNG: &[u8] =
-    include_bytes!("../assets/weasel-icon-emerald-gold-256.png");
-const WEASEL_ICON_NOIR_CREAM_PNG: &[u8] =
-    include_bytes!("../assets/weasel-icon-noir-cream-256.png");
 
-fn theme_icon_png(theme: &str) -> &'static [u8] {
-    match theme {
-        "cyber-violet" => WEASEL_ICON_CYBER_VIOLET_PNG,
-        "emerald-gold" => WEASEL_ICON_EMERALD_GOLD_PNG,
-        "noir-cream" => WEASEL_ICON_NOIR_CREAM_PNG,
-        _ => WEASEL_ICON_MIDNIGHT_CORAL_PNG,
-    }
+fn theme_icon_png(_theme: &str) -> &'static [u8] {
+    WEASEL_ICON_MIDNIGHT_CORAL_PNG
 }
 
 fn theme_bg_color(theme: &str) -> u32 {

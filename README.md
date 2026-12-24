@@ -8,7 +8,7 @@
 
 **A privacy-first, open-source Linux desktop web browser built with Rust and CEF 158 — featuring Glance floating link previews, a 5-band Weasel Audio Studio equalizer, a local Ollama & BYOK AI sidebar, vertical workspaces, transparent tracker blocking, Chrome extension support, and modern web hardware drivers.**
 
-[![Version](https://img.shields.io/badge/Version-v2.5.4-FF6B4A?style=for-the-badge)](https://github.com/keqingexe/WeaselBrowser/releases/tag/v2.5.4)
+[![Version](https://img.shields.io/badge/Version-v2.5.5-FF6B4A?style=for-the-badge)](https://github.com/keqingexe/WeaselBrowser/releases/tag/v2.5.5)
 [![License](https://img.shields.io/badge/License-GPL--3.0-10B981?style=for-the-badge)](./LICENSE)
 [![Source](https://img.shields.io/badge/Source-Open--Source-8B5CF6?style=for-the-badge)](#license--distribution)
 [![Platform](https://img.shields.io/badge/Platform-Linux-FF9966?style=for-the-badge)](#installation)
@@ -24,14 +24,7 @@ Created and maintained by **[Yuheng Keqing (`@keqingexe`)](https://github.com/ke
 
 ## Overview
 
-**Weasel Browser** combines a clean, distraction-free desktop workspace with a fast, GPU-accelerated **Rust + CEF 158 (Chromium)** browsing engine and built-in privacy protection. Built around 4 dynamic themes (**Midnight Coral**, **Cyber Violet**, **Emerald & Gold**, and **Noir & Cream**), Weasel automatically switches its dock, application menu, window, and home screen logo live when you switch themes — keeping your tabs and workspaces organized, enhancing audio and video playback with a dedicated studio equalizer, and giving you an optional private AI assistant powered by your own Ollama instance or API key.
-
-<p align="center">
-  <img src="./ui/src/assets/logo-midnight-coral.png" alt="Midnight Coral" width="72" />&nbsp;&nbsp;
-  <img src="./ui/src/assets/logo-cyber-violet.png" alt="Cyber Violet" width="72" />&nbsp;&nbsp;
-  <img src="./ui/src/assets/logo-emerald-gold.png" alt="Emerald & Gold" width="72" />&nbsp;&nbsp;
-  <img src="./ui/src/assets/logo-noir-cream.png" alt="Noir & Cream" width="72" />
-</p>
+**Weasel Browser** combines a clean, distraction-free desktop workspace with a fast, GPU-accelerated **Rust + CEF 158 (Chromium)** browsing engine and built-in privacy protection. Built around 4 themes (**Midnight Coral**, **Cyber Violet**, **Emerald & Gold**, and **Noir & Cream**) with a unified orange weasel identity, it keeps your tabs and workspaces organized, enhances audio and video playback with a dedicated studio equalizer, and gives you an optional private AI assistant powered by your own Ollama instance or API key.
 
 > **Open-Source (GPL-3.0):** Weasel Browser is free and open-source software licensed under the **GNU General Public License v3.0**. Official Linux packages are built via GitHub Actions and published directly on **[Releases](https://github.com/keqingexe/WeaselBrowser/releases)**.
 

@@ -1,29 +1,16 @@
-import React, { useEffect, useState } from 'react';
-import logoMidnightCoral from '../assets/logo-midnight-coral.png';
-import logoCyberViolet from '../assets/logo-cyber-violet.png';
-import logoEmeraldGold from '../assets/logo-emerald-gold.png';
-import logoNoirCream from '../assets/logo-noir-cream.png';
+import React from 'react';
+import weaselLogo from '../assets/logo.png';
 import type { ThemeId } from '../types/browser';
 
 export const THEME_LOGO_MAP: Record<ThemeId, string> = {
-  'midnight-coral': logoMidnightCoral,
-  'cyber-violet': logoCyberViolet,
-  'emerald-gold': logoEmeraldGold,
-  'noir-cream': logoNoirCream,
+  'midnight-coral': weaselLogo,
+  'cyber-violet': weaselLogo,
+  'emerald-gold': weaselLogo,
+  'noir-cream': weaselLogo,
 };
 
-export function getLogoForTheme(theme?: string | null): string {
-  if (theme && theme in THEME_LOGO_MAP) {
-    return THEME_LOGO_MAP[theme as ThemeId];
-  }
-  return logoMidnightCoral;
-}
-
-function readDocumentTheme(): ThemeId {
-  if (typeof document === 'undefined') return 'midnight-coral';
-  const attr = document.documentElement.dataset.theme;
-  if (attr && attr in THEME_LOGO_MAP) return attr as ThemeId;
-  return 'midnight-coral';
+export function getLogoForTheme(_theme?: string | null): string {
+  return weaselLogo;
 }
 
 interface WeaselLogoProps {
@@ -33,35 +20,13 @@ interface WeaselLogoProps {
 }
 
 /**
- * Theme-aware minimalist Weasel Browser emblem:
- * Automatically switches between the 4 theme-matched weasel squircle logos
- * whenever `data-theme` on `<html>` changes.
+ * Unified minimalist Weasel Browser emblem (Midnight Coral orange edition)
+ * shared consistently across all themes.
  */
-export const WeaselLogo: React.FC<WeaselLogoProps> = ({ size = 56, theme, className = '' }) => {
-  const [activeTheme, setActiveTheme] = useState<ThemeId>(() => theme ?? readDocumentTheme());
-
-  useEffect(() => {
-    if (theme) {
-      setActiveTheme(theme);
-      return;
-    }
-    setActiveTheme(readDocumentTheme());
-    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
-    const observer = new MutationObserver(() => {
-      setActiveTheme(readDocumentTheme());
-    });
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme'],
-    });
-    return () => observer.disconnect();
-  }, [theme]);
-
-  const logoSrc = getLogoForTheme(theme ?? activeTheme);
-
+export const WeaselLogo: React.FC<WeaselLogoProps> = ({ size = 56, className = '' }) => {
   return (
     <img
-      src={logoSrc}
+      src={weaselLogo}
       alt="Weasel Browser"
       width={size}
       height={size}

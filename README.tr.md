@@ -8,7 +8,7 @@
 
 **Rust ve CEF 158 ile geliştirilen gizlilik odaklı, açık kaynaklı Linux masaüstü web tarayıcısı — Glance yüzen bağlantı önizlemesi, 5 bantlı Weasel Audio Studio ekolayzır, yerel Ollama ve BYOK yapay zeka kenar çubuğu, dikey çalışma alanları, şeffaf izleyici engelleme, Chrome eklenti desteği ve modern web donanım sürücüleriyle.**
 
-[![Sürüm](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v2.5.4-FF6B4A?style=for-the-badge)](https://github.com/keqingexe/WeaselBrowser/releases/tag/v2.5.4)
+[![Sürüm](https://img.shields.io/badge/S%C3%BCr%C3%BCm-v2.5.5-FF6B4A?style=for-the-badge)](https://github.com/keqingexe/WeaselBrowser/releases/tag/v2.5.5)
 [![Lisans](https://img.shields.io/badge/Lisans-GPL--3.0-10B981?style=for-the-badge)](./LICENSE)
 [![Kaynak](https://img.shields.io/badge/Kaynak-A%C3%A7%C4%B1k%20Kaynak-8B5CF6?style=for-the-badge)](#lisans--dağıtım)
 [![Platform](https://img.shields.io/badge/Platform-Linux-FF9966?style=for-the-badge)](#kurulum)
@@ -24,14 +24,7 @@ Geliştirici: **[Yuheng Keqing (`@keqingexe`)](https://github.com/keqingexe)**
 
 ## Genel Bakış
 
-**Weasel Browser**, dikkat dağıtmayan sade bir masaüstü çalışma alanını GPU hızlandırmalı, yüksek hızlı **Rust + CEF 158 (Chromium)** gezinme motoru ve yerleşik gizlilik korumasıyla birleştirir. 4 dinamik tema (**Midnight Coral**, **Cyber Violet**, **Emerald & Gold** ve **Noir & Cream**) ile tema değiştiğinde dock, uygulama menüsü, pencere ve ana ekran logosu otomatik olarak canlı şekilde güncellenir; sekmelerinizi ve çalışma alanlarınızı düzenli tutar, ses ve video deneyimini özel stüdyo ekolayzırıyla geliştirir ve kendi Ollama kurulumunuz veya API anahtarınızla çalışan gizli bir yapay zeka asistanı sunar.
-
-<p align="center">
-  <img src="./ui/src/assets/logo-midnight-coral.png" alt="Midnight Coral" width="72" />&nbsp;&nbsp;
-  <img src="./ui/src/assets/logo-cyber-violet.png" alt="Cyber Violet" width="72" />&nbsp;&nbsp;
-  <img src="./ui/src/assets/logo-emerald-gold.png" alt="Emerald & Gold" width="72" />&nbsp;&nbsp;
-  <img src="./ui/src/assets/logo-noir-cream.png" alt="Noir & Cream" width="72" />
-</p>
+**Weasel Browser**, dikkat dağıtmayan sade bir masaüstü çalışma alanını GPU hızlandırmalı, yüksek hızlı **Rust + CEF 158 (Chromium)** gezinme motoru ve yerleşik gizlilik korumasıyla birleştirir. Tek ve sabit turuncu gelincik logosunu 4 tema (**Midnight Coral**, **Cyber Violet**, **Emerald & Gold** ve **Noir & Cream**) ile sunar; sekmelerinizi ve çalışma alanlarınızı düzenli tutar, ses ve video deneyimini özel stüdyo ekolayzırıyla geliştirir ve kendi Ollama kurulumunuz veya API anahtarınızla çalışan gizli bir yapay zeka asistanı sunar.
 
 > **Açık Kaynak (GPL-3.0):** Weasel Browser, **GNU General Public License v3.0** ile lisanslanmış özgür ve açık kaynaklı bir yazılımdır. Resmi Linux paketleri GitHub Actions üzerinden derlenip doğrudan **[Releases](https://github.com/keqingexe/WeaselBrowser/releases)** sayfasında yayınlanır.
 
