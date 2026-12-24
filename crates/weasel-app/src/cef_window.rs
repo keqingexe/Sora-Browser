@@ -3172,31 +3172,22 @@ wrap_app! {
                 ("force-webrtc-ip-handling-policy", Some("default_public_interface_only")),
                 ("disable-background-mode", None),
             ];
-            // Auto-detect Widevine CDM (UserData/WidevineCdm or system Chrome/Brave/Edge)
-            let widevine_dir = resolve_user_data_dir().join("WidevineCdm");
-            let widevine_bin = if cfg!(target_os = "windows") {
-                widevine_dir.join("widevinecdm.dll")
-            } else {
-                widevine_dir.join("libwidevinecdm.so")
-            };
-            let widevine_nested = if cfg!(target_os = "windows") {
-                widevine_dir.join("_platform_specific").join("win_x64").join("widevinecdm.dll")
-            } else {
-                widevine_dir.join("_platform_specific").join("linux_x64").join("libwidevinecdm.so")
-            };
-            let active_widevine_path = if widevine_bin.exists() {
-                Some(widevine_bin)
-            } else if widevine_nested.exists() {
-                Some(widevine_nested)
-            } else {
-                None
-            };
-            let widevine_path_str = active_widevine_path
+            // Auto-detect Widevine CDM with real manifest.json version (symlink on Linux,
+            // direct path / version-checked copy on Windows, Flatpak-safe copy fallback).
+            // Note: On CEF 158 builds compiled with enable_widevine=true, also verify live DRM
+            // playback (Spotify Web / Netflix) or invoke CefRegisterWidevineCdm after init if needed.
+            let media_cfg = weasel_cef::MediaHardwareConfig::detect(&resolve_user_data_dir());
+            let widevine_path_str = media_cfg
+                .widevine_cdm_path
                 .as_ref()
                 .map(|p| p.display().to_string());
+            let widevine_version_str = media_cfg.widevine_registration.version.clone();
             if let Some(ref wv) = widevine_path_str {
                 switches.push(("enable-widevine-cdm", None));
                 switches.push(("widevine-cdm-path", Some(wv.as_str())));
+                if let Some(ref ver) = widevine_version_str {
+                    switches.push(("widevine-cdm-version", Some(ver.as_str())));
+                }
             }
             #[cfg(target_os = "linux")]
             {

@@ -6,11 +6,13 @@ import {
   ChevronDown,
   Copy,
   Cpu,
+  Download,
   ExternalLink,
   FolderOpen,
   Github,
   Globe,
   Image as ImageIcon,
+  Info,
   Instagram,
   Loader2,
   Lock,
@@ -303,8 +305,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const wallpaperInputRef = useRef<HTMLInputElement>(null);
 
   // Widevine DRM & Password Vault state
-  const [widevineInstalled, setWidevineInstalled] = useState<boolean | null>(null);
+  type WidevineStatus = {
+    installed: boolean;
+    status?: 'linked' | 'local' | 'manual' | 'available' | 'missing' | string;
+    source?: string | null;
+    version?: string | null;
+    targetDir?: string;
+    systemAvailable?: boolean;
+    systemSource?: string | null;
+    systemVersion?: string | null;
+    updateAvailable?: boolean;
+    isFlatpak?: boolean;
+  };
+  const [widevineStatus, setWidevineStatus] = useState<WidevineStatus | null>(null);
   const [widevineMessage, setWidevineMessage] = useState<string>('');
+  const [widevineSyncing, setWidevineSyncing] = useState(false);
+  const [widevineDownloading, setWidevineDownloading] = useState(false);
   const [vaultItems, setVaultItems] = useState<
     Array<{ id: string; origin: string; username: string; password: string }>
   >([]);
@@ -316,10 +332,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   useEffect(() => {
     weaselIpc
-      .request<{ installed?: boolean }>({ domain: 'settings', payload: { action: 'checkWidevine' } })
+      .request<WidevineStatus>({ domain: 'settings', payload: { action: 'checkWidevine' } })
       .then((res) => {
         if (res && typeof res.installed === 'boolean') {
-          setWidevineInstalled(res.installed);
+          setWidevineStatus(res);
         }
       });
     weaselIpc
@@ -414,13 +430,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleInstallWidevine = async () => {
-    const res = await weaselIpc.request<{ installed?: boolean; message?: string }>({
-      domain: 'settings',
-      payload: { action: 'installWidevine' },
-    });
-    if (res) {
-      if (typeof res.installed === 'boolean') setWidevineInstalled(res.installed);
-      if (res.message) setWidevineMessage(res.message);
+    setWidevineSyncing(true);
+    setWidevineMessage('');
+    try {
+      const res = await weaselIpc.request<WidevineStatus & { ok?: boolean; message?: string }>({
+        domain: 'settings',
+        payload: { action: 'installWidevine' },
+      });
+      if (res) {
+        if (typeof res.installed === 'boolean') setWidevineStatus(res);
+        if (res.message) setWidevineMessage(res.message);
+      }
+    } finally {
+      setWidevineSyncing(false);
+    }
+  };
+
+  const handleDownloadWidevine = async () => {
+    setWidevineDownloading(true);
+    setWidevineMessage('');
+    try {
+      const res = await weaselIpc.request<WidevineStatus & { ok?: boolean; message?: string }>({
+        domain: 'settings',
+        payload: { action: 'downloadWidevine' },
+      });
+      if (res) {
+        if (typeof res.installed === 'boolean') setWidevineStatus(res);
+        if (res.message) setWidevineMessage(res.message);
+      }
+    } finally {
+      setWidevineDownloading(false);
     }
   };
 
@@ -1178,33 +1217,91 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             {/* Widevine DRM (Netflix / Spotify / Disney+) */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
-              <div>
-                <div className="flex items-center gap-2 text-sm font-medium text-[var(--v-text)]">
-                  <span>{t('widevineTitle')}</span>
-                  {widevineInstalled !== null && (
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                        widevineInstalled
-                          ? 'bg-[#10B981]/20 text-[#34D399]'
-                          : 'bg-amber-500/20 text-amber-300'
-                      }`}
-                    >
-                      {widevineInstalled ? t('widevineInstalled') : t('widevineNotInstalled')}
-                    </span>
-                  )}
+            <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-[var(--v-text)]">
+                    <span>DRM / Widevine Durumu</span>
+                    {widevineStatus && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          widevineStatus.installed
+                            ? 'bg-[#10B981]/20 text-[#34D399]'
+                            : widevineStatus.status === 'available'
+                              ? 'bg-sky-500/20 text-sky-300'
+                              : 'bg-amber-500/20 text-amber-300'
+                        }`}
+                      >
+                        {widevineStatus.status === 'linked'
+                          ? `Bulundu: ${widevineStatus.source || 'Sistem'} üzerinden bağlı`
+                          : widevineStatus.status === 'local'
+                            ? `Kurulu: ${widevineStatus.source || 'Yerel'}`
+                            : widevineStatus.status === 'manual'
+                              ? 'Elle Kuruldu'
+                              : widevineStatus.status === 'available'
+                                ? `Hazır: ${widevineStatus.systemSource || 'Sistem'}`
+                                : 'Eksik'}
+                        {widevineStatus.version ? ` · v${widevineStatus.version}` : ''}
+                      </span>
+                    )}
+                    {widevineStatus?.updateAvailable && (
+                      <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                        Güncelleme mevcut
+                        {widevineStatus.systemVersion ? ` (v${widevineStatus.systemVersion})` : ''}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs text-[var(--v-muted)]">
+                    {widevineMessage ||
+                      (widevineStatus?.installed
+                        ? widevineStatus.status === 'linked'
+                          ? `Otomatik olarak ${widevineStatus.source || 'sistem tarayıcısı'} üzerinden bağlandı.`
+                          : 'Widevine CDM yerel profil dizininde kullanıma hazır.'
+                        : widevineStatus?.status === 'available'
+                          ? `Sistemde ${widevineStatus.systemSource || 'bir Chromium tarayıcı'} Widevine modülü bulundu. Eşleştirip etkinleştirebilirsiniz.`
+                          : 'Netflix, Spotify ve Disney+ gibi DRM içerikler için sistem tarayıcısından bağlayabilir veya doğrudan Google’dan indirebilirsiniz.')}
+                  </div>
                 </div>
-                <div className="text-xs text-[var(--v-muted)]">
-                  {widevineMessage || t('widevineDesc')}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleInstallWidevine}
+                    disabled={widevineSyncing || widevineDownloading}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3 py-2 text-xs font-medium text-[var(--v-text)] transition-colors hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1] disabled:opacity-50"
+                  >
+                    {widevineSyncing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    {widevineStatus?.updateAvailable
+                      ? 'Sürümü Güncelle'
+                      : widevineStatus?.installed
+                        ? t('widevineRecheckBtn')
+                        : 'Sistemden Bağla'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadWidevine}
+                    disabled={widevineDownloading || widevineSyncing}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--v-accent-solid)]/40 bg-[var(--v-accent-solid)]/15 px-3 py-2 text-xs font-medium text-[var(--v-text)] transition-colors hover:bg-[var(--v-accent-solid)]/25 disabled:opacity-50"
+                  >
+                    {widevineDownloading ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    {widevineDownloading ? 'İndiriliyor…' : 'Widevine İndir ve Etkinleştir'}
+                  </button>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={handleInstallWidevine}
-                className="rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--v-text)] hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
-              >
-                {widevineInstalled ? t('widevineRecheckBtn') : t('widevineInstallBtn')}
-              </button>
+              <div className="flex flex-col gap-1 rounded-xl border border-white/8 bg-black/15 px-3 py-2 text-[11px] leading-relaxed text-[var(--v-muted)]">
+                <div className="flex items-start gap-1.5">
+                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300/80" />
+                  <span>
+                    Resmi VMP imzası olmadığı için Netflix ve Disney+ gibi bazı platformlarda çözünürlük sınırı veya oynatma kısıtı görülebilir.
+                  </span>
+                </div>
+                <div className="pl-5 text-[10px] opacity-80">
+                  İsteğe bağlı indirme, Google’ın resmi sunucusundan (dl.google.com/widevine-cdm) doğrudan profil klasörünüze yapılır; Google Widevine lisans şartlarına tabidir.
+                </div>
+              </div>
             </div>
 
             {/* Yerel Şifreli Şifre Kasası */}
@@ -1307,7 +1404,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="text-sm font-medium text-[var(--v-text)]">
-                    {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.5.3'})
+                    {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.5.4'})
                   </div>
                   <div className={`text-xs ${updateStatus?.error ? 'text-[#FF9966]' : 'text-[var(--v-muted)]'}`}>
                     {updateProgress

@@ -683,6 +683,7 @@ impl WeaselRuntime {
                 }
                 SettingsCommand::CheckWidevine => Ok(check_widevine_status()),
                 SettingsCommand::InstallWidevine => Ok(install_widevine_from_system()),
+                SettingsCommand::DownloadWidevine => Ok(download_widevine_from_google()),
                 SettingsCommand::GetSystemStats => Ok(collect_system_memory_stats()),
                 SettingsCommand::DetectBrowsers => Ok(json!({
                     "browsers": weasel_storage::browser_import::detect_installed_browsers()
@@ -870,48 +871,331 @@ fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::io::
     Ok(())
 }
 
+fn widevine_platform_key() -> Option<&'static str> {
+    if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Some("linux-x64")
+    } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        Some("linux-arm64")
+    } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        Some("win-x64")
+    } else if cfg!(all(target_os = "windows", target_arch = "aarch64")) {
+        Some("win-arm64")
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        Some("mac-x64")
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        Some("mac-arm64")
+    } else {
+        None
+    }
+}
+
+fn read_local_widevine_version(dir: &std::path::Path) -> Option<String> {
+    weasel_cef::read_widevine_manifest_version(&dir.join("manifest.json"))
+}
+
 fn check_widevine_status() -> Value {
-    let target_dir = resolve_user_data_dir().join("WidevineCdm");
-    let installed = target_dir.join("manifest.json").exists();
+    let user_data_dir = resolve_user_data_dir();
+    let target_dir = user_data_dir.join("WidevineCdm");
+    let local_manifest = target_dir.join("manifest.json");
+    let local_exists = local_manifest.exists();
+    let local_version = weasel_cef::read_widevine_manifest_version(&local_manifest);
+    let is_flatpak = std::env::var_os("FLATPAK_ID").is_some();
+
     let system_source = find_system_widevine_dir();
+    let system_source_name = system_source
+        .as_deref()
+        .map(|p| weasel_cef::detect_widevine_source_name(p).to_string());
+    let system_version = system_source
+        .as_deref()
+        .and_then(read_local_widevine_version);
+
+    let update_available = match (&system_version, &local_version) {
+        (Some(sv), Some(lv)) => weasel_cef::compare_widevine_versions(sv, lv).is_gt(),
+        _ => false,
+    };
+
+    let (installed, status, source, version) = if local_exists {
+        let is_symlink = std::fs::symlink_metadata(&local_manifest)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false)
+            || std::fs::symlink_metadata(target_dir.join(if cfg!(target_os = "windows") {
+                "widevinecdm.dll"
+            } else {
+                "libwidevinecdm.so"
+            }))
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false);
+        let source_marker = std::fs::read_to_string(target_dir.join(".weasel-source"))
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        if is_symlink {
+            let src_name = source_marker
+                .or_else(|| system_source_name.clone())
+                .unwrap_or_else(|| "Sistem Tarayıcısı".to_string());
+            (true, "linked", Some(src_name), local_version)
+        } else if let Some(src_name) = source_marker {
+            (true, "local", Some(src_name), local_version)
+        } else {
+            (true, "manual", Some("Elle Kuruldu".to_string()), local_version)
+        }
+    } else if let Some(ref src_name) = system_source_name {
+        (false, "available", Some(src_name.clone()), system_version.clone())
+    } else {
+        (false, "missing", None, None)
+    };
+
     json!({
         "installed": installed,
+        "status": status,
+        "source": source,
+        "version": version,
         "targetDir": target_dir.display().to_string(),
         "systemAvailable": system_source.is_some(),
-        "systemSource": system_source.map(|p| p.display().to_string()),
+        "systemSource": system_source_name,
+        "systemVersion": system_version,
+        "updateAvailable": update_available,
+        "isFlatpak": is_flatpak,
     })
 }
 
 fn install_widevine_from_system() -> Value {
     let target_dir = resolve_user_data_dir().join("WidevineCdm");
-    if target_dir.join("manifest.json").exists() {
-        return json!({
-            "ok": true,
-            "installed": true,
-            "message": "Widevine CDM zaten kurulu (Netflix, Spotify, Disney+ hazır)."
-        });
-    }
+    let local_manifest = target_dir.join("manifest.json");
+    let local_version = weasel_cef::read_widevine_manifest_version(&local_manifest);
+    let is_flatpak = std::env::var_os("FLATPAK_ID").is_some();
+
     if let Some(src) = find_system_widevine_dir() {
-        match copy_dir_recursive(&src, &target_dir) {
-            Ok(()) => json!({
-                "ok": true,
-                "installed": true,
-                "message": "Widevine CDM sistemden kopyalandı! Değişikliğin aktif olması için Weasel Browser'ı yeniden başlatın."
-            }),
+        let src_name = weasel_cef::detect_widevine_source_name(&src).to_string();
+        let src_version = read_local_widevine_version(&src);
+
+        let needs_update = !local_manifest.exists()
+            || match (&src_version, &local_version) {
+                (Some(sv), Some(lv)) => weasel_cef::compare_widevine_versions(sv, lv).is_gt(),
+                (Some(_), None) => true,
+                _ => false,
+            };
+
+        if !needs_update {
+            let mut resp = check_widevine_status();
+            if let Some(obj) = resp.as_object_mut() {
+                obj.insert("ok".to_string(), json!(true));
+                obj.insert(
+                    "message".to_string(),
+                    json!(format!(
+                        "Widevine CDM güncel ({src_name}{}).",
+                        local_version
+                            .as_deref()
+                            .map(|v| format!(" · v{v}"))
+                            .unwrap_or_default()
+                    )),
+                );
+            }
+            return resp;
+        }
+
+        let _ = std::fs::create_dir_all(&target_dir);
+        let result: Result<&str, String> = (|| {
+            #[cfg(unix)]
+            if !is_flatpak {
+                let bin_name = "libwidevinecdm.so";
+                let src_bin_flat = src.join(bin_name);
+                let src_bin_nested = src.join("_platform_specific/linux_x64").join(bin_name);
+                let src_bin = if src_bin_nested.exists() {
+                    src_bin_nested
+                } else {
+                    src_bin_flat
+                };
+                if src_bin.exists() {
+                    let dst_bin = target_dir.join(bin_name);
+                    let _ = std::fs::remove_file(&dst_bin);
+                    let _ = std::fs::remove_file(&local_manifest);
+                    if std::os::unix::fs::symlink(&src_bin, &dst_bin).is_ok()
+                        && std::os::unix::fs::symlink(src.join("manifest.json"), &local_manifest)
+                            .is_ok()
+                    {
+                        let _ = std::fs::write(target_dir.join(".weasel-source"), &src_name);
+                        return Ok("bağlandı");
+                    }
+                }
+            }
+            copy_dir_recursive(&src, &target_dir).map_err(|e| e.to_string())?;
+            let _ = std::fs::write(target_dir.join(".weasel-source"), &src_name);
+            Ok("kopyalandı")
+        })();
+
+        return match result {
+            Ok(method) => {
+                let mut resp = check_widevine_status();
+                if let Some(obj) = resp.as_object_mut() {
+                    obj.insert("ok".to_string(), json!(true));
+                    obj.insert(
+                        "message".to_string(),
+                        json!(format!(
+                            "Widevine CDM {src_name} üzerinden {method}{}. Aktif olması için Weasel Browser'ı yeniden başlatın.",
+                            src_version
+                                .as_deref()
+                                .map(|v| format!(" (v{v})"))
+                                .unwrap_or_default()
+                        )),
+                    );
+                }
+                resp
+            }
             Err(e) => json!({
                 "ok": false,
                 "installed": false,
-                "message": format!("Widevine kopyalanamadı: {e}")
+                "message": format!("Widevine eşleştirilemedi: {e}")
             }),
-        }
-    } else {
-        let _ = std::fs::create_dir_all(&target_dir);
-        default_browser::open_path_in_os(&target_dir);
-        json!({
+        };
+    }
+
+    let _ = std::fs::create_dir_all(&target_dir);
+    default_browser::open_path_in_os(&target_dir);
+    json!({
+        "ok": false,
+        "installed": false,
+        "status": "missing",
+        "message": "Sistemde Chrome/Brave/Chromium WidevineCdm bulunamadı. 'Widevine İndir ve Etkinleştir' ile Google'dan indirebilir veya açılan klasöre dosyaları elle bırakabilirsiniz."
+    })
+}
+
+/// Optional user-triggered download from Google's official Widevine CDM host (Brave/Vivaldi model).
+/// Never bundled in the repo or installer — requires explicit user action.
+fn download_widevine_from_google() -> Value {
+    let Some(platform) = widevine_platform_key() else {
+        return json!({
             "ok": false,
             "installed": false,
-            "message": "Sistemde Chrome/Brave/Chromium WidevineCdm bulunamadı. WidevineCdm klasörü açıldı; dosyaları buraya kopyalayabilirsiniz."
-        })
+            "message": "Bu platform/mimari için otomatik Widevine indirme desteklenmiyor."
+        });
+    };
+
+    let target_dir = resolve_user_data_dir().join("WidevineCdm");
+    let _ = std::fs::create_dir_all(&target_dir);
+
+    // 1. Fetch latest version list from Google's official Widevine CDN
+    let versions_out = std::process::Command::new("curl")
+        .args(["-fsSL", "--max-time", "15", "https://dl.google.com/widevine-cdm/versions.txt"])
+        .output();
+
+    let latest_version = match versions_out {
+        Ok(out) if out.status.success() => {
+            let text = String::from_utf8_lossy(&out.stdout);
+            text.lines()
+                .map(|l| l.trim())
+                .filter(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_digit() || c == '.'))
+                .max_by(|a, b| weasel_cef::compare_widevine_versions(a, b))
+                .map(|s| s.to_string())
+        }
+        Ok(out) => {
+            return json!({
+                "ok": false,
+                "installed": false,
+                "message": format!(
+                    "Google Widevine sürüm listesi alınamadı (kod {:?}). İnternet bağlantınızı kontrol edin.",
+                    out.status.code()
+                )
+            });
+        }
+        Err(e) => {
+            return json!({
+                "ok": false,
+                "installed": false,
+                "message": format!("curl başlatılamadı: {e}")
+            });
+        }
+    };
+
+    let Some(version) = latest_version else {
+        return json!({
+            "ok": false,
+            "installed": false,
+            "message": "Geçerli bir Widevine sürüm numarası alınamadı."
+        });
+    };
+
+    // 2. Download the official platform zip archive
+    let zip_url = format!("https://dl.google.com/widevine-cdm/{version}-{platform}.zip");
+    let temp_zip = std::env::temp_dir().join(format!("weasel-widevine-{version}-{platform}.zip"));
+    let dl_status = std::process::Command::new("curl")
+        .args(["-fsSL", "--max-time", "120", "-o"])
+        .arg(&temp_zip)
+        .arg(&zip_url)
+        .status();
+
+    match dl_status {
+        Ok(st) if st.success() => {}
+        Ok(st) => {
+            let _ = std::fs::remove_file(&temp_zip);
+            return json!({
+                "ok": false,
+                "installed": false,
+                "message": format!("Widevine paketi indirilemedi (v{version}, HTTP/curl kod {:?}).", st.code())
+            });
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&temp_zip);
+            return json!({
+                "ok": false,
+                "installed": false,
+                "message": format!("İndirme başlatılamadı: {e}")
+            });
+        }
+    }
+
+    // 3. Extract archive into UserData/WidevineCdm
+    #[cfg(target_os = "windows")]
+    let extract_res = std::process::Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            &format!(
+                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+                temp_zip.display().to_string().replace('\'', "''"),
+                target_dir.display().to_string().replace('\'', "''")
+            ),
+        ])
+        .status();
+
+    #[cfg(not(target_os = "windows"))]
+    let extract_res = std::process::Command::new("unzip")
+        .args(["-o"])
+        .arg(&temp_zip)
+        .arg("-d")
+        .arg(&target_dir)
+        .status();
+
+    let _ = std::fs::remove_file(&temp_zip);
+
+    match extract_res {
+        Ok(st) if st.success() => {
+            let manifest_ver = weasel_cef::read_widevine_manifest_version(&target_dir.join("manifest.json"))
+                .unwrap_or(version);
+            let _ = std::fs::write(target_dir.join(".weasel-source"), "Google Widevine");
+            let mut resp = check_widevine_status();
+            if let Some(obj) = resp.as_object_mut() {
+                obj.insert("ok".to_string(), json!(true));
+                obj.insert(
+                    "message".to_string(),
+                    json!(format!(
+                        "Widevine CDM v{manifest_ver} Google sunucularından indirildi ve kuruldu! Aktif olması için Weasel Browser'ı yeniden başlatın."
+                    )),
+                );
+            }
+            resp
+        }
+        Ok(st) => json!({
+            "ok": false,
+            "installed": false,
+            "message": format!("Widevine arşivi açılamadı (kod {:?}). 'unzip' aracının kurulu olduğundan emin olun.", st.code())
+        }),
+        Err(e) => json!({
+            "ok": false,
+            "installed": false,
+            "message": format!("Arşiv açma komutu çalıştırılamadı: {e}")
+        }),
     }
 }
 

@@ -260,6 +260,7 @@ pub enum SettingsCommand {
     },
     CheckWidevine,
     InstallWidevine,
+    DownloadWidevine,
     GetSystemStats,
     DetectBrowsers,
     ImportFromBrowser {

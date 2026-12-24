@@ -94,6 +94,7 @@ export type IpcCommand =
   | { domain: 'window'; payload: { action: 'promoteGlanceToTab' } }
   | { domain: 'settings'; payload: { action: 'checkWidevine' } }
   | { domain: 'settings'; payload: { action: 'installWidevine' } }
+  | { domain: 'settings'; payload: { action: 'downloadWidevine' } }
   | { domain: 'password'; payload: { action: 'list' } }
   | { domain: 'password'; payload: { action: 'save'; origin: string; username: string; password: string } }
   | { domain: 'password'; payload: { action: 'delete'; id: string } }

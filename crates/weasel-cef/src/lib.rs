@@ -290,7 +290,9 @@ pub struct WidevineRegistration {
     pub registered: bool,
     pub cdm_path: Option<PathBuf>,
     pub manifest_path: Option<PathBuf>,
-    pub version: String,
+    pub version: Option<String>,
+    pub source: Option<String>,
+    pub is_sandboxed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -514,6 +516,72 @@ pub struct MediaHardwareConfig {
     pub widevine_registration: WidevineRegistration,
 }
 
+/// Reads the real `version` field from a Widevine `manifest.json` file using `serde_json`.
+pub fn read_widevine_manifest_version(manifest_path: &std::path::Path) -> Option<String> {
+    let raw = fs::read_to_string(manifest_path).ok()?;
+    let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let ver = val.get("version")?.as_str()?.trim();
+    if ver.is_empty() {
+        None
+    } else {
+        Some(ver.to_string())
+    }
+}
+
+/// Locates the `manifest.json` belonging to a Widevine CDM binary (handles both flat and nested `_platform_specific/<os_arch>/` layouts).
+pub fn find_manifest_for_cdm(cdm_path: &std::path::Path) -> Option<PathBuf> {
+    if let Some(dir) = cdm_path.parent() {
+        let flat = dir.join("manifest.json");
+        if flat.exists() {
+            return Some(flat);
+        }
+        // Nested layout: WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so
+        if let Some(root) = dir.parent().and_then(|p| p.parent()) {
+            let nested = root.join("manifest.json");
+            if nested.exists() {
+                return Some(nested);
+            }
+        }
+    }
+    None
+}
+
+/// Returns a friendly browser/source name for a detected Widevine CDM path.
+pub fn detect_widevine_source_name(path: &std::path::Path) -> &'static str {
+    let lower = path.to_string_lossy().to_lowercase();
+    if lower.contains("google") && lower.contains("chrome") {
+        "Google Chrome"
+    } else if lower.contains("brave") {
+        "Brave"
+    } else if lower.contains("vivaldi") {
+        "Vivaldi"
+    } else if lower.contains("microsoft") && lower.contains("edge") {
+        "Microsoft Edge"
+    } else if lower.contains("chromium") {
+        "Chromium"
+    } else if lower.contains("firefox") {
+        "Firefox"
+    } else {
+        "Yerel Kurulum"
+    }
+}
+
+/// Compares dotted numeric version strings (e.g. "4.10.2891.0" vs "4.10.2830.0").
+pub fn compare_widevine_versions(a: &str, b: &str) -> std::cmp::Ordering {
+    let pa: Vec<u64> = a.split('.').filter_map(|s| s.parse().ok()).collect();
+    let pb: Vec<u64> = b.split('.').filter_map(|s| s.parse().ok()).collect();
+    let max_len = pa.len().max(pb.len());
+    for i in 0..max_len {
+        let va = pa.get(i).copied().unwrap_or(0);
+        let vb = pb.get(i).copied().unwrap_or(0);
+        match va.cmp(&vb) {
+            std::cmp::Ordering::Equal => continue,
+            ord => return ord,
+        }
+    }
+    std::cmp::Ordering::Equal
+}
+
 impl MediaHardwareConfig {
     pub fn detect(user_data_dir: &std::path::Path) -> Self {
         let ffmpeg_candidates = [
@@ -527,6 +595,7 @@ impl MediaHardwareConfig {
             .map(PathBuf::from)
             .find(|p| p.exists());
 
+        let is_sandboxed = std::env::var_os("FLATPAK_ID").is_some();
         let profile_widevine_dir = user_data_dir.join("WidevineCdm");
         let _ = fs::create_dir_all(&profile_widevine_dir);
 
@@ -536,58 +605,118 @@ impl MediaHardwareConfig {
             .unwrap_or_else(|| PathBuf::from("."));
 
         #[cfg(target_os = "windows")]
-        let widevine_candidates = [
-            profile_widevine_dir.join("widevinecdm.dll"),
+        let system_candidates = vec![
             app_dir.join("WidevineCdm").join("widevinecdm.dll"),
             PathBuf::from(r"C:\Program Files\Google\Chrome\Application\WidevineCdm\_platform_specific\win_x64\widevinecdm.dll"),
-            PathBuf::from(r"C:\Program Files (x86)\Microsoft\Edge\Application\WidevineCdm\_platform_specific\win_x64\widevinecdm.dll"),
+            PathBuf::from(r"C:\Program Files (x86)\Google\Chrome\Application\WidevineCdm\_platform_specific\win_x64\widevinecdm.dll"),
             PathBuf::from(r"C:\Program Files\BraveSoftware\Brave-Browser\Application\WidevineCdm\_platform_specific\win_x64\widevinecdm.dll"),
+            PathBuf::from(r"C:\Program Files (x86)\Microsoft\Edge\Application\WidevineCdm\_platform_specific\win_x64\widevinecdm.dll"),
         ];
 
         #[cfg(not(target_os = "windows"))]
-        let widevine_candidates = [
-            profile_widevine_dir.join("libwidevinecdm.so"),
+        let system_candidates = vec![
             app_dir.join("WidevineCdm").join("libwidevinecdm.so"),
             PathBuf::from("/opt/google/chrome/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so"),
-            PathBuf::from("/usr/lib/chromium/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so"),
             PathBuf::from("/opt/brave.com/brave/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so"),
+            PathBuf::from("/opt/vivaldi/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so"),
+            PathBuf::from("/usr/lib/chromium/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so"),
+            PathBuf::from("/usr/lib/chromium-browser/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so"),
+            PathBuf::from("/usr/lib64/chromium-browser/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so"),
             PathBuf::from("/usr/lib/firefox/gmp-widevinecdm/system-installed/libwidevinecdm.so"),
         ];
 
-        let detected = widevine_candidates.into_iter().find(|p| p.exists());
-        let widevine_cdm_path = detected.map(|src| {
-            let file_name = if cfg!(target_os = "windows") {
-                "widevinecdm.dll"
-            } else {
-                "libwidevinecdm.so"
-            };
-            let dest = profile_widevine_dir.join(file_name);
-            if src != dest && !dest.exists() {
-                #[cfg(unix)]
-                let _ = std::os::unix::fs::symlink(&src, &dest);
-                #[cfg(windows)]
-                let _ = fs::copy(&src, &dest);
-            }
-            if dest.exists() { dest } else { src }
-        });
-
-        // Generate Widevine manifest.json for CefRegisterWidevineCdm when CDM binary is found
-        let manifest_path = profile_widevine_dir.join("manifest.json");
-        let registered = if let Some(ref cdm) = widevine_cdm_path {
-            if !manifest_path.exists() {
-                let manifest = r#"{"name":"WidevineCdm","version":"4.10.2830.0","x-cdm-module-versions":"4","x-cdm-interface-versions":"10","x-cdm-host-versions":"10","x-cdm-codecs":"vp8,vp9,av01,avc1"}"#;
-                let _ = fs::write(&manifest_path, manifest);
-            }
-            cdm.exists()
+        let file_name = if cfg!(target_os = "windows") {
+            "widevinecdm.dll"
         } else {
-            false
+            "libwidevinecdm.so"
+        };
+        let local_bin = profile_widevine_dir.join(file_name);
+        let local_manifest = profile_widevine_dir.join("manifest.json");
+        let local_version = read_widevine_manifest_version(&local_manifest);
+
+        let system_cdm = system_candidates.into_iter().find(|p| p.exists());
+        let (widevine_cdm_path, manifest_path, version, source) = if let Some(src) = system_cdm {
+            let src_manifest = find_manifest_for_cdm(&src);
+            let src_version = src_manifest.as_deref().and_then(read_widevine_manifest_version);
+            let src_name = detect_widevine_source_name(&src).to_string();
+
+            let local_is_outdated = match (&src_version, &local_version) {
+                (Some(sv), Some(lv)) => compare_widevine_versions(sv, lv).is_gt(),
+                (Some(_), None) => true,
+                _ => !local_bin.exists(),
+            };
+
+            if cfg!(target_os = "windows") {
+                // On Windows, prefer direct source path or refresh local copy when source is newer.
+                if local_is_outdated && !local_bin.exists() {
+                    // Use the source browser's CDM path directly so updates are picked up automatically.
+                    (Some(src), src_manifest, src_version, Some(src_name))
+                } else if local_is_outdated {
+                    let _ = fs::copy(&src, &local_bin);
+                    if let Some(ref sm) = src_manifest {
+                        let _ = fs::copy(sm, &local_manifest);
+                    }
+                    let final_ver = read_widevine_manifest_version(&local_manifest).or(src_version);
+                    (Some(local_bin), Some(local_manifest), final_ver, Some(src_name))
+                } else {
+                    (Some(local_bin), Some(local_manifest), local_version.or(src_version), Some(src_name))
+                }
+            } else {
+                // On Linux: symlink outside Flatpak sandbox; inside Flatpak (or if symlink fails), copy into UserData.
+                if local_is_outdated || !local_bin.exists() {
+                    if !is_sandboxed {
+                        #[cfg(unix)]
+                        {
+                            let _ = fs::remove_file(&local_bin);
+                            if std::os::unix::fs::symlink(&src, &local_bin).is_err() {
+                                let _ = fs::copy(&src, &local_bin);
+                            }
+                            if let Some(ref sm) = src_manifest {
+                                let _ = fs::remove_file(&local_manifest);
+                                if std::os::unix::fs::symlink(sm, &local_manifest).is_err() {
+                                    let _ = fs::copy(sm, &local_manifest);
+                                }
+                            }
+                        }
+                    } else {
+                        let _ = fs::copy(&src, &local_bin);
+                        if let Some(ref sm) = src_manifest {
+                            let _ = fs::copy(sm, &local_manifest);
+                        }
+                    }
+                }
+                let final_cdm = if local_bin.exists() { local_bin } else { src };
+                let final_manifest = if local_manifest.exists() {
+                    Some(local_manifest)
+                } else {
+                    src_manifest
+                };
+                let final_ver = final_manifest
+                    .as_deref()
+                    .and_then(read_widevine_manifest_version)
+                    .or(src_version);
+                (Some(final_cdm), final_manifest, final_ver, Some(src_name))
+            }
+        } else if local_bin.exists() {
+            let ver = read_widevine_manifest_version(&local_manifest);
+            let m = if local_manifest.exists() {
+                Some(local_manifest)
+            } else {
+                None
+            };
+            (Some(local_bin), m, ver, Some("Yerel Kurulum".to_string()))
+        } else {
+            (None, None, None, None)
         };
 
+        let registered = widevine_cdm_path.as_ref().map(|p| p.exists()).unwrap_or(false);
         let widevine_registration = WidevineRegistration {
             registered,
             cdm_path: widevine_cdm_path.clone(),
-            manifest_path: if registered { Some(manifest_path) } else { None },
-            version: "4.10.2830.0".to_string(),
+            manifest_path,
+            version,
+            source,
+            is_sandboxed,
         };
 
         Self {
@@ -616,10 +745,9 @@ impl MediaHardwareConfig {
         }
         if let Some(cdm_path) = &self.widevine_cdm_path {
             flags.push(format!("--widevine-cdm-path={}", cdm_path.display()));
-            flags.push(format!(
-                "--widevine-cdm-version={}",
-                self.widevine_registration.version
-            ));
+            if let Some(ref version) = self.widevine_registration.version {
+                flags.push(format!("--widevine-cdm-version={version}"));
+            }
         }
         flags
     }
