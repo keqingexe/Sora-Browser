@@ -1684,7 +1684,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
         IpcCommand::Window(win_cmd) => match win_cmd {
             WindowCommand::StartDrag => {
                 #[cfg(target_os = "linux")]
-                if !is_wayland_session() {
+                {
                     let xid = CEF_STATE.with(|c| {
                         c.borrow()
                             .window

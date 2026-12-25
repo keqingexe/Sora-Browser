@@ -350,7 +350,7 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
       initial={{ opacity: 0, y: -8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-      className="relative z-40 flex h-[44px] w-full shrink-0 items-center justify-center gap-2.5 px-2"
+      className="weasel-no-drag relative z-40 flex h-[44px] w-full shrink-0 items-center justify-center gap-2.5 px-2"
     >
       {/* Dynamic Update Button between Headphones icon & Address Bar — ONLY visible when an update exists */}
       {updateStatus?.updateAvailable && onInstallUpdate && (
@@ -389,6 +389,11 @@ export const TopAddressBar: React.FC<TopAddressBarProps> = ({
       <div ref={inputWrapperRef} className="relative min-w-0 flex-1 max-w-3xl">
         <motion.form
           onSubmit={handleSubmit}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              inputRef.current?.focus();
+            }
+          }}
           animate={{
             scale: focused ? 1.006 : 1,
           }}
