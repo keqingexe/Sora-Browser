@@ -415,18 +415,14 @@ pub fn inspect_site_ssl(raw_url: &str) -> SslCertificateInfo {
         fingerprint256: "-".to_string(),
     };
 
-    let is_local_or_private = host == "localhost"
-        || host == "::1"
-        || host == "0.0.0.0"
+    let is_local_name = host == "localhost"
+        || host.ends_with(".localhost")
         || host.ends_with(".local")
-        || host.starts_with("127.")
-        || host.starts_with("10.")
-        || host.starts_with("169.254.")
-        || host.starts_with("192.168.");
+        || host.ends_with(".internal");
 
     if !is_https
         || host.is_empty()
-        || is_local_or_private
+        || is_local_name
         || host.starts_with('-')
         || !host
             .chars()
@@ -435,10 +431,76 @@ pub fn inspect_site_ssl(raw_url: &str) -> SslCertificateInfo {
         return info;
     }
 
+    let is_non_public_ip = |ip: std::net::IpAddr| -> bool {
+        match ip {
+            std::net::IpAddr::V4(v4) => {
+                let o = v4.octets();
+                v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_broadcast()
+                    || v4.is_multicast()
+                    || o[0] == 0
+                    || o[0] >= 240
+                    || (o[0] == 100 && (64..=127).contains(&o[1]))
+                    || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+                    || (o[0] == 198 && (o[1] == 18 || o[1] == 19))
+            }
+            std::net::IpAddr::V6(v6) => {
+                if let Some(mapped) = v6.to_ipv4_mapped() {
+                    let o = mapped.octets();
+                    return mapped.is_loopback()
+                        || mapped.is_private()
+                        || mapped.is_link_local()
+                        || mapped.is_unspecified()
+                        || mapped.is_broadcast()
+                        || mapped.is_multicast()
+                        || o[0] == 0
+                        || o[0] >= 240
+                        || (o[0] == 100 && (64..=127).contains(&o[1]));
+                }
+                let seg0 = v6.segments()[0];
+                v6.is_loopback()
+                    || v6.is_unspecified()
+                    || v6.is_multicast()
+                    || (seg0 & 0xfe00) == 0xfc00
+                    || (seg0 & 0xffc0) == 0xfe80
+            }
+        }
+    };
+
+    let mut pinned_ip: Option<std::net::IpAddr> = None;
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        if is_non_public_ip(ip) {
+            return info;
+        }
+        pinned_ip = Some(ip);
+    } else {
+        use std::net::ToSocketAddrs;
+        let Ok(addrs) = (host.as_str(), 443u16).to_socket_addrs() else {
+            return info;
+        };
+        for addr in addrs {
+            if is_non_public_ip(addr.ip()) {
+                return info;
+            }
+            if pinned_ip.is_none() {
+                pinned_ip = Some(addr.ip());
+            }
+        }
+    }
+    let Some(target_ip) = pinned_ip else {
+        return info;
+    };
+
     #[cfg(unix)]
     {
         use std::process::{Command, Stdio};
-        let connect_arg = format!("{host}:443");
+        let connect_arg = match target_ip {
+            std::net::IpAddr::V4(v4) => format!("{v4}:443"),
+            std::net::IpAddr::V6(v6) => format!("[{v6}]:443"),
+        };
         if let Ok(s_client) = Command::new("timeout")
             .args([
                 "6",

@@ -268,6 +268,37 @@ fn parse_hid_report_descriptor(desc: &[u8]) -> Vec<HidCollectionInfo> {
     collections
 }
 
+/// W3C WebHID / Chromium protected usage-page blocklist.
+/// Blocks FIDO/WebAuthn security keys and standard keyboard/mouse/pointer interfaces
+/// so web pages cannot perform keylogging or hijack hardware authenticators.
+pub fn is_protected_hid_collection(usage_page: u16, usage: u16) -> bool {
+    match usage_page {
+        // FIDO Alliance (U2F / FIDO2 / CTAP)
+        0xF1D0 => true,
+        // Keyboard / Keypad page
+        0x0007 => true,
+        // Generic Desktop: Pointer (0x01), Mouse (0x02), Keyboard (0x06), Keypad (0x07), System Control (0x80)
+        0x0001 if matches!(usage, 0x0001 | 0x0002 | 0x0006 | 0x0007 | 0x0080) => true,
+        _ => false,
+    }
+}
+
+/// Returns true if a HID device should be blocked from WebHID access:
+/// - Any device exposing a FIDO/WebAuthn collection (`0xF1D0`) is always blocked.
+/// - Any device whose collections are ALL protected (e.g. standard keyboard/mouse hidraw node)
+///   is blocked, while vendor-defined configuration interfaces (`0xFF00..=0xFFFF`) remain usable.
+pub fn is_protected_hid_device(collections: &[HidCollectionInfo]) -> bool {
+    if collections.is_empty() {
+        return true;
+    }
+    if collections.iter().any(|c| c.usage_page == 0xF1D0) {
+        return true;
+    }
+    collections
+        .iter()
+        .all(|c| is_protected_hid_collection(c.usage_page, c.usage))
+}
+
 pub fn list_hid_devices() -> Vec<NativeHidDeviceInfo> {
     let mut out = Vec::new();
     #[cfg(target_os = "linux")]
@@ -309,6 +340,9 @@ pub fn list_hid_devices() -> Vec<NativeHidDeviceInfo> {
                             report_ids: Vec::new(),
                         }]
                     });
+                if is_protected_hid_device(&collections) {
+                    continue;
+                }
                 let dev_path = format!("/dev/{dev_name}");
                 let accessible = fs::OpenOptions::new()
                     .read(true)
@@ -389,11 +423,12 @@ pub fn open_device(device_id: &str) -> Result<(), String> {
 
         let dev_info = list_hid_devices()
             .into_iter()
-            .find(|d| d.dev_name == dev_name);
+            .find(|d| d.dev_name == dev_name)
+            .ok_or_else(|| "HID device not found or blocked by WebHID security policy".to_string())?;
         let uses_report_ids = dev_info
-            .as_ref()
-            .map(|d| d.collections.iter().any(|c| !c.report_ids.is_empty()))
-            .unwrap_or(false);
+            .collections
+            .iter()
+            .any(|c| !c.report_ids.is_empty());
 
         let path = format!("/dev/{dev_name}");
         let c_path = std::ffi::CString::new(path.clone()).map_err(|e| e.to_string())?;
@@ -587,4 +622,37 @@ pub fn poll_input_reports(device_id: &str) -> Vec<HidInputPacket> {
     }
     let _ = device_id;
     Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn webhid_blocklist_blocks_fido_keyboards_and_mice_but_allows_vendor_interfaces() {
+        let keyboard = vec![HidCollectionInfo {
+            usage_page: 0x0001,
+            usage: 0x0006,
+            report_ids: vec![],
+        }];
+        let mouse = vec![HidCollectionInfo {
+            usage_page: 0x0001,
+            usage: 0x0002,
+            report_ids: vec![],
+        }];
+        let fido_composite = vec![
+            HidCollectionInfo { usage_page: 0xF1D0, usage: 0x0001, report_ids: vec![] },
+            HidCollectionInfo { usage_page: 0xFF00, usage: 0x0001, report_ids: vec![] },
+        ];
+        let vendor_driver = vec![HidCollectionInfo {
+            usage_page: 0xFF00,
+            usage: 0x0001,
+            report_ids: vec![1],
+        }];
+
+        assert!(is_protected_hid_device(&keyboard));
+        assert!(is_protected_hid_device(&mouse));
+        assert!(is_protected_hid_device(&fido_composite));
+        assert!(!is_protected_hid_device(&vendor_driver));
+    }
 }

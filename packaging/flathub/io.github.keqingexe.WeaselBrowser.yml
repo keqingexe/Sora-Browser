@@ -11,8 +11,8 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --socket=pulseaudio
-  # Required for GPU acceleration AND WebHID (/dev/hidraw*) mouse/keyboard web drivers (e.g. ATK Hub)
-  - --device=all
+  # GPU acceleration only (least privilege; users needing WebHID hidraw can opt in via Flatseal)
+  - --device=dri
   - --filesystem=xdg-download
   - --talk-name=org.freedesktop.Notifications
   - --talk-name=org.freedesktop.portal.Desktop

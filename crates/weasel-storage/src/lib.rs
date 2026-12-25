@@ -317,25 +317,154 @@ fn try_store_keyring_master_key(key: &[u8; 32]) -> bool {
     child.wait().map(|s| s.success()).unwrap_or(false)
 }
 
+#[cfg(target_os = "windows")]
+mod win_dpapi {
+    use std::ptr;
+
+    #[repr(C)]
+    struct DataBlob {
+        cb_data: u32,
+        pb_data: *mut u8,
+    }
+
+    #[link(name = "crypt32")]
+    extern "system" {
+        fn CryptProtectData(
+            p_data_in: *const DataBlob,
+            sz_data_descr: *const u16,
+            p_optional_entropy: *const DataBlob,
+            pv_reserved: *mut std::ffi::c_void,
+            p_prompt_struct: *mut std::ffi::c_void,
+            dw_flags: u32,
+            p_data_out: *mut DataBlob,
+        ) -> i32;
+        fn CryptUnprotectData(
+            p_data_in: *const DataBlob,
+            ppsz_data_descr: *mut *mut u16,
+            p_optional_entropy: *const DataBlob,
+            pv_reserved: *mut std::ffi::c_void,
+            p_prompt_struct: *mut std::ffi::c_void,
+            dw_flags: u32,
+            p_data_out: *mut DataBlob,
+        ) -> i32;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LocalFree(h_mem: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+    }
+
+    const CRYPTPROTECT_UI_FORBIDDEN: u32 = 0x1;
+
+    pub fn protect(plain: &[u8]) -> Option<Vec<u8>> {
+        let mut input = DataBlob {
+            cb_data: plain.len() as u32,
+            pb_data: plain.as_ptr() as *mut u8,
+        };
+        let mut output = DataBlob {
+            cb_data: 0,
+            pb_data: ptr::null_mut(),
+        };
+        let ok = unsafe {
+            CryptProtectData(
+                &mut input,
+                ptr::null(),
+                ptr::null(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        };
+        if ok == 0 || output.pb_data.is_null() {
+            return None;
+        }
+        let res = unsafe { std::slice::from_raw_parts(output.pb_data, output.cb_data as usize).to_vec() };
+        unsafe { LocalFree(output.pb_data as *mut std::ffi::c_void) };
+        Some(res)
+    }
+
+    pub fn unprotect(cipher: &[u8]) -> Option<Vec<u8>> {
+        let mut input = DataBlob {
+            cb_data: cipher.len() as u32,
+            pb_data: cipher.as_ptr() as *mut u8,
+        };
+        let mut output = DataBlob {
+            cb_data: 0,
+            pb_data: ptr::null_mut(),
+        };
+        let ok = unsafe {
+            CryptUnprotectData(
+                &mut input,
+                ptr::null_mut(),
+                ptr::null(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        };
+        if ok == 0 || output.pb_data.is_null() {
+            return None;
+        }
+        let res = unsafe { std::slice::from_raw_parts(output.pb_data, output.cb_data as usize).to_vec() };
+        unsafe { LocalFree(output.pb_data as *mut std::ffi::c_void) };
+        Some(res)
+    }
+}
+
 fn load_or_create_vault_master_key() -> zeroize::Zeroizing<[u8; 32]> {
     let dir = resolve_user_data_dir();
     let _ = fs::create_dir_all(&dir);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
+    }
     let key_path = dir.join(".vault.key");
 
     // 1. Prefer OS keyring on Linux when available
     #[cfg(target_os = "linux")]
     if let Some(k) = try_load_keyring_master_key() {
+        // Ensure any previously migrated disk key is removed once keyring holds it
+        if key_path.exists() {
+            let _ = fs::remove_file(&key_path);
+        }
         return k;
     }
 
-    // 2. Existing local 0600 key file (also migrates seamlessly into OS keyring if available)
+    // 1b. Prefer DPAPI-protected key file on Windows
+    #[cfg(target_os = "windows")]
+    {
+        let dpapi_path = dir.join(".vault.key.dpapi");
+        if let Ok(enc) = fs::read(&dpapi_path) {
+            if let Some(dec) = win_dpapi::unprotect(&enc) {
+                if dec.len() == 32 {
+                    let mut key = zeroize::Zeroizing::new([0u8; 32]);
+                    key.copy_from_slice(&dec);
+                    if key_path.exists() {
+                        let _ = fs::remove_file(&key_path);
+                    }
+                    return key;
+                }
+            }
+        }
+    }
+
+    // 2. Existing local 0600 key file (migrates into OS keyring / DPAPI and deletes plaintext file)
     if let Ok(bytes) = fs::read(&key_path) {
         if bytes.len() == 32 {
             let mut key = zeroize::Zeroizing::new([0u8; 32]);
             key.copy_from_slice(&bytes);
             #[cfg(target_os = "linux")]
-            {
-                let _ = try_store_keyring_master_key(&key);
+            if try_store_keyring_master_key(&key) {
+                let _ = fs::remove_file(&key_path);
+            }
+            #[cfg(target_os = "windows")]
+            if let Some(enc) = win_dpapi::protect(&*key) {
+                if fs::write(dir.join(".vault.key.dpapi"), enc).is_ok() {
+                    let _ = fs::remove_file(&key_path);
+                }
             }
             return key;
         }
@@ -347,6 +476,13 @@ fn load_or_create_vault_master_key() -> zeroize::Zeroizing<[u8; 32]> {
     #[cfg(target_os = "linux")]
     if try_store_keyring_master_key(&key) {
         return key;
+    }
+
+    #[cfg(target_os = "windows")]
+    if let Some(enc) = win_dpapi::protect(&*key) {
+        if fs::write(dir.join(".vault.key.dpapi"), enc).is_ok() {
+            return key;
+        }
     }
 
     #[cfg(unix)]
@@ -368,6 +504,22 @@ fn load_or_create_vault_master_key() -> zeroize::Zeroizing<[u8; 32]> {
         let _ = fs::write(&key_path, &*key);
     }
     key
+}
+
+/// Public helper for encrypting application secrets (e.g. AI API keys) using the Weasel AES-256-GCM vault.
+pub fn encrypt_secret_for_storage(plain: &str) -> String {
+    if plain.is_empty() {
+        return String::new();
+    }
+    encrypt_vault_secret(plain)
+}
+
+/// Public helper for decrypting application secrets stored via `encrypt_secret_for_storage`.
+pub fn decrypt_secret_from_storage(stored: &str) -> String {
+    if stored.is_empty() {
+        return String::new();
+    }
+    decrypt_vault_secret(stored)
 }
 
 fn encrypt_vault_secret(plain: &str) -> String {
@@ -517,6 +669,11 @@ impl SqliteStorage {
     pub fn open_path(path: &Path) -> SqlResult<Self> {
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+            }
         }
         let conn = Connection::open(path)?;
         conn.execute_batch(SCHEMA_SQL)?;
@@ -524,6 +681,12 @@ impl SqliteStorage {
         {
             use std::os::unix::fs::PermissionsExt;
             let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+            for suffix in ["-wal", "-shm"] {
+                let sidecar = PathBuf::from(format!("{}{suffix}", path.display()));
+                if sidecar.exists() {
+                    let _ = fs::set_permissions(&sidecar, fs::Permissions::from_mode(0o600));
+                }
+            }
         }
         Ok(Self {
             conn,

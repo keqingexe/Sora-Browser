@@ -1173,21 +1173,46 @@ wrap_task! {
     }
 }
 
-fn cef_glance_alt_click_script() -> &'static str {
-    r#"(function(){
+fn generate_console_nonce_hex() -> String {
+    use ring::rand::{SecureRandom, SystemRandom};
+    let mut bytes = [0u8; 16];
+    let _ = SystemRandom::new().fill(&mut bytes);
+    let mut hex = String::with_capacity(32);
+    for b in bytes {
+        hex.push_str(&format!("{b:02x}"));
+    }
+    hex
+}
+
+fn glance_ipc_nonce() -> &'static str {
+    static NONCE: OnceLock<String> = OnceLock::new();
+    NONCE.get_or_init(generate_console_nonce_hex)
+}
+
+fn pending_page_ctx_nonce() -> &'static Mutex<Option<String>> {
+    static NONCE: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    NONCE.get_or_init(|| Mutex::new(None))
+}
+
+fn cef_glance_alt_click_script() -> String {
+    let nonce = glance_ipc_nonce();
+    format!(
+        r#"(function(){{
   if (window.__WEASEL_GLANCE_HOOK__) return;
   window.__WEASEL_GLANCE_HOOK__ = true;
-  document.addEventListener('click', function(e) {
-    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+  const _n = '{nonce}';
+  document.addEventListener('click', function(e) {{
+    if (!e.isTrusted || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
     const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
     if (!a || !a.href) return;
-    if (/^https?:\/\//i.test(a.href)) {
+    if (/^https?:\/\//i.test(a.href)) {{
       e.preventDefault();
       e.stopPropagation();
-      console.info('__WEASEL_GLANCE__:' + a.href);
-    }
-  }, true);
-})();"#
+      console.info('__WEASEL_GLANCE__:' + _n + ':' + a.href);
+    }}
+  }}, true);
+}})();"#
+    )
 }
 
 fn ensure_tab_browser_view(tab_id: &str, url: &str) {
@@ -2185,18 +2210,24 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                 });
             }
             TabCommand::ExtractPageText { tab_id } => {
-                let js = r#"(function(){
-                  try {
+                let nonce = generate_console_nonce_hex();
+                if let Ok(mut guard) = pending_page_ctx_nonce().lock() {
+                    *guard = Some(nonce.clone());
+                }
+                let js = format!(
+                    r#"(function(){{
+                  try {{
                     const sel = (window.getSelection && window.getSelection().toString() || '').trim();
                     const raw = sel.length > 40 ? sel : ((document.body && document.body.innerText) || '');
                     const clean = raw.replace(/\s+/g, ' ').trim().slice(0, 12000);
-                    console.info('__WEASEL_PAGE_CTX__:' + JSON.stringify({
+                    console.info('__WEASEL_PAGE_CTX__:{nonce}:' + JSON.stringify({{
                       title: document.title || '',
                       url: location.href || '',
                       text: clean
-                    }));
-                  } catch(_) {}
-                })();"#;
+                    }}));
+                  }} catch(_) {{}}
+                }})();"#
+                );
                 let sent = CEF_STATE.with(|c| {
                     let st = c.borrow();
                     let target = st
@@ -2205,7 +2236,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                         .or_else(|| st.tab_views.get(&st.active_tab_id));
                     if let Some(bv) = target {
                         if let Some(frame) = bv.browser().and_then(|b| b.main_frame()) {
-                            let code = CefString::from(js);
+                            let code = CefString::from(js.as_str());
                             let u = CefString::from("");
                             frame.execute_java_script(Some(&code), Some(&u), 0);
                             return true;
@@ -3781,7 +3812,7 @@ fn is_internal_ui_server_url(raw_url: &str, server_port: u16) -> bool {
         return false;
     };
     let port = parsed.port_or_known_default().unwrap_or(0);
-    if port != server_port {
+    if port != server_port && !(47921..=47930).contains(&port) {
         return false;
     }
     let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
@@ -4336,17 +4367,47 @@ wrap_display_handler! {
                 return 1;
             }
             if let Some(glance_raw) = msg.strip_prefix("__WEASEL_GLANCE__:") {
-                let target = glance_raw.trim();
-                if is_external_web_url(target) {
-                    let mut task = CefOpenGlanceTask::new(target.to_string());
-                    let _ = cef::post_task(ThreadId::UI, Some(&mut task));
+                let expected_prefix = format!("{}:", glance_ipc_nonce());
+                if let Some(target_raw) = glance_raw.strip_prefix(&expected_prefix) {
+                    let target = target_raw.trim();
+                    if is_external_web_url(target) {
+                        let mut task = CefOpenGlanceTask::new(target.to_string());
+                        let _ = cef::post_task(ThreadId::UI, Some(&mut task));
+                    }
                 }
                 return 1;
             }
             if let Some(ctx_raw) = msg.strip_prefix("__WEASEL_PAGE_CTX__:") {
-                if let Ok(val) = serde_json::from_str::<Value>(ctx_raw) {
+                let (nonce_part, json_part) = match ctx_raw.split_once(':') {
+                    Some((n, j)) => (n, j),
+                    None => return 1,
+                };
+                let authorized = pending_page_ctx_nonce()
+                    .lock()
+                    .ok()
+                    .map(|mut guard| {
+                        if guard.as_deref() == Some(nonce_part) {
+                            *guard = None;
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    .unwrap_or(false);
+                if !authorized {
+                    return 1;
+                }
+                let trusted_url = browser
+                    .and_then(|b| b.main_frame())
+                    .map(|f| CefString::from(&f.url()).to_string())
+                    .unwrap_or_default();
+                if let Ok(val) = serde_json::from_str::<Value>(json_part) {
                     let title = val.get("title").and_then(|v| v.as_str()).unwrap_or("");
-                    let url = val.get("url").and_then(|v| v.as_str()).unwrap_or("");
+                    let url = if !trusted_url.is_empty() {
+                        trusted_url.as_str()
+                    } else {
+                        val.get("url").and_then(|v| v.as_str()).unwrap_or("")
+                    };
                     let text: String = val
                         .get("text")
                         .and_then(|v| v.as_str())
@@ -4645,7 +4706,8 @@ wrap_load_handler! {
                 let u = CefString::from("");
                 frame.execute_java_script(Some(&media_js), Some(&u), 0);
 
-                let glance_js = CefString::from(cef_glance_alt_click_script());
+                let glance_src = cef_glance_alt_click_script();
+                let glance_js = CefString::from(glance_src.as_str());
                 frame.execute_java_script(Some(&glance_js), Some(&u), 0);
 
                 // Re-sync real OS Notification + Sound bridge with live SQLite permission
@@ -6371,6 +6433,11 @@ pub fn run_cef_main() -> Result<(), String> {
         || std::env::var("WEASEL_INCOGNITO").as_deref() == Ok("1");
     let force_new_window = cli_args.iter().any(|a| a == "--new-window");
     let sandbox_enabled = linux_should_enable_sandbox();
+    if !sandbox_enabled {
+        eprintln!(
+            "[WEASEL-SECURITY] Uyarı: Chromium renderer sandbox devre dışı çalışıyor. Güvenlik için SUID chrome-sandbox veya AppArmor/userns desteği önerilir."
+        );
+    }
 
     let mut startup_urls: Vec<String> = Vec::new();
     for arg in &cli_args {
@@ -6379,16 +6446,19 @@ pub fn run_cef_main() -> Result<(), String> {
         }
     }
 
-    // Clean up any stale incognito dirs left from killed processes
-    if let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) {
+    // Store incognito profile dirs inside private 0o700 UserData/.incognito (never shared /tmp)
+    let incognito_root = resolve_user_data_dir().join(".incognito");
+    if let Ok(entries) = std::fs::read_dir(&incognito_root) {
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
-            if let Some(pid_s) = name.strip_prefix("weasel-incognito-") {
-                if let Ok(pid) = pid_s.parse::<u32>() {
-                    if pid != std::process::id()
-                        && !std::path::Path::new(&format!("/proc/{pid}")).exists()
-                    {
-                        let _ = std::fs::remove_dir_all(e.path());
+            if let Some(rest) = name.strip_prefix("session-") {
+                if let Some(pid_s) = rest.split('-').next() {
+                    if let Ok(pid) = pid_s.parse::<u32>() {
+                        if pid != std::process::id()
+                            && !std::path::Path::new(&format!("/proc/{pid}")).exists()
+                        {
+                            let _ = std::fs::remove_dir_all(e.path());
+                        }
                     }
                 }
             }
@@ -6400,7 +6470,17 @@ pub fn run_cef_main() -> Result<(), String> {
     // - Multiple simultaneous windows (Ctrl+N, launcher click, --new-window) acquire independent
     //   persistent slots (CefProfile, CefProfiles/window-2, window-3, ...) with no window cap.
     let (cache_dir, window_slot, is_secondary, _profile_lock) = if is_incognito {
-        let dir = std::env::temp_dir().join(format!("weasel-incognito-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&incognito_root);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&incognito_root, std::fs::Permissions::from_mode(0o700));
+        }
+        let dir = incognito_root.join(format!(
+            "session-{}-{}",
+            std::process::id(),
+            generate_console_nonce_hex()
+        ));
         (dir, 1u32, false, None)
     } else {
         match acquire_cef_profile_slot(

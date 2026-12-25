@@ -1115,12 +1115,27 @@ fn download_widevine_from_google() -> Value {
         });
     };
 
-    // 2. Download the official platform zip archive
+    // 2. Download the official platform zip archive into private 0o700 UserData/.tmp (never shared /tmp)
     let zip_url = format!("https://dl.google.com/widevine-cdm/{version}-{platform}.zip");
-    let temp_zip = std::env::temp_dir().join(format!("weasel-widevine-{version}-{platform}.zip"));
+    let tmp_dir = resolve_user_data_dir().join(".tmp");
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp_dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let temp_zip = tmp_dir.join(format!(
+        "weasel-widevine-{version}-{platform}-{}-{nanos}.zip",
+        std::process::id()
+    ));
     let dl_status = std::process::Command::new("curl")
-        .args(["-fsSL", "--max-time", "120", "-o"])
+        .args(["-fsSL", "--proto", "=https", "--max-time", "120", "-o"])
         .arg(&temp_zip)
+        .arg("--")
         .arg(&zip_url)
         .status();
 
@@ -1144,33 +1159,15 @@ fn download_widevine_from_google() -> Value {
         }
     }
 
-    // 3. Extract archive into UserData/WidevineCdm
-    #[cfg(target_os = "windows")]
-    let extract_res = std::process::Command::new("powershell")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            &format!(
-                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-                temp_zip.display().to_string().replace('\'', "''"),
-                target_dir.display().to_string().replace('\'', "''")
-            ),
-        ])
-        .status();
-
-    #[cfg(not(target_os = "windows"))]
-    let extract_res = std::process::Command::new("unzip")
-        .args(["-o"])
-        .arg(&temp_zip)
-        .arg("-d")
-        .arg(&target_dir)
-        .status();
+    // 3. Extract archive safely in Rust (enforcing Zip-Slip, symlink, and size checks)
+    let extract_res: Result<(), String> = std::fs::read(&temp_zip)
+        .map_err(|e| format!("Widevine arşivi okunamadı: {e}"))
+        .and_then(|bytes| weasel_extensions::extract_zip_safely_to_dir(&bytes, &target_dir));
 
     let _ = std::fs::remove_file(&temp_zip);
 
     match extract_res {
-        Ok(st) if st.success() => {
+        Ok(()) => {
             let manifest_ver = weasel_cef::read_widevine_manifest_version(&target_dir.join("manifest.json"))
                 .unwrap_or(version);
             let _ = std::fs::write(target_dir.join(".weasel-source"), "Google Widevine");
@@ -1186,15 +1183,10 @@ fn download_widevine_from_google() -> Value {
             }
             resp
         }
-        Ok(st) => json!({
-            "ok": false,
-            "installed": false,
-            "message": format!("Widevine arşivi açılamadı (kod {:?}). 'unzip' aracının kurulu olduğundan emin olun.", st.code())
-        }),
         Err(e) => json!({
             "ok": false,
             "installed": false,
-            "message": format!("Arşiv açma komutu çalıştırılamadı: {e}")
+            "message": format!("Widevine arşivi güvenli şekilde açılamadı: {e}")
         }),
     }
 }

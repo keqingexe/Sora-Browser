@@ -501,6 +501,7 @@ fn is_non_public_ip(ip: IpAddr) -> bool {
                 || v4.is_broadcast()
                 || v4.is_multicast()
                 || o[0] == 0
+                || o[0] >= 240 // Reserved 240.0.0.0/4
                 || (o[0] == 100 && (64..=127).contains(&o[1])) // CGNAT 100.64.0.0/10
                 || (o[0] == 192 && o[1] == 0 && o[2] == 0)
                 || (o[0] == 198 && (o[1] == 18 || o[1] == 19)) // Benchmarking
@@ -509,7 +510,18 @@ fn is_non_public_ip(ip: IpAddr) -> bool {
             if let Some(mapped_v4) = v6.to_ipv4_mapped() {
                 return is_non_public_ip(IpAddr::V4(mapped_v4));
             }
-            let seg0 = v6.segments()[0];
+            let segs = v6.segments();
+            // NAT64 well-known prefix 64:ff9b::/96 -> extract embedded IPv4
+            if segs[0] == 0x0064 && segs[1] == 0xff9b && segs[2] == 0 && segs[3] == 0 && segs[4] == 0 && segs[5] == 0 {
+                let embedded = std::net::Ipv4Addr::new(
+                    (segs[6] >> 8) as u8,
+                    (segs[6] & 0xff) as u8,
+                    (segs[7] >> 8) as u8,
+                    (segs[7] & 0xff) as u8,
+                );
+                return is_non_public_ip(IpAddr::V4(embedded));
+            }
+            let seg0 = segs[0];
             v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
@@ -519,19 +531,27 @@ fn is_non_public_ip(ip: IpAddr) -> bool {
     }
 }
 
-fn is_ssrf_blocked_url(raw_url: &str) -> bool {
-    let Ok(parsed) = url::Url::parse(raw_url) else {
-        return true;
+/// Validates that `raw_url` uses an allowed scheme (`http`/`https`, or `https` only when
+/// `https_only` is true), has no embedded credentials, does not target local/internal hostnames,
+/// and resolves exclusively to public IP addresses. Returns `(host, port, pinned_ip)` so `curl`
+/// can pin the validated IP via `--resolve` to prevent DNS rebinding (TOCTOU).
+fn resolve_and_validate_public_url(raw_url: &str, https_only: bool) -> Result<(String, u16, IpAddr), String> {
+    let parsed = url::Url::parse(raw_url)
+        .map_err(|_| "Geçersiz URL.".to_string())?;
+    let scheme_ok = if https_only {
+        parsed.scheme() == "https"
+    } else {
+        matches!(parsed.scheme(), "http" | "https")
     };
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return true;
+    if !scheme_ok {
+        return Err("İzin verilmeyen URL şeması.".to_string());
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return true;
+        return Err("URL içinde kimlik bilgisine izin verilmez.".to_string());
     }
-    let Some(host_str) = parsed.host_str() else {
-        return true;
-    };
+    let host_str = parsed
+        .host_str()
+        .ok_or_else(|| "URL ana bilgisayar adı eksik.".to_string())?;
     let lower = host_str.to_ascii_lowercase();
     if lower.is_empty()
         || lower == "localhost"
@@ -539,31 +559,52 @@ fn is_ssrf_blocked_url(raw_url: &str) -> bool {
         || lower.ends_with(".local")
         || lower.ends_with(".internal")
     {
-        return true;
-    }
-    if let Ok(ip) = host_str.trim_matches(['[', ']']).parse::<IpAddr>() {
-        return is_non_public_ip(ip);
+        return Err("Yerel/özel ağ adreslerine erişim engellendi.".to_string());
     }
     let port = parsed.port_or_known_default().unwrap_or(443);
-    let Ok(addrs) = (host_str, port).to_socket_addrs() else {
-        return true;
-    };
-    let mut resolved_any = false;
+    if let Ok(ip) = host_str.trim_matches(['[', ']']).parse::<IpAddr>() {
+        if is_non_public_ip(ip) {
+            return Err("Yerel/özel IP adreslerine erişim engellendi.".to_string());
+        }
+        return Ok((host_str.trim_matches(['[', ']']).to_string(), port, ip));
+    }
+    let addrs = (host_str, port)
+        .to_socket_addrs()
+        .map_err(|_| "Alan adı çözümlenemedi.".to_string())?;
+    let mut first_public: Option<IpAddr> = None;
     for addr in addrs {
-        resolved_any = true;
         if is_non_public_ip(addr.ip()) {
-            return true;
+            return Err("Yerel/özel ağ adreslerine erişim engellendi.".to_string());
+        }
+        if first_public.is_none() {
+            first_public = Some(addr.ip());
         }
     }
-    !resolved_any
+    let pinned_ip = first_public.ok_or_else(|| "Alan adı genel IP döndürmedi.".to_string())?;
+    Ok((host_str.to_string(), port, pinned_ip))
+}
+
+fn format_curl_resolve_arg(host: &str, port: u16, ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V4(v4) => format!("{host}:{port}:{v4}"),
+        IpAddr::V6(v6) => format!("{host}:{port}:[{v6}]"),
+    }
+}
+
+fn is_ssrf_blocked_url(raw_url: &str) -> bool {
+    resolve_and_validate_public_url(raw_url, false).is_err()
 }
 
 fn is_sensitive_local_path(p: &std::path::Path) -> bool {
-    let s = p.to_string_lossy().to_ascii_lowercase();
+    let normalized = p.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+    let s = normalized.strip_prefix("//?/").unwrap_or(&normalized);
     s.starts_with("/etc/")
         || s.starts_with("/proc/")
         || s.starts_with("/sys/")
         || s.starts_with("/dev/")
+        || s.contains("/windows/system32/config/")
+        || s.contains("/appdata/local/google/chrome/")
+        || s.contains("/appdata/roaming/mozilla/")
         || s.contains("/.ssh/")
         || s.contains("/.gnupg/")
         || s.contains("/.aws/")
@@ -572,17 +613,28 @@ fn is_sensitive_local_path(p: &std::path::Path) -> bool {
         || s.contains("/.mozilla/")
         || s.ends_with("/.vault.key")
         || s.ends_with("/weasel_data.db")
+        || s.ends_with("/weasel_data.db-wal")
+        || s.ends_with("/weasel_data.db-shm")
+        || s.ends_with("/ai_config.json")
+        || s.ends_with("/ui_state.json")
         || s.ends_with("/.netrc")
+        || s.ends_with("/.env")
 }
 
-fn is_allowed_hid_cors_origin(origin: &str) -> bool {
+fn is_allowed_hid_cors_origin(origin: &str) -> Option<String> {
     let norm = crate::hid_bridge::normalize_hid_origin(origin);
     if norm.is_empty() {
-        return false;
+        return None;
     }
-    norm.starts_with("https://")
-        || norm.starts_with("http://localhost")
-        || norm.starts_with("http://127.0.0.1")
+    let parsed = url::Url::parse(&norm).ok()?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    match parsed.scheme() {
+        "https" if !host.is_empty() => Some(norm),
+        "http" if host == "localhost" || host == "127.0.0.1" || host == "[::1]" || host == "::1" => {
+            Some(norm)
+        }
+        _ => None,
+    }
 }
 
 fn handle_connection(
@@ -607,9 +659,9 @@ fn handle_connection(
     if method == "OPTIONS" {
         if path.starts_with("/api/hid/") {
             if let Some(origin) = extract_header(&request, "origin") {
-                if is_allowed_hid_cors_origin(origin) {
+                if let Some(allowed_origin) = is_allowed_hid_cors_origin(origin) {
                     let resp = format!(
-                        "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: {origin}\r\nVary: Origin\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Allow-Headers: Content-Type, X-Weasel-Hid-Token\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\n\r\n"
+                        "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: {allowed_origin}\r\nVary: Origin\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Allow-Headers: Content-Type, X-Weasel-Hid-Token\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\n\r\n"
                     );
                     let _ = stream.write_all(resp.as_bytes());
                     return;
@@ -810,6 +862,16 @@ fn handle_connection(
     // Privacy-preserving same-origin favicon proxy & disk cache (`/api/favicon?host=...`)
     // Avoids third-party favicon leaks (e.g. Google S2) while keeping strict `img-src 'self'`.
     if method == "GET" && path.starts_with("/api/favicon?") {
+        if let Some(dest) = extract_header(&request, "sec-fetch-dest") {
+            let d = dest.to_ascii_lowercase();
+            if matches!(
+                d.as_str(),
+                "document" | "iframe" | "frame" | "object" | "embed" | "worker" | "sharedworker" | "serviceworker"
+            ) {
+                send_forbidden(&mut stream, "Forbidden: favicon endpoint is image-only");
+                return;
+            }
+        }
         let query = path.split_once('?').map(|(_, q)| q).unwrap_or("");
         let mut raw_host = String::new();
         for pair in query.split('&') {
@@ -850,14 +912,14 @@ fn handle_connection(
         match fetch_or_load_favicon(&host) {
             Some((mime, bytes)) => {
                 let header = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nX-Content-Type-Options: nosniff\r\nCache-Control: public, max-age=86400\r\nContent-Length: {}\r\n\r\n",
+                    "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nCross-Origin-Resource-Policy: same-origin\r\nContent-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'\r\nCache-Control: public, max-age=86400\r\nContent-Length: {}\r\n\r\n",
                     bytes.len()
                 );
                 let _ = stream.write_all(header.as_bytes());
                 let _ = stream.write_all(&bytes);
             }
             None => {
-                let resp = "HTTP/1.1 404 Not Found\r\nCache-Control: max-age=600\r\nContent-Length: 0\r\n\r\n";
+                let resp = "HTTP/1.1 404 Not Found\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nCache-Control: max-age=600\r\nContent-Length: 0\r\n\r\n";
                 let _ = stream.write_all(resp.as_bytes());
             }
         }
@@ -882,32 +944,36 @@ fn handle_connection(
         let pdf_bytes: Result<Vec<u8>, String> = if raw_src_lower.starts_with("http://")
             || raw_src_lower.starts_with("https://")
         {
-            if is_ssrf_blocked_url(&raw_src) {
-                Err("Yerel/özel ağ adreslerine erişim engellendi.".to_string())
-            } else {
-                std::process::Command::new("curl")
-                    .args([
-                        "-fsS",
-                        "--proto",
-                        "=http,https",
-                        "--max-filesize",
-                        "52428800",
-                        "--max-time",
-                        "25",
-                        "-A",
-                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36",
-                        "--",
-                        &raw_src,
-                    ])
-                    .output()
-                    .map_err(|e| format!("Belge indirilemedi: {e}"))
-                    .and_then(|o| {
-                        if o.status.success() {
-                            Ok(o.stdout)
-                        } else {
-                            Err("Uzak belge sunucusu yanıt vermedi veya yönlendirme/boyut sınırı aşıldı.".to_string())
-                        }
-                    })
+            match resolve_and_validate_public_url(&raw_src, false) {
+                Err(_) => Err("Yerel/özel ağ adreslerine erişim engellendi.".to_string()),
+                Ok((host, port, pinned_ip)) => {
+                    let resolve_arg = format_curl_resolve_arg(&host, port, pinned_ip);
+                    std::process::Command::new("curl")
+                        .args([
+                            "-fsS",
+                            "--proto",
+                            "=http,https",
+                            "--resolve",
+                            &resolve_arg,
+                            "--max-filesize",
+                            "52428800",
+                            "--max-time",
+                            "25",
+                            "-A",
+                            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36",
+                            "--",
+                            &raw_src,
+                        ])
+                        .output()
+                        .map_err(|e| format!("Belge indirilemedi: {e}"))
+                        .and_then(|o| {
+                            if o.status.success() {
+                                Ok(o.stdout)
+                            } else {
+                                Err("Uzak belge sunucusu yanıt vermedi veya yönlendirme/boyut sınırı aşıldı.".to_string())
+                            }
+                        })
+                }
             }
         } else {
             let stripped = if raw_src_lower.starts_with("file://") {
@@ -1012,10 +1078,10 @@ fn handle_connection(
 
         let origin = extract_header(&request, "origin").unwrap_or("");
         let hid_token = extract_header(&request, "x-weasel-hid-token").unwrap_or("");
-        if !is_allowed_hid_cors_origin(origin) {
+        let Some(allowed_origin) = is_allowed_hid_cors_origin(origin) else {
             send_forbidden(&mut stream, "Forbidden: invalid WebHID Origin");
             return;
-        }
+        };
 
         let body = request.split("\r\n\r\n").nth(1).unwrap_or("").trim();
         let req_val: serde_json::Value = serde_json::from_str(body).unwrap_or(serde_json::json!({}));
@@ -1024,10 +1090,10 @@ fn handle_connection(
             .and_then(|v| v.as_str())
             .unwrap_or("");
 
-        if let Err(err) = crate::hid_bridge::verify_hid_grant(origin, device_id, hid_token) {
+        if let Err(err) = crate::hid_bridge::verify_hid_grant(&allowed_origin, device_id, hid_token) {
             let err_json = serde_json::json!({ "ok": false, "error": err }).to_string();
             let header = format!(
-                "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: {origin}\r\nVary: Origin\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: {}\r\n\r\n",
+                "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: {allowed_origin}\r\nVary: Origin\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: {}\r\n\r\n",
                 err_json.len()
             );
             let _ = stream.write_all(header.as_bytes());
@@ -1061,7 +1127,7 @@ fn handle_connection(
             },
             "/api/hid/forget" => {
                 let _ = crate::hid_bridge::close_device(device_id);
-                crate::hid_bridge::revoke_hid_device_for_origin(origin, device_id);
+                crate::hid_bridge::revoke_hid_device_for_origin(&allowed_origin, device_id);
                 serde_json::json!({ "ok": true }).to_string()
             }
             "/api/hid/send-report" => {
@@ -1091,7 +1157,7 @@ fn handle_connection(
         };
 
         let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: {origin}\r\nVary: Origin\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: {}\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: {allowed_origin}\r\nVary: Origin\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: {}\r\n\r\n",
             response_json.len()
         );
         let _ = stream.write_all(header.as_bytes());
@@ -1170,6 +1236,13 @@ fn handle_connection(
 
     // Serve installed Chrome Extension files (`/ext/<ext_id>/<rel_path>`) for React popup overlays
     if let Some(rest) = path.strip_prefix("/ext/") {
+        if let Some(dest) = extract_header(&request, "sec-fetch-dest") {
+            let d = dest.to_ascii_lowercase();
+            if matches!(d.as_str(), "serviceworker" | "worker" | "sharedworker") {
+                send_forbidden(&mut stream, "Forbidden: workers cannot be loaded from /ext/");
+                return;
+            }
+        }
         let mut segs = rest.splitn(2, '/');
         let ext_id = segs.next().unwrap_or("");
         let rel = segs
@@ -1191,8 +1264,10 @@ fn handle_connection(
             {
                 if canon_target.starts_with(&canon_root) {
                     if let Ok(mut bytes) = std::fs::read(&canon_target) {
-                        let mime = mime_type_for(rel);
-                        if rel.ends_with(".html") || rel.ends_with(".htm") {
+                        let rel_lower = rel.to_ascii_lowercase();
+                        let mime = mime_type_for(&rel_lower);
+                        let is_html = rel_lower.ends_with(".html") || rel_lower.ends_with(".htm");
+                        if is_html {
                             let safe_shim = weasel_extensions::chrome_extension_api_shim(ext_id)
                                 .replace("</", "<\\/");
                             let shim = format!("<script>{safe_shim}</script>");
@@ -1209,10 +1284,10 @@ fn handle_connection(
                             }
                             bytes = html.into_bytes();
                         }
-                        let extra_csp = if rel.ends_with(".html") || rel.ends_with(".htm") {
-                            "Content-Security-Policy: sandbox allow-scripts allow-forms\r\n"
+                        let extra_csp = if is_html {
+                            "Content-Security-Policy: sandbox allow-scripts allow-forms\r\nX-Frame-Options: SAMEORIGIN\r\nCross-Origin-Resource-Policy: same-origin\r\n"
                         } else {
-                            ""
+                            "Content-Security-Policy: sandbox\r\nX-Frame-Options: SAMEORIGIN\r\nCross-Origin-Resource-Policy: same-origin\r\n"
                         };
                         let header = format!(
                             "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\n{extra_csp}X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
@@ -1285,6 +1360,55 @@ fn handle_connection(
     }
 }
 
+fn is_safe_svg_favicon(bytes: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(bytes).to_ascii_lowercase();
+    const FORBIDDEN_PATTERNS: &[&str] = &[
+        "<script",
+        "<foreignobject",
+        "<iframe",
+        "<object",
+        "<embed",
+        "javascript:",
+        "vbscript:",
+        "data:text/html",
+        "onload",
+        "onerror",
+        "onclick",
+        "onmouseover",
+        "onfocus",
+        "onbegin",
+        "onanimation",
+        "xlink:href=\"javascript:",
+        "xlink:href='javascript:",
+    ];
+    if FORBIDDEN_PATTERNS.iter().any(|p| text.contains(p)) {
+        return false;
+    }
+    // Reject any generic `on<event>=` attribute inside tags
+    let b = text.as_bytes();
+    let mut i = 0;
+    while i + 3 < b.len() {
+        if (b[i].is_ascii_whitespace() || b[i] == b'/' || b[i] == b'<')
+            && b[i + 1] == b'o'
+            && b[i + 2] == b'n'
+            && b[i + 3].is_ascii_alphabetic()
+        {
+            let mut j = i + 3;
+            while j < b.len() && b[j].is_ascii_alphabetic() {
+                j += 1;
+            }
+            while j < b.len() && b[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < b.len() && b[j] == b'=' {
+                return false;
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
 fn detect_favicon_mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.len() < 4 {
         return None;
@@ -1305,80 +1429,124 @@ fn detect_favicon_mime(bytes: &[u8]) -> Option<&'static str> {
         return Some("image/webp");
     }
     let head = String::from_utf8_lossy(&bytes[..bytes.len().min(256)]).to_ascii_lowercase();
-    if head.contains("<svg") {
+    if head.contains("<svg") && is_safe_svg_favicon(bytes) {
         return Some("image/svg+xml");
     }
     None
 }
 
-fn fetch_favicon_bytes(url: &str) -> Option<(&'static str, Vec<u8>)> {
-    if !url.starts_with("https://") || is_ssrf_blocked_url(url) {
-        return None;
-    }
-    let out = std::process::Command::new("curl")
-        .args([
-            "-fsSL",
-            "--proto",
-            "=https",
-            "--max-redirs",
-            "4",
-            "--max-filesize",
-            "524288",
-            "--max-time",
-            "5",
-            "-A",
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36",
-            "--",
-            url,
-        ])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let mime = detect_favicon_mime(&out.stdout)?;
-    Some((mime, out.stdout))
-}
-
-fn fetch_html_head_snippet(url: &str, max_bytes: usize) -> Option<String> {
+/// Fetches an HTTPS URL via `curl` WITHOUT `-L`, validating every redirect hop against
+/// `resolve_and_validate_public_url` and pinning the validated IP via `--resolve` to prevent
+/// both redirect-based SSRF and DNS rebinding (TOCTOU).
+fn curl_get_safe_https(
+    start_url: &str,
+    max_body_bytes: usize,
+    max_redirs: usize,
+    accept_header: Option<&str>,
+) -> Option<Vec<u8>> {
     use std::io::Read;
     use std::process::{Command, Stdio};
 
-    if !url.starts_with("https://") || is_ssrf_blocked_url(url) {
-        return None;
-    }
-    let mut child = Command::new("curl")
-        .args([
-            "-fsSL",
+    let mut current_url = start_url.to_string();
+    for _hop in 0..=max_redirs {
+        let (host, port, pinned_ip) = resolve_and_validate_public_url(&current_url, true).ok()?;
+        let resolve_arg = format_curl_resolve_arg(&host, port, pinned_ip);
+        let mut cmd = Command::new("curl");
+        cmd.args([
+            "-sS",
+            "-i",
             "--proto",
             "=https",
-            "--max-redirs",
-            "4",
+            "--resolve",
+            &resolve_arg,
             "--max-time",
             "5",
             "-A",
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36",
-            "-H",
-            "Accept: text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
-            "--",
-            url,
-        ])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        ]);
+        if let Some(acc) = accept_header {
+            cmd.args(["-H", acc]);
+        }
+        cmd.args(["--", &current_url]);
 
-    let mut buf = Vec::with_capacity(max_bytes.min(65536));
-    if let Some(mut stdout) = child.stdout.take() {
-        let _ = stdout.by_ref().take(max_bytes as u64).read_to_end(&mut buf);
-    }
-    let _ = child.kill();
-    let _ = child.wait();
+        let mut child = cmd
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
 
-    if buf.is_empty() {
+        // Allow up to 16 KiB for HTTP response headers + `max_body_bytes` for the payload.
+        let read_cap = max_body_bytes.saturating_add(16_384);
+        let mut raw = Vec::with_capacity(read_cap.min(65_536));
+        if let Some(mut stdout) = child.stdout.take() {
+            let _ = stdout.by_ref().take(read_cap as u64).read_to_end(&mut raw);
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+
+        let header_end = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
+        let header_str = String::from_utf8_lossy(&raw[..header_end]);
+        let body = &raw[header_end + 4..];
+
+        let status_code: u16 = header_str
+            .lines()
+            .next()?
+            .split_whitespace()
+            .nth(1)?
+            .parse()
+            .ok()?;
+
+        if matches!(status_code, 301 | 302 | 303 | 307 | 308) {
+            let location = header_str.lines().skip(1).find_map(|line| {
+                let (k, v) = line.split_once(':')?;
+                if k.trim().eq_ignore_ascii_case("location") {
+                    Some(v.trim().to_string())
+                } else {
+                    None
+                }
+            })?;
+            let base = url::Url::parse(&current_url).ok()?;
+            let next = base.join(&location).ok()?;
+            if next.scheme() != "https" {
+                return None;
+            }
+            current_url = next.to_string();
+            continue;
+        }
+
+        if (200..300).contains(&status_code) && !body.is_empty() && body.len() <= max_body_bytes {
+            return Some(body.to_vec());
+        }
         return None;
     }
-    Some(String::from_utf8_lossy(&buf).into_owned())
+    None
+}
+
+fn fetch_favicon_bytes(url: &str) -> Option<(&'static str, Vec<u8>)> {
+    let bytes = curl_get_safe_https(url, 524_288, 4, None)?;
+    let mime = detect_favicon_mime(&bytes)?;
+    Some((mime, bytes))
+}
+
+fn fetch_html_head_snippet(url: &str, max_bytes: usize) -> Option<String> {
+    let bytes = curl_get_safe_https(
+        url,
+        max_bytes,
+        4,
+        Some("Accept: text/html,application/xhtml+xml;q=0.9,*/*;q=0.1"),
+    )?;
+    if bytes.is_empty() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn floor_char_boundary(s: &str, max_byte: usize) -> usize {
+    let mut idx = max_byte.min(s.len());
+    while idx > 0 && !s.is_char_boundary(idx) {
+        idx -= 1;
+    }
+    idx
 }
 
 fn extract_html_attr(tag: &str, attr_name: &str) -> Option<String> {
@@ -1430,12 +1598,14 @@ fn extract_favicon_urls_from_html(html: &str, base_url: &str) -> Vec<String> {
     };
     // Only scan up to </head> (or the first 128 KB) to stay fast.
     let lower = html.to_ascii_lowercase();
-    let limit = lower
+    let raw_limit = lower
         .find("</head>")
         .map(|idx| idx + 7)
         .unwrap_or_else(|| html.len().min(131_072));
-    let slice = &html[..limit.min(html.len())];
-    let slice_lower = &lower[..limit.min(lower.len())];
+    let limit = floor_char_boundary(html, raw_limit);
+    let lower_limit = floor_char_boundary(&lower, limit);
+    let slice = &html[..limit];
+    let slice_lower = &lower[..lower_limit];
 
     let mut ranked: Vec<(u8, String)> = Vec::new();
     let mut pos = 0;
@@ -1669,4 +1839,46 @@ fn percent_decode_url(input: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_active_svg_favicons_and_allows_static_svg() {
+        assert!(is_safe_svg_favicon(b"<svg xmlns='http://www.w3.org/2000/svg'><circle r='10'/></svg>"));
+        assert!(!is_safe_svg_favicon(b"<svg><script>alert(1)</script></svg>"));
+        assert!(!is_safe_svg_favicon(b"<svg onload='alert(1)'></svg>"));
+        assert!(!is_safe_svg_favicon(b"<svg><foreignObject></foreignObject></svg>"));
+    }
+
+    #[test]
+    fn sensitive_local_path_blocks_unix_and_windows_paths() {
+        assert!(is_sensitive_local_path(Path::new("/home/u/.ssh/id_rsa")));
+        assert!(is_sensitive_local_path(Path::new(r"\\?\C:\Users\alice\.ssh\id_rsa")));
+        assert!(is_sensitive_local_path(Path::new(r"C:\Users\alice\AppData\Local\WeaselBrowser\UserData\weasel_data.db")));
+        assert!(is_sensitive_local_path(Path::new(r"C:\Users\alice\AppData\Local\WeaselBrowser\UserData\ai_config.json")));
+        assert!(is_sensitive_local_path(Path::new(r"C:\Users\alice\AppData\Local\WeaselBrowser\UserData\.vault.key")));
+        assert!(!is_sensitive_local_path(Path::new(r"C:\Users\alice\Documents\report.pdf")));
+    }
+
+    #[test]
+    fn hid_cors_origin_rejects_spoofed_localhost_domains() {
+        assert_eq!(is_allowed_hid_cors_origin("https://hub.atk.pro").as_deref(), Some("https://hub.atk.pro"));
+        assert_eq!(is_allowed_hid_cors_origin("http://localhost:3000").as_deref(), Some("http://localhost:3000"));
+        assert_eq!(is_allowed_hid_cors_origin("http://127.0.0.1:8080").as_deref(), Some("http://127.0.0.1:8080"));
+        assert!(is_allowed_hid_cors_origin("http://localhost.evil.com").is_none());
+        assert!(is_allowed_hid_cors_origin("http://127.0.0.1.evil.com").is_none());
+        assert!(is_allowed_hid_cors_origin("http://example.com").is_none());
+    }
+
+    #[test]
+    fn floor_char_boundary_handles_multibyte_utf8_without_panic() {
+        let s = "Türkçe başlıklı örnek belge ğüşıöç";
+        for i in 0..=s.len() + 5 {
+            let b = floor_char_boundary(s, i);
+            assert!(s.is_char_boundary(b));
+        }
+    }
 }

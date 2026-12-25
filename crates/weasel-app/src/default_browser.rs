@@ -1059,6 +1059,26 @@ pub fn remove_custom_certificate(id: &str) -> Result<(), String> {
             .status();
     }
 
+    #[cfg(target_os = "windows")]
+    {
+        if path.exists() {
+            // Remove the custom CA from the user's Windows Root trust store using its SHA-1 thumbprint
+            let ps = "$c = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($env:WEASEL_CERT_PATH); $c.Thumbprint";
+            if let Ok(out) = Command::new("powershell")
+                .env("WEASEL_CERT_PATH", path.to_string_lossy().as_ref())
+                .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", ps])
+                .output()
+            {
+                let thumb = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !thumb.is_empty() && thumb.chars().all(|c| c.is_ascii_hexdigit()) {
+                    let _ = Command::new("certutil")
+                        .args(["-user", "-delstore", "Root", &thumb])
+                        .status();
+                }
+            }
+        }
+    }
+
     if path.exists() {
         fs::remove_file(&path).map_err(|e| format!("Sertifika silinemedi: {e}"))?;
     }

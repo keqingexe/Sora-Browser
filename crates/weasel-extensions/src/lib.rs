@@ -349,12 +349,30 @@ fn extract_zip_bytes(zip_bytes: &[u8], dest_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Public safe ZIP extraction helper enforcing Zip-Slip, symlink, file-count, and size limits.
+pub fn extract_zip_safely_to_dir(zip_bytes: &[u8], dest_dir: &Path) -> Result<(), String> {
+    extract_zip_bytes(zip_bytes, dest_dir)
+}
+
+fn is_safe_locale_segment(loc: &str) -> bool {
+    !loc.is_empty()
+        && loc.len() <= 32
+        && loc
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
 fn resolve_localized_string(ext_dir: &Path, raw: &str, default_locale: &str) -> String {
     if !raw.starts_with("__MSG_") || !raw.ends_with("__") {
         return raw.to_string();
     }
     let key = &raw[6..raw.len() - 2];
-    let candidates = [default_locale, "en", "en_US", "tr"];
+    let safe_default = if is_safe_locale_segment(default_locale) {
+        default_locale
+    } else {
+        "en"
+    };
+    let candidates = [safe_default, "en", "en_US", "tr"];
     for loc in candidates {
         let msg_path = ext_dir.join("_locales").join(loc).join("messages.json");
         if let Ok(text) = fs::read_to_string(msg_path) {

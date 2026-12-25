@@ -852,17 +852,36 @@ fn compute_file_sha256(path: &Path) -> Result<String, String> {
 #[cfg(target_os = "linux")]
 fn verify_tar_archive_safe(archive: &Path) -> Result<(), String> {
     let out = Command::new("tar")
-        .args(["-tzf", &archive.to_string_lossy()])
+        .args(["-tvzf", &archive.to_string_lossy()])
         .output()
         .map_err(|e| format!("tar listesi alınamadı: {e}"))?;
     if !out.status.success() {
         return Err("Geçersiz tar.gz güncelleme arşivi.".to_string());
     }
     let listing = String::from_utf8_lossy(&out.stdout);
-    for entry in listing.lines() {
-        let p = Path::new(entry);
-        if entry.starts_with('/')
-            || entry.starts_with('\\')
+    for line in listing.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        // First character in `tar -tvzf` indicates entry type: '-' regular file, 'd' directory,
+        // 'l' symlink, 'h' hardlink, 'b'/'c'/'p' device/FIFO. Allow ONLY regular files and directories.
+        let entry_type = trimmed.chars().next().unwrap_or('?');
+        if !matches!(entry_type, '-' | 'd') {
+            return Err("Güvenlik hatası: Güncelleme arşivinde izin verilmeyen sembolik bağ veya özel dosya tespit edildi.".to_string());
+        }
+        // Extract path field (6th whitespace-separated column onward in GNU/BSD tar -tv output)
+        let mut cols = trimmed.splitn(6, char::is_whitespace);
+        let mut path_col = "";
+        for _ in 0..6 {
+            if let Some(tok) = cols.next() {
+                path_col = tok.trim_start();
+            }
+        }
+        let p = Path::new(path_col);
+        if path_col.is_empty()
+            || path_col.starts_with('/')
+            || path_col.starts_with('\\')
             || p.components().any(|c| matches!(c, std::path::Component::ParentDir))
         {
             return Err("Güvenlik hatası: Güncelleme arşivinde yol geçişi (Tar Slip) tespit edildi.".to_string());
