@@ -9,7 +9,8 @@ import {
   type TranslationKey,
 } from './translations';
 
-const LANG_STORAGE_KEY = 'weasel-lang';
+const LANG_STORAGE_KEY = 'weasel.lang';
+const LEGACY_LANG_STORAGE_KEY = 'weasel-lang';
 
 interface LanguageContextValue {
   /** Effective resolved language code (one of the 24 languages) */
@@ -26,12 +27,26 @@ interface LanguageContextValue {
 
 const LanguageContext = createContext<LanguageContextValue | null>(null);
 
+function parseStoredPreference(raw: string | null): LanguagePreference {
+  if (!raw || raw === 'auto') return 'auto';
+  if (isSupportedLanguage(raw)) return raw;
+  return 'auto';
+}
+
 function loadStoredPreference(): LanguagePreference {
   if (typeof window === 'undefined') return 'auto';
   try {
     const stored = window.localStorage.getItem(LANG_STORAGE_KEY);
-    if (!stored || stored === 'auto') return 'auto';
-    if (isSupportedLanguage(stored)) return stored;
+    if (stored !== null) {
+      return parseStoredPreference(stored);
+    }
+    const legacy = window.localStorage.getItem(LEGACY_LANG_STORAGE_KEY);
+    if (legacy !== null) {
+      const migrated = parseStoredPreference(legacy);
+      window.localStorage.setItem(LANG_STORAGE_KEY, migrated);
+      window.localStorage.removeItem(LEGACY_LANG_STORAGE_KEY);
+      return migrated;
+    }
   } catch {
     // Ignore storage errors
   }
@@ -54,14 +69,25 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [lang, isRtl]);
 
+  // Keep floating popovers, secondary windows, and incognito windows in sync live
+  // when the CEF UI-state bridge dispatches a `storage` event for `weasel.lang`.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== LANG_STORAGE_KEY) return;
+      const nextPref = parseStoredPreference(
+        event.key === null ? window.localStorage.getItem(LANG_STORAGE_KEY) : event.newValue
+      );
+      setPreference(nextPref);
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
+
   const setLanguage = useCallback((nextPref: LanguagePreference) => {
     setPreference(nextPref);
     try {
-      if (nextPref === 'auto') {
-        window.localStorage.removeItem(LANG_STORAGE_KEY);
-      } else {
-        window.localStorage.setItem(LANG_STORAGE_KEY, nextPref);
-      }
+      window.localStorage.setItem(LANG_STORAGE_KEY, nextPref);
     } catch {
       // Ignore storage errors
     }
