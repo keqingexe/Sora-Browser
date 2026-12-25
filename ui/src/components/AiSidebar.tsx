@@ -17,6 +17,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { useTranslation } from '../i18n/LanguageContext';
 import { weaselIpc } from '../ipc/weaselBridge';
 
 export type AiProvider = 'ollama' | 'gemini' | 'claude' | 'openai' | 'custom-openai';
@@ -71,6 +72,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
   pageContext,
   onClose,
 }) => {
+  const { t } = useTranslation();
   const [config, setConfig] = useState<AiPublicConfig>({
     provider: 'ollama',
     ollamaUrl: 'http://127.0.0.1:11434',
@@ -135,14 +137,14 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
         }
       } else {
         setOllamaModels([]);
-        setOllamaError(data?.error || 'Yerel Ollama bulunamadı.');
+        setOllamaError(data?.error || t('aiOllamaNotFound'));
       }
     } catch {
-      setOllamaError('Ollama servisine bağlanılamadı (127.0.0.1:11434).');
+      setOllamaError(t('aiOllamaConnectError'));
     } finally {
       setLoadingModels(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -182,12 +184,12 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
           setError(data.error);
         }
       } catch {
-        setError('Ayarlar kaydedilemedi.');
+        setError(t('aiSaveSettingsError'));
       } finally {
         setSavingConfig(false);
       }
     },
-    []
+    [t]
   );
 
   const sendPrompt = useCallback(
@@ -231,15 +233,15 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
             { id: `a-${Date.now()}`, role: 'assistant', content: data.reply },
           ]);
         } else {
-          setError(data?.error || 'AI yanıtı alınamadı.');
+          setError(data?.error || t('aiReplyError'));
         }
       } catch {
-        setError('AI isteği sırasında bağlantı hatası oluştu.');
+        setError(t('aiConnectionError'));
       } finally {
         setSending(false);
       }
     },
-    [activeTabTitle, activeTabUrl, includePage, messages, pageContext, sending]
+    [activeTabTitle, activeTabUrl, includePage, messages, pageContext, sending, t]
   );
 
   // When a quick page action requested fresh page text and it arrives, fire the prompt automatically
@@ -293,7 +295,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-semibold text-[var(--v-text)]">Weasel AI</span>
               <span className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--v-muted)]">
-                {isLocalMode ? 'Yerel' : 'API'}
+                {isLocalMode ? t('aiLocalBadge') : 'API'}
               </span>
             </div>
             <p className="truncate font-mono text-[10px] text-[var(--v-muted)]">
@@ -305,7 +307,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
           <button
             type="button"
             onClick={() => setSettingsOpen((v) => !v)}
-            title="AI Sağlayıcı ve Model Ayarları"
+            title={t('aiSettingsTooltip')}
             className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
               settingsOpen
                 ? 'bg-[var(--v-accent-soft)] text-[var(--v-accent-solid)]'
@@ -321,7 +323,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
                 setMessages([]);
                 setError(null);
               }}
-              title="Sohbeti Temizle"
+              title={t('aiClearChatTooltip')}
               className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)]"
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -330,7 +332,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
           <button
             type="button"
             onClick={onClose}
-            title="Kapat"
+            title={t('close')}
             className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)]"
           >
             <X className="h-3.5 w-3.5" />
@@ -351,7 +353,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
             }`}
           >
             <Cpu className="h-3.5 w-3.5" />
-            <span>Yerel Ollama</span>
+            <span>{t('aiLocalOllamaTab')}</span>
           </button>
           <button
             type="button"
@@ -368,7 +370,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
             }`}
           >
             <KeyRound className="h-3.5 w-3.5" />
-            <span>API (Gemini / Claude)</span>
+            <span>{t('aiApiTab')}</span>
           </button>
         </div>
       </div>
@@ -380,11 +382,11 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
             <>
               <div className="flex items-center gap-1.5 text-[11px] text-emerald-400">
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                <span>Tamamen yerel çalışır — veriler cihazdan çıkmaz.</span>
+                <span>{t('aiLocalOnlyNote')}</span>
               </div>
               <div>
                 <label className="mb-1 block text-[10.5px] text-[var(--v-muted)]">
-                  Ollama Adresi
+                  {t('aiOllamaUrlLabel')}
                 </label>
                 <input
                   type="text"
@@ -396,14 +398,14 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
               </div>
               <div>
                 <div className="mb-1 flex items-center justify-between">
-                  <label className="text-[10.5px] text-[var(--v-muted)]">Model</label>
+                  <label className="text-[10.5px] text-[var(--v-muted)]">{t('aiModelLabel')}</label>
                   <button
                     type="button"
                     onClick={() => void fetchOllamaModels()}
                     className="inline-flex items-center gap-1 text-[10.5px] text-[var(--v-accent-to)] hover:underline"
                   >
                     <RefreshCw className={`h-3 w-3 ${loadingModels ? 'animate-spin' : ''}`} />
-                    <span>Modelleri Tara</span>
+                    <span>{t('aiScanModelsBtn')}</span>
                   </button>
                 </div>
                 {ollamaModels.length > 0 ? (
@@ -444,14 +446,14 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
                 className="weasel-accent-gradient flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11.5px] font-semibold"
               >
                 {savedToast ? <Check className="h-3.5 w-3.5" /> : null}
-                <span>{savedToast ? 'Kaydedildi' : 'Ollama Ayarlarını Kaydet'}</span>
+                <span>{savedToast ? t('savedBtn') : t('aiSaveOllamaBtn')}</span>
               </button>
             </>
           ) : (
             <>
               <div>
                 <label className="mb-1 block text-[10.5px] text-[var(--v-muted)]">
-                  API Sağlayıcı
+                  {t('aiApiProviderLabel')}
                 </label>
                 <div className="grid grid-cols-2 gap-1">
                   {(
@@ -459,7 +461,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
                       { id: 'gemini', label: 'Google Gemini' },
                       { id: 'claude', label: 'Anthropic Claude' },
                       { id: 'openai', label: 'OpenAI' },
-                      { id: 'custom-openai', label: 'Özel (OpenRouter/Groq)' },
+                      { id: 'custom-openai', label: t('aiCustomProviderLabel') },
                     ] as const
                   ).map((item) => (
                     <button
@@ -487,7 +489,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
               {config.provider === 'custom-openai' && (
                 <div>
                   <label className="mb-1 block text-[10.5px] text-[var(--v-muted)]">
-                    API Uç Noktası (OpenAI uyumlu)
+                    {t('aiCustomEndpointLabel')}
                   </label>
                   <input
                     type="text"
@@ -500,7 +502,9 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
               )}
 
               <div>
-                <label className="mb-1 block text-[10.5px] text-[var(--v-muted)]">Model Adı</label>
+                <label className="mb-1 block text-[10.5px] text-[var(--v-muted)]">
+                  {t('aiModelNameLabel')}
+                </label>
                 <input
                   type="text"
                   value={config.apiModel}
@@ -512,10 +516,12 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
 
               <div>
                 <div className="mb-1 flex items-center justify-between">
-                  <label className="text-[10.5px] text-[var(--v-muted)]">API Anahtarı</label>
+                  <label className="text-[10.5px] text-[var(--v-muted)]">
+                    {t('aiApiKeyLabel')}
+                  </label>
                   {config.hasApiKey && (
                     <span className="font-mono text-[10px] text-emerald-400">
-                      Kayıtlı ({config.apiKeyHint})
+                      {t('aiApiKeySavedLabel')} ({config.apiKeyHint})
                     </span>
                   )}
                 </div>
@@ -525,8 +531,8 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
                   onChange={(e) => setApiKeyDraft(e.target.value)}
                   placeholder={
                     config.hasApiKey
-                      ? 'Değiştirmek için yeni anahtar girin...'
-                      : 'API anahtarınızı yapıştırın...'
+                      ? t('aiApiKeyReplacePlaceholder')
+                      : t('aiApiKeyPlaceholder')
                   }
                   className="w-full rounded-lg border border-white/10 bg-[var(--v-input-bg)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--v-text)] outline-none focus:border-[var(--v-accent-border)]"
                 />
@@ -547,7 +553,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
                   className="weasel-accent-gradient flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11.5px] font-semibold"
                 >
                   {savedToast ? <Check className="h-3.5 w-3.5" /> : null}
-                  <span>{savedToast ? 'Kaydedildi' : 'API Ayarlarını Kaydet'}</span>
+                  <span>{savedToast ? t('savedBtn') : t('aiSaveApiBtn')}</span>
                 </button>
                 {config.hasApiKey && (
                   <button
@@ -555,7 +561,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
                     onClick={() => void persistConfig({ apiKey: '' })}
                     className="rounded-lg border border-white/10 px-2.5 py-1.5 text-[11px] text-rose-400 hover:bg-rose-500/10"
                   >
-                    Sil
+                    {t('deleteBtn')}
                   </button>
                 )}
               </div>
@@ -575,7 +581,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
               className="accent-[var(--v-accent-solid)]"
             />
             <span className="max-w-[240px] truncate">
-              Sayfa bağlamı: {activeTabTitle || 'Açık sekme'}
+              {t('aiPageContextLabel')}: {activeTabTitle || t('aiOpenTabFallback')}
             </span>
           </label>
         </div>
@@ -583,29 +589,29 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
           <button
             type="button"
             disabled={sending}
-            onClick={() => triggerPageAction('Bu web sayfasını kısa ve anlaşılır maddelerle özetle.')}
+            onClick={() => triggerPageAction(t('aiSummarizePrompt'))}
             className="flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1.5 text-[10.5px] font-medium text-[var(--v-text)] transition-colors hover:border-[var(--v-accent-border)] hover:bg-white/[0.09] disabled:opacity-50"
           >
             <FileText className="h-3 w-3 text-[var(--v-accent-to)]" />
-            <span>Özetle</span>
+            <span>{t('aiSummarizeBtn')}</span>
           </button>
           <button
             type="button"
             disabled={sending}
-            onClick={() => triggerPageAction('Bu sayfadaki ana içeriği akıcı Türkçeye çevir.')}
+            onClick={() => triggerPageAction(t('aiTranslatePrompt'))}
             className="flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1.5 text-[10.5px] font-medium text-[var(--v-text)] transition-colors hover:border-[var(--v-accent-border)] hover:bg-white/[0.09] disabled:opacity-50"
           >
             <Languages className="h-3 w-3 text-[var(--v-accent-to)]" />
-            <span>Çevir</span>
+            <span>{t('aiTranslateBtn')}</span>
           </button>
           <button
             type="button"
             disabled={sending}
-            onClick={() => triggerPageAction('Bu sayfadaki en önemli 5 noktayı madde madde çıkar.')}
+            onClick={() => triggerPageAction(t('aiKeyPointsPrompt'))}
             className="flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1.5 text-[10.5px] font-medium text-[var(--v-text)] transition-colors hover:border-[var(--v-accent-border)] hover:bg-white/[0.09] disabled:opacity-50"
           >
             <ListChecks className="h-3 w-3 text-[var(--v-accent-to)]" />
-            <span>Ana Noktalar</span>
+            <span>{t('aiKeyPointsBtn')}</span>
           </button>
         </div>
       </div>
@@ -617,18 +623,16 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--v-accent-soft)] text-[var(--v-accent-solid)]">
               <Bot className="h-5 w-5" />
             </div>
-            <p className="text-xs font-semibold text-[var(--v-text)]">Weasel AI Hazır</p>
+            <p className="text-xs font-semibold text-[var(--v-text)]">{t('aiReadyTitle')}</p>
             <p className="max-w-[260px] text-[11px] leading-relaxed">
-              {isLocalMode
-                ? 'Yerel Ollama modelinle gizli sohbet et veya açık sayfayı tek tıkla özetle.'
-                : 'Kendi API anahtarınla (Gemini, Claude, OpenAI vb.) sohbet et veya açık sayfayı analiz et.'}
+              {isLocalMode ? t('aiReadyLocalDesc') : t('aiReadyApiDesc')}
             </p>
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
               className="mt-1 rounded-lg border border-white/10 bg-white/[0.05] px-3 py-1 text-[11px] text-[var(--v-text)] hover:bg-white/[0.1]"
             >
-              Model / API Ayarla
+              {t('aiConfigureBtn')}
             </button>
           </div>
         ) : (
@@ -659,12 +663,12 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
                   {copiedId === m.id ? (
                     <>
                       <Check className="h-3 w-3 text-emerald-400" />
-                      <span>Kopyalandı</span>
+                      <span>{t('copiedBtn')}</span>
                     </>
                   ) : (
                     <>
                       <Copy className="h-3 w-3" />
-                      <span>Kopyala</span>
+                      <span>{t('copyBtn')}</span>
                     </>
                   )}
                 </button>
@@ -676,7 +680,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
         {sending && (
           <div className="flex items-center gap-2 text-xs text-[var(--v-muted)]">
             <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--v-accent-solid)]" />
-            <span>Düşünüyor...</span>
+            <span>{t('aiThinking')}</span>
           </div>
         )}
 
@@ -715,7 +719,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
                 }
               }
             }}
-            placeholder="Bir şey sor... (Enter gönderir)"
+            placeholder={t('aiAskPlaceholder')}
             className="max-h-24 flex-1 resize-none bg-transparent py-1 text-xs text-[var(--v-text)] placeholder-[var(--v-muted)] outline-none"
           />
           <button

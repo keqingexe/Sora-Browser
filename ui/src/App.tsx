@@ -1628,7 +1628,17 @@ export const App: React.FC = () => {
         <div className="pointer-events-none mx-3 flex min-w-0 flex-1 items-center justify-center gap-2">
           <span className="h-1 w-6 rounded-full bg-white/[0.14] transition-colors group-hover:bg-white/[0.26]" />
           <span className="max-w-[420px] truncate text-xs font-medium text-[var(--v-muted)]">
-            {activeTab?.title || 'Weasel Browser'}
+            {activeTab?.url === 'weasel://settings'
+              ? t('settings')
+              : activeTab?.url === 'weasel://history'
+                ? t('history')
+                : activeTab?.url === 'weasel://extensions'
+                  ? t('extensions')
+                  : activeTab?.url === 'weasel://newtab'
+                    ? t('newTab')
+                    : activeTab?.url === 'weasel://about'
+                      ? t('aboutTitle')
+                      : activeTab?.title || 'Weasel Browser'}
           </span>
           <span className="h-1 w-6 rounded-full bg-white/[0.14] transition-colors group-hover:bg-white/[0.26]" />
         </div>
@@ -1638,7 +1648,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={() => setAiOpen((v) => !v)}
-            title="Weasel AI (Yerel Ollama / API)"
+            title={t('aiToggleTooltip')}
             aria-label="Weasel AI"
             className={`mr-1 inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium transition-colors ${
               aiOpen

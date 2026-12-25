@@ -685,6 +685,14 @@ export const WebViewport: React.FC<WebViewportProps> = ({
               </div>
             ))}
           </div>
+
+          <div className="border-t border-white/10 pt-5 text-center">
+            <p className="font-mono text-[11px] italic text-[var(--v-muted)]/75">
+              {lang === 'tr'
+                ? 'Buzdan çözüldü, tamamen sıcakkanlı — üstelik hiçbir dağıtım ismini değiştirmek zorunda kalmadı.'
+                : 'Thawed out and running warm — and no distro had to rename it.'}
+            </p>
+          </div>
         </div>
       </motion.div>
     );

@@ -8,7 +8,6 @@ import {
   Cpu,
   Download,
   ExternalLink,
-  FolderOpen,
   Github,
   Globe,
   Image as ImageIcon,
@@ -268,7 +267,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onTestNotification,
   onRequestCertificates,
   onClearBrowsingData,
-  onOpenUserDataFolder,
   onOpenAbout,
   onOpenDeveloperGithub,
   onOpenDeveloperInstagram,
@@ -969,25 +967,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
-              <div>
-                <div className="text-sm font-medium text-[var(--v-text)]">
-                  {t('userProfileData')}
-                </div>
-                <div className="text-xs text-[var(--v-muted)]">
-                  {t('userProfileDataDesc')}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenUserDataFolder}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-[var(--v-text)] transition-colors hover:border-[var(--v-accent-solid)] hover:bg-white/[0.1]"
-              >
-                <FolderOpen className="h-3.5 w-3.5 text-[var(--v-accent-to)]" />
-                {t('openUserDataFolder')}
-              </button>
-            </div>
-
             {/* Chrome / Firefox / Brave Veri İçe Aktarma & Görev Yöneticisi */}
             <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1144,7 +1123,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       className="weasel-accent-gradient inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold shadow-md transition-opacity hover:opacity-90 disabled:opacity-50"
                     >
                       <Upload className="h-3.5 w-3.5" />
-                      {importingBrowser ? '...' : t('importBackup')} (Yer İmleri · Geçmiş · Çerezler · Şifreler)
+                      {importingBrowser ? '...' : `${t('importBackup')} (${t('importAllSummary')})`}
                     </button>
                     <button
                       type="button"
@@ -1221,7 +1200,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-[var(--v-text)]">
-                    <span>DRM / Widevine Durumu</span>
+                    <span>{t('widevineStatusTitle')}</span>
                     {widevineStatus && (
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
@@ -1233,20 +1212,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         }`}
                       >
                         {widevineStatus.status === 'linked'
-                          ? `Bulundu: ${widevineStatus.source || 'Sistem'} üzerinden bağlı`
+                          ? `${t('widevineFoundLinkedPrefix')} ${widevineStatus.source || t('widevineSystemSource')}`
                           : widevineStatus.status === 'local'
-                            ? `Kurulu: ${widevineStatus.source || 'Yerel'}`
+                            ? `${t('widevineLocalPrefix')} ${widevineStatus.source || t('widevineLocalSource')}`
                             : widevineStatus.status === 'manual'
-                              ? 'Elle Kuruldu'
+                              ? t('widevineManualBadge')
                               : widevineStatus.status === 'available'
-                                ? `Hazır: ${widevineStatus.systemSource || 'Sistem'}`
-                                : 'Eksik'}
+                                ? `${t('widevineReadyPrefix')} ${widevineStatus.systemSource || t('widevineSystemSource')}`
+                                : t('widevineMissingBadge')}
                         {widevineStatus.version ? ` · v${widevineStatus.version}` : ''}
                       </span>
                     )}
                     {widevineStatus?.updateAvailable && (
                       <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
-                        Güncelleme mevcut
+                        {t('widevineUpdateAvailableBadge')}
                         {widevineStatus.systemVersion ? ` (v${widevineStatus.systemVersion})` : ''}
                       </span>
                     )}
@@ -1255,11 +1234,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     {widevineMessage ||
                       (widevineStatus?.installed
                         ? widevineStatus.status === 'linked'
-                          ? `Otomatik olarak ${widevineStatus.source || 'sistem tarayıcısı'} üzerinden bağlandı.`
-                          : 'Widevine CDM yerel profil dizininde kullanıma hazır.'
+                          ? t('widevineLinkedDesc')
+                          : t('widevineLocalDesc')
                         : widevineStatus?.status === 'available'
-                          ? `Sistemde ${widevineStatus.systemSource || 'bir Chromium tarayıcı'} Widevine modülü bulundu. Eşleştirip etkinleştirebilirsiniz.`
-                          : 'Netflix, Spotify ve Disney+ gibi DRM içerikler için sistem tarayıcısından bağlayabilir veya doğrudan Google’dan indirebilirsiniz.')}
+                          ? t('widevineAvailableDesc')
+                          : t('widevineMissingDesc'))}
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1271,10 +1250,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   >
                     {widevineSyncing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     {widevineStatus?.updateAvailable
-                      ? 'Sürümü Güncelle'
+                      ? t('widevineUpdateBtn')
                       : widevineStatus?.installed
                         ? t('widevineRecheckBtn')
-                        : 'Sistemden Bağla'}
+                        : t('widevineLinkFromSystemBtn')}
                   </button>
                   <button
                     type="button"
@@ -1287,20 +1266,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     ) : (
                       <Download className="h-3.5 w-3.5" />
                     )}
-                    {widevineDownloading ? 'İndiriliyor…' : 'Widevine İndir ve Etkinleştir'}
+                    {widevineDownloading ? t('widevineDownloadingLabel') : t('widevineDownloadBtn')}
                   </button>
                 </div>
               </div>
               <div className="flex flex-col gap-1 rounded-xl border border-white/8 bg-black/15 px-3 py-2 text-[11px] leading-relaxed text-[var(--v-muted)]">
                 <div className="flex items-start gap-1.5">
                   <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300/80" />
-                  <span>
-                    Resmi VMP imzası olmadığı için Netflix ve Disney+ gibi bazı platformlarda çözünürlük sınırı veya oynatma kısıtı görülebilir.
-                  </span>
+                  <span>{t('widevineVmpNote')}</span>
                 </div>
-                <div className="pl-5 text-[10px] opacity-80">
-                  İsteğe bağlı indirme, Google’ın resmi sunucusundan (dl.google.com/widevine-cdm) doğrudan profil klasörünüze yapılır; Google Widevine lisans şartlarına tabidir.
-                </div>
+                <div className="pl-5 text-[10px] opacity-80">{t('widevineGoogleNote')}</div>
               </div>
             </div>
 
@@ -1404,7 +1379,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="text-sm font-medium text-[var(--v-text)]">
-                    {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.5.7'})
+                    {t('updatesTitle')} (v{updateStatus?.currentVersion || '2.5.8'})
                   </div>
                   <div className={`text-xs ${updateStatus?.error ? 'text-[#FF9966]' : 'text-[var(--v-muted)]'}`}>
                     {updateProgress
@@ -1775,7 +1750,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className="weasel-accent-gradient inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold shadow-sm transition-opacity hover:opacity-90"
                   >
                     <Upload className="h-3.5 w-3.5" />
-                    <span>Sertifika Ekle (.crt / .cer / .pem)</span>
+                    <span>{t('importCertificateBtn')}</span>
                   </button>
                   <button
                     type="button"
@@ -1827,30 +1802,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   filteredCerts.map((cert, idx) => (
                     <div
                       key={`${cert.id ?? cert.fingerprint256}-${idx}`}
-                      className={`rounded-xl border p-3 ${
-                        cert.custom
-                          ? 'border-[var(--v-accent-border)] bg-[var(--v-accent-soft)]'
-                          : 'border-white/10 bg-white/[0.04]'
-                      }`}
+                      className="rounded-xl border border-white/10 bg-white/[0.04] p-3"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="truncate text-xs font-semibold text-[var(--v-text)]">
                           {cert.subject}
                         </span>
                         <div className="flex shrink-0 items-center gap-1.5">
-                          <span
-                            className={`rounded-md px-2 py-0.5 font-mono text-[10px] ${
-                              cert.custom
-                                ? 'bg-[var(--v-accent-solid)]/25 text-[var(--v-accent-to)]'
-                                : 'bg-[#10B981]/15 text-[#34D399]'
-                            }`}
-                          >
-                            {cert.custom ? 'Özel CA (MEB / Kurumsal)' : t('certTrustedRoot')}
-                          </span>
+                          {!cert.custom && (
+                            <span className="rounded-md bg-[#10B981]/15 px-2 py-0.5 font-mono text-[10px] text-[#34D399]">
+                              {t('certTrustedRoot')}
+                            </span>
+                          )}
                           {cert.custom && cert.id && (
                             <button
                               type="button"
-                              title="Sil"
+                              title={t('deleteBtn')}
                               onClick={() =>
                                 weaselIpc.send({
                                   domain: 'settings',

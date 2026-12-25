@@ -1460,12 +1460,12 @@ fn cef_password_manager_script() -> &'static str {
       return true;
     }
     var a = attrText(el);
-    var looksLikeUser = /(user|login|email|e-mail|eposta|e-posta|kullanici|kullanıcı|account|hesap|identifier|phone|telefon|uname|uid)/.test(a);
+    var looksLikeUser = /(user|usr|login|logon|email|e-mail|eposta|e-posta|mail|kullanici|kullanıcı|account|hesap|identifier|identity|phone|telefon|gsm|uname|uid|userid|loginid|nick|handle|member|uye|üye|access)/.test(a);
     if (t === 'email' || looksLikeUser) {
       var pageHint = (location.pathname + ' ' + location.hostname + ' ' + document.title).toLowerCase();
-      var onAuthPage = /(login|signin|sign-in|log-in|auth|account|accounts|giris|giriş|oturum|sso|oauth|session|ident)/.test(pageHint);
+      var onAuthPage = /(login|logon|signin|sign-in|sign_in|log-in|log_in|auth|account|accounts|giris|giriş|oturum|sso|oauth|session|ident|portal|panel|wp-login|member|uye|üye|hesabim|hesabım|register|signup|sign-up|idp|saml|oidc)/.test(pageHint);
       if (onAuthPage) return true;
-      var container = el.form || el.closest('form, [role="dialog"], [class*="login" i], [class*="signin" i], [class*="auth" i]');
+      var container = el.form || el.closest('form, [role="dialog"], [class*="login" i], [class*="signin" i], [class*="auth" i], [id*="login" i], [id*="signin" i], [id*="auth" i], [data-testid*="login" i], [data-testid*="email" i]');
       if (container) return true;
     }
     return false;
@@ -1477,7 +1477,7 @@ fn cef_password_manager_script() -> &'static str {
 
     var pwInputs = all.filter(isPasswordField);
     if (pwInputs.length) {
-      var pw = pwInputs[0];
+      var pw = pwInputs.find(function(el) { return el === document.activeElement; }) || pwInputs[0];
       var scope = pw.form || pw.closest('form, main, section, [role="dialog"]') || document;
       var scopeInputs = queryAllInputs(scope, []).filter(function(el) {
         if (!isVisible(el) || el === pw || isPasswordField(el) || isSearchLike(el)) return false;
@@ -1486,9 +1486,17 @@ fn cef_password_manager_script() -> &'static str {
       });
       var user = null;
       for (var i = scopeInputs.length - 1; i >= 0; i--) {
-        if (scopeInputs[i].compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING) {
+        if ((scopeInputs[i].compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING) && isLoginIdentifierField(scopeInputs[i])) {
           user = scopeInputs[i];
           break;
+        }
+      }
+      if (!user) {
+        for (var k = scopeInputs.length - 1; k >= 0; k--) {
+          if (scopeInputs[k].compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING) {
+            user = scopeInputs[k];
+            break;
+          }
         }
       }
       if (!user && scopeInputs.length) user = scopeInputs[0];
@@ -1530,7 +1538,7 @@ fn cef_password_manager_script() -> &'static str {
     var sig = location.origin + location.pathname + '|' + pair.stage;
     var now = Date.now();
     if (!fromFocus && lastDetectedSig === sig) return;
-    if (fromFocus && lastDetectedSig === sig && now - lastDetectedAt < 4000) return;
+    if (fromFocus && lastDetectedSig === sig && now - lastDetectedAt < 1500) return;
     // On focus re-trigger, only prompt if the active login field is still empty
     if (fromFocus) {
       var activeVal = (pair.pw && pair.pw.value) || (pair.user && pair.user.value) || '';
@@ -1602,12 +1610,46 @@ fn cef_password_manager_script() -> &'static str {
   var moTimer = null;
   var mo = new MutationObserver(function() {
     if (moTimer) clearTimeout(moTimer);
-    moTimer = setTimeout(function() { notifyDetectIfLogin(false); }, 350);
+    moTimer = setTimeout(function() { notifyDetectIfLogin(false); }, 250);
   });
   if (document.documentElement) {
-    mo.observe(document.documentElement, { childList: true, subtree: true });
+    mo.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['type', 'style', 'class', 'hidden', 'disabled', 'aria-hidden'],
+    });
   }
-  setTimeout(function() { notifyDetectIfLogin(false); }, 400);
+
+  function onSpaNav() {
+    lastDetectedSig = '';
+    setTimeout(function() { notifyDetectIfLogin(false); }, 250);
+    setTimeout(function() { notifyDetectIfLogin(false); }, 900);
+  }
+  window.addEventListener('popstate', onSpaNav);
+  window.addEventListener('hashchange', onSpaNav);
+  try {
+    var origPush = history.pushState;
+    if (typeof origPush === 'function') {
+      history.pushState = function() {
+        var ret = origPush.apply(this, arguments);
+        onSpaNav();
+        return ret;
+      };
+    }
+    var origReplace = history.replaceState;
+    if (typeof origReplace === 'function') {
+      history.replaceState = function() {
+        var ret = origReplace.apply(this, arguments);
+        onSpaNav();
+        return ret;
+      };
+    }
+  } catch (err) {}
+
+  setTimeout(function() { notifyDetectIfLogin(false); }, 300);
+  setTimeout(function() { notifyDetectIfLogin(false); }, 1100);
+  setTimeout(function() { notifyDetectIfLogin(false); }, 2500);
 })();
 "#
 }
@@ -2289,13 +2331,46 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
     el.dispatchEvent(new Event('input', {{ bubbles: true }}));
     el.dispatchEvent(new Event('change', {{ bubbles: true }}));
   }}
-  var all = Array.from(document.querySelectorAll('input')).filter(isVis);
-  var pw = all.find(function(e) {{ return (e.type || '').toLowerCase() === 'password'; }});
-  var user = all.find(function(e) {{
-    if (e === pw) return false;
+  function collectInputs(root, out) {{
+    out = out || [];
+    if (!root || !root.querySelectorAll) return out;
+    var list = root.querySelectorAll('input');
+    for (var i = 0; i < list.length; i++) out.push(list[i]);
+    var nodes = root.querySelectorAll('*');
+    for (var j = 0; j < nodes.length; j++) {{
+      if (nodes[j].shadowRoot) collectInputs(nodes[j].shadowRoot, out);
+    }}
+    return out;
+  }}
+  function isSearchInput(el) {{
+    var t = (el.type || '').toLowerCase();
+    if (t === 'search') return true;
+    if ((el.getAttribute('role') || '').toLowerCase() === 'searchbox') return true;
+    var a = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.placeholder || '') + ' ' + (el.getAttribute('aria-label') || '')).toLowerCase();
+    return /\b(search|ara|arama|query|filter|find)\b/.test(a);
+  }}
+  var all = collectInputs(document, []).filter(isVis);
+  var pw = all.find(function(e) {{
+    var t = (e.type || '').toLowerCase();
+    var ac = (e.getAttribute('autocomplete') || '').toLowerCase();
+    return t === 'password' || ac === 'current-password' || ac === 'new-password';
+  }});
+  var scope = pw ? (pw.form || pw.closest('form, main, section, [role="dialog"]') || document) : document;
+  var scopeInputs = collectInputs(scope, []).filter(function(e) {{
+    if (!isVis(e) || e === pw || isSearchInput(e)) return false;
     var t = (e.type || 'text').toLowerCase();
     return t === 'text' || t === 'email' || t === 'tel' || t === 'username' || t === '';
   }});
+  var user = null;
+  if (pw) {{
+    for (var i = scopeInputs.length - 1; i >= 0; i--) {{
+      if (scopeInputs[i].compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING) {{
+        user = scopeInputs[i];
+        break;
+      }}
+    }}
+  }}
+  if (!user && scopeInputs.length) user = scopeInputs[0];
   if (user && u) {{ user.focus(); setVal(user, u); }}
   if (pw && p) {{ pw.focus(); setVal(pw, p); }}
 }})({u_json}, {p_json});"#
@@ -4310,8 +4385,8 @@ wrap_display_handler! {
                         return false;
                     };
                     st.active_tab_id == self.tab_id
-                        && !st.overlay_focused
                         && st.popover_kind.as_deref() != Some("password")
+                        && st.popover_kind.as_deref() != Some("omnibox")
                 });
                 if is_active && secure_origin && !domain.is_empty() && is_external_web_url(&trusted_url) {
                     if let Ok(storage) = weasel_storage::SqliteStorage::open_default() {
@@ -4329,7 +4404,7 @@ wrap_display_handler! {
                                     })
                                     .collect();
                                 let count = items_json.len().min(3) as i32;
-                                let h = 104 + count * 38;
+                                let h = 76 + count * 30;
                                 if let Ok(mut g) = popover_state_lock().lock() {
                                     g["password"] = json!({
                                         "mode": "autofill",
@@ -4378,7 +4453,7 @@ wrap_display_handler! {
                                         "password": password
                                     });
                                 }
-                                show_password_popover_at_top(196);
+                                show_password_popover_at_top(134);
                             }
                         }
                     }

@@ -70,7 +70,7 @@ const AnimatedEyeToggle: React.FC<{
     type="button"
     onClick={onClick}
     title={visible ? hideLabel : showLabel}
-    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)]"
+    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--v-muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--v-text)]"
   >
     <motion.svg
       width="16"
@@ -430,17 +430,17 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
     const items = pwPrompt?.items || [];
 
     const compactHeader = (titleText: string) => (
-      <div className="flex items-center justify-between gap-2 px-3 py-2">
+      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
         <div className="flex min-w-0 items-center gap-2">
-          <div className="weasel-accent-gradient flex h-7 w-7 shrink-0 items-center justify-center rounded-lg shadow-[0_4px_12px_-3px_var(--v-accent-glow)]">
-            <KeyRound className="h-3.5 w-3.5 text-white" />
+          <div className="weasel-accent-gradient flex h-6 w-6 shrink-0 items-center justify-center rounded-md shadow-[0_3px_10px_-3px_var(--v-accent-glow)]">
+            <KeyRound className="h-3 w-3 text-white" />
           </div>
-          <div className="min-w-0 leading-tight">
-            <div className="truncate text-[12px] font-semibold tracking-[-0.01em] text-[var(--v-text)]">
+          <div className="flex min-w-0 items-baseline gap-1.5 leading-none">
+            <span className="truncate text-[11.5px] font-semibold tracking-[-0.01em] text-[var(--v-text)]">
               {titleText}
-            </div>
+            </span>
             {domain && (
-              <div className="truncate text-[10px] text-[var(--v-muted)]">{domain}</div>
+              <span className="truncate text-[10px] text-[var(--v-muted)]">· {domain}</span>
             )}
           </div>
         </div>
@@ -448,9 +448,9 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
           type="button"
           title={t('laterBtn')}
           onClick={closeCurrent}
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-[var(--v-muted)] transition-all hover:rotate-90 hover:bg-white/[0.12] hover:text-[var(--v-text)] active:scale-90"
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-[var(--v-muted)] transition-all hover:rotate-90 hover:bg-white/[0.12] hover:text-[var(--v-text)] active:scale-90"
         >
-          <X className="h-3 w-3" />
+          <X className="h-2.5 w-2.5" />
         </button>
       </div>
     );
@@ -460,28 +460,28 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
       return (
         <motion.div
           key={`pw-autofill-${animKey}`}
-          initial={{ opacity: 0, scale: 0.96, y: -10 }}
+          initial={{ opacity: 0, scale: 0.96, y: -8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           transition={spring}
           className={shellClass}
         >
           {compactHeader(t('autofillPromptTitle'))}
           <div className="h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
-          <div className="flex flex-1 flex-col justify-between px-3 py-2">
+          <div className="flex flex-1 flex-col justify-between px-2.5 py-1.5">
             <div className="space-y-1 overflow-y-auto">
               {items.slice(0, 3).map((item, idx) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setSelectedPwIdx(idx)}
-                  className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-left transition-all ${
+                  className={`flex w-full items-center justify-between rounded-md border px-2.5 py-1 text-left transition-all ${
                     idx === selectedPwIdx
                       ? 'border-[var(--v-accent-solid)] bg-white/[0.08]'
                       : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]'
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-[11.5px] font-medium text-[var(--v-text)]">
+                    <div className="truncate text-[11px] font-medium text-[var(--v-text)]">
                       {item.username || domain}
                     </div>
                   </div>
@@ -491,11 +491,11 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                 </button>
               ))}
             </div>
-            <div className="mt-2 flex items-center justify-end gap-1.5">
+            <div className="mt-1.5 flex items-center justify-end gap-1.5">
               <button
                 type="button"
                 onClick={closeCurrent}
-                className="rounded-lg border border-white/12 bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-[var(--v-muted)] transition-colors hover:bg-white/[0.1] hover:text-[var(--v-text)]"
+                className="rounded-md border border-white/12 bg-white/[0.05] px-2.5 py-0.5 text-[10.5px] font-medium text-[var(--v-muted)] transition-colors hover:bg-white/[0.1] hover:text-[var(--v-text)]"
               >
                 {t('laterBtn')}
               </button>
@@ -514,7 +514,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                     },
                   });
                 }}
-                className="weasel-accent-gradient rounded-lg px-3 py-1 text-[11px] font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40"
+                className="weasel-accent-gradient rounded-md px-3 py-0.5 text-[10.5px] font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40"
               >
                 {t('autofillBtn')}
               </button>
@@ -527,29 +527,29 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
     return (
       <motion.div
         key={`pw-save-${animKey}`}
-        initial={{ opacity: 0, scale: 0.96, y: -10 }}
+        initial={{ opacity: 0, scale: 0.96, y: -8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={spring}
         className={shellClass}
       >
         {compactHeader(t('savePasswordPromptTitle'))}
         <div className="h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
-        <div className="flex flex-1 flex-col justify-between gap-2 px-3 py-2.5">
-          <div className="space-y-1.5">
+        <div className="flex flex-1 flex-col justify-between gap-1.5 px-2.5 py-1.5">
+          <div className="space-y-1">
             <input
               type="text"
               value={pwUserInput}
               onChange={(e) => setPwUserInput(e.target.value)}
               placeholder={t('usernameLabel')}
-              className="w-full rounded-lg border border-white/12 bg-black/25 px-2.5 py-1.5 text-[11.5px] text-[var(--v-text)] outline-none focus:border-[var(--v-accent-solid)]"
+              className="w-full rounded-md border border-white/12 bg-black/25 px-2 py-1 text-[11px] leading-tight text-[var(--v-text)] outline-none focus:border-[var(--v-accent-solid)]"
             />
-            <div className="flex items-center gap-1 rounded-lg border border-white/12 bg-black/25 px-2 py-0.5 focus-within:border-[var(--v-accent-solid)]">
+            <div className="flex items-center gap-1 rounded-md border border-white/12 bg-black/25 px-2 py-0 focus-within:border-[var(--v-accent-solid)]">
               <input
                 type={pwVisible ? 'text' : 'password'}
                 value={pwPassInput}
                 onChange={(e) => setPwPassInput(e.target.value)}
                 placeholder={t('passwordLabel')}
-                className="min-w-0 flex-1 bg-transparent px-0.5 text-[11.5px] text-[var(--v-text)] outline-none"
+                className="min-w-0 flex-1 bg-transparent py-1 text-[11px] leading-tight text-[var(--v-text)] outline-none"
               />
               <AnimatedEyeToggle
                 visible={pwVisible}
@@ -563,7 +563,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
             <button
               type="button"
               onClick={closeCurrent}
-              className="rounded-lg border border-white/12 bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-[var(--v-muted)] transition-colors hover:bg-white/[0.1] hover:text-[var(--v-text)]"
+              className="rounded-md border border-white/12 bg-white/[0.05] px-2.5 py-0.5 text-[10.5px] font-medium text-[var(--v-muted)] transition-colors hover:bg-white/[0.1] hover:text-[var(--v-text)]"
             >
               {t('laterBtn')}
             </button>
@@ -584,7 +584,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                 setPwSavedDone(true);
                 setTimeout(() => closeCurrent(), 350);
               }}
-              className="weasel-accent-gradient inline-flex items-center gap-1 rounded-lg px-3 py-1 text-[11px] font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40"
+              className="weasel-accent-gradient inline-flex items-center gap-1 rounded-md px-3 py-0.5 text-[10.5px] font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40"
             >
               {pwSavedDone ? (
                 <>
@@ -936,11 +936,11 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
               data-active={active}
               onClick={onClick}
               title={label}
-              className="weasel-pop-tile flex flex-col items-center justify-center gap-1.5 rounded-xl px-1 py-2.5"
+              className="weasel-pop-tile flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-2"
             >
               <Icon className={`h-4 w-4 ${active ? 'text-[var(--v-accent-to)]' : 'text-[var(--v-text)]/80'}`} />
               <span
-                className={`w-full truncate text-center text-[10px] font-medium ${active ? 'text-[var(--v-accent-to)]' : 'text-[var(--v-muted)]'}`}
+                className={`line-clamp-2 w-full text-center text-[9.5px] font-medium leading-[1.15] ${active ? 'text-[var(--v-accent-to)]' : 'text-[var(--v-muted)]'}`}
               >
                 {label}
               </span>
@@ -951,15 +951,15 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
         {/* Weasel Audio Studio 2.0 — 5-Band Real-Time Equalizer */}
         <div className="weasel-pop-tile rounded-xl px-3 py-2.5">
           <div className="mb-2 flex items-center justify-between gap-1">
-            <span className="text-[11px] font-medium text-[var(--v-muted)]">Studio EQ (5 Bant)</span>
+            <span className="text-[11px] font-medium text-[var(--v-muted)]">{t('studioEqTitle')}</span>
             <div className="flex items-center gap-1">
               {(
                 [
-                  { id: 'flat', label: 'Düz', bands: [0, 0, 0, 0, 0] },
-                  { id: 'music', label: 'Müzik', bands: [3, 1, 0, 2, 4] },
-                  { id: 'bass', label: 'Bas', bands: [7, 4, 0, -1, 1] },
-                  { id: 'podcast', label: 'Ses', bands: [-3, 1, 4, 3, -1] },
-                  { id: 'game', label: 'Oyun', bands: [4, 1, -1, 3, 5] },
+                  { id: 'flat', label: t('eqFlat'), bands: [0, 0, 0, 0, 0] },
+                  { id: 'music', label: t('eqMusic'), bands: [3, 1, 0, 2, 4] },
+                  { id: 'bass', label: t('eqBass'), bands: [7, 4, 0, -1, 1] },
+                  { id: 'podcast', label: t('eqVoice'), bands: [-3, 1, 4, 3, -1] },
+                  { id: 'game', label: t('eqGame'), bands: [4, 1, -1, 3, 5] },
                 ] as const
               ).map((p) => (
                 <button

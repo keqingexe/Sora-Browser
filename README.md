@@ -8,7 +8,7 @@
 
 **A privacy-first, open-source Linux desktop web browser built with Rust and CEF 158 — featuring Glance floating link previews, a 5-band Weasel Audio Studio equalizer, a local Ollama & BYOK AI sidebar, vertical workspaces, transparent tracker blocking, Chrome extension support, and modern web hardware drivers.**
 
-[![Version](https://img.shields.io/badge/Version-v2.5.7-FF6B4A?style=for-the-badge)](https://github.com/keqingexe/WeaselBrowser/releases/tag/v2.5.7)
+[![Version](https://img.shields.io/badge/Version-v2.5.8-FF6B4A?style=for-the-badge)](https://github.com/keqingexe/WeaselBrowser/releases/tag/v2.5.8)
 [![License](https://img.shields.io/badge/License-GPL--3.0-10B981?style=for-the-badge)](./LICENSE)
 [![Source](https://img.shields.io/badge/Source-Open--Source-8B5CF6?style=for-the-badge)](#license--distribution)
 [![Platform](https://img.shields.io/badge/Platform-Linux-FF9966?style=for-the-badge)](#installation)
@@ -40,6 +40,7 @@ Official Linux builds are published on the [Releases](https://github.com/keqinge
    ```bash
    sudo apt install ./Weasel-Browser-*-linux-amd64.deb
    ```
+> *Yes, it's a weasel. No, it isn't frozen — and Debian didn't make us rename it.*
 
 ### Fedora / RHEL / openSUSE (`.rpm`)
 1. Download `Weasel-Browser-*-linux-x86_64.rpm` from [Releases](https://github.com/keqingexe/WeaselBrowser/releases).
