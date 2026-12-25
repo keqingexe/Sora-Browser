@@ -3355,16 +3355,35 @@ wrap_app! {
                 // Chromium's native hardware GPU compositing & WebGL active.
                 switches.push(("disable-accelerated-video-decode", None));
                 switches.push(("disable-gpu-memory-buffer-video-frames", None));
+
+                let disable_gpu = std::env::var("WEASEL_DISABLE_GPU").as_deref() == Ok("1")
+                    || std::env::args().any(|a| a == "--disable-gpu")
+                    || !has_linux_dri_render_node();
+                if disable_gpu {
+                    switches.push(("use-gl", Some("angle")));
+                    switches.push(("use-angle", Some("swiftshader")));
+                    switches.push(("enable-unsafe-swiftshader", None));
+                    switches.push(("disable-gpu-compositing", None));
+                }
+
+                let has_x11_display = std::env::var("DISPLAY")
+                    .map(|v| !v.trim().is_empty())
+                    .unwrap_or(false);
+                let has_wayland_display = std::env::var("WAYLAND_DISPLAY")
+                    .map(|v| !v.trim().is_empty())
+                    .unwrap_or(false);
                 if let Ok(custom_ozone) = std::env::var("WEASEL_OZONE_PLATFORM") {
                     if !custom_ozone.trim().is_empty() {
                         let k = CefString::from("ozone-platform");
                         let v = CefString::from(custom_ozone.trim());
                         cmd.append_switch_with_value(Some(&k), Some(&v));
                     }
-                } else if std::env::var_os("DISPLAY").is_some() {
+                } else if has_x11_display {
                     // Use XWayland/X11 for rock-solid CEF Views fullscreen (Hyprland Super+F)
                     // without Wayland color-management bit-depth warnings or input freeze.
                     switches.push(("ozone-platform", Some("x11")));
+                } else if has_wayland_display {
+                    switches.push(("ozone-platform", Some("wayland")));
                 } else {
                     switches.push(("ozone-platform-hint", Some("auto")));
                 }
@@ -6351,11 +6370,53 @@ fn start_linux_x11_window_drag(xid: u64) {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn has_linux_dri_render_node() -> bool {
+    let Ok(entries) = std::fs::read_dir("/dev/dri") else {
+        return false;
+    };
+    entries.flatten().any(|e| {
+        let name = e.file_name().to_string_lossy().to_string();
+        name.starts_with("renderD") || name.starts_with("card")
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn is_path_on_nosuid_mount(path: &Path) -> bool {
+    let Ok(canon) = std::fs::canonicalize(path) else {
+        return true;
+    };
+    let canon_str = canon.to_string_lossy();
+    let Ok(mountinfo) = std::fs::read_to_string("/proc/self/mountinfo") else {
+        return false;
+    };
+    let mut best_len = 0usize;
+    let mut best_nosuid = false;
+    for line in mountinfo.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() < 6 {
+            continue;
+        }
+        let mount_point = parts[4].replace("\\040", " ");
+        let mount_opts = parts[5];
+        let matches_prefix = mount_point == "/"
+            || canon_str == mount_point
+            || (canon_str.starts_with(&mount_point)
+                && canon_str.as_bytes().get(mount_point.len()) == Some(&b'/'));
+        if matches_prefix && mount_point.len() >= best_len {
+            best_len = mount_point.len();
+            best_nosuid = mount_opts.split(',').any(|opt| opt == "nosuid");
+        }
+    }
+    best_nosuid
+}
+
 /// Determines whether Chromium/CEF sandboxing can be safely enabled on Linux.
 /// Prevents fatal "No usable sandbox!" crashes on AppImage (nosuid FUSE), Flatpak
-/// (bubblewrap), Ubuntu 24.04+ (AppArmor unprivileged userns restriction), hardened
-/// kernels (`unprivileged_userns_clone=0`), root sessions, and containers while
-/// keeping sandboxing enabled whenever a SUID `chrome-sandbox` or userns is usable.
+/// (bubblewrap), Ubuntu 24.04+ (AppArmor unprivileged userns restriction), RHEL/Rocky/Alma
+/// (`max_user_namespaces=0`), hardened Debian kernels (`unprivileged_userns_clone=0`),
+/// root sessions, and containers while keeping sandboxing enabled whenever a valid
+/// SUID-root `chrome-sandbox` (on a non-nosuid mount) or userns is usable.
 #[cfg(target_os = "linux")]
 fn linux_should_enable_sandbox() -> bool {
     if std::env::var("WEASEL_NO_SANDBOX").as_deref() == Ok("1")
@@ -6363,26 +6424,7 @@ fn linux_should_enable_sandbox() -> bool {
     {
         return false;
     }
-    if std::env::var("WEASEL_ENABLE_SANDBOX").as_deref() == Ok("1") {
-        return true;
-    }
-    // Check for a setuid-root chrome-sandbox next to the executable (e.g. .deb / .rpm).
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let helper = dir.join("chrome-sandbox");
-            if let Ok(meta) = std::fs::metadata(&helper) {
-                use std::os::unix::fs::{MetadataExt, PermissionsExt};
-                if meta.uid() == 0 && (meta.permissions().mode() & 0o4000) != 0 {
-                    return true;
-                }
-            }
-        }
-    }
-    // Flatpak already sandboxes via bubblewrap; nested Chromium userns fails inside it.
-    if std::path::Path::new("/.flatpak-info").exists() {
-        return false;
-    }
-    // Running as root requires disabling the Chromium sandbox.
+    // Running as root ALWAYS requires disabling the Chromium sandbox (Chromium aborts otherwise).
     if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
         if let Some(line) = status.lines().find(|l| l.starts_with("Uid:")) {
             if let Some(euid) = line.split_whitespace().nth(2) {
@@ -6392,8 +6434,40 @@ fn linux_should_enable_sandbox() -> bool {
             }
         }
     }
+    // Flatpak and OCI containers (Docker/Podman/Distrobox) block nested userns/SUID sandboxes.
+    if std::path::Path::new("/.flatpak-info").exists()
+        || std::path::Path::new("/.dockerenv").exists()
+        || std::path::Path::new("/run/.containerenv").exists()
+    {
+        return false;
+    }
+    if std::env::var("WEASEL_ENABLE_SANDBOX").as_deref() == Ok("1") {
+        return true;
+    }
+    // Check for a setuid-root chrome-sandbox next to the executable (e.g. .deb / .rpm)
+    // on a filesystem NOT mounted with `nosuid`.
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let helper = dir.join("chrome-sandbox");
+            if let Ok(meta) = std::fs::metadata(&helper) {
+                use std::os::unix::fs::{MetadataExt, PermissionsExt};
+                if meta.uid() == 0
+                    && (meta.permissions().mode() & 0o4755) == 0o4755
+                    && !is_path_on_nosuid_mount(&helper)
+                {
+                    return true;
+                }
+            }
+        }
+    }
     // Debian/hardened kernels that disable unprivileged user namespaces.
     if let Ok(val) = std::fs::read_to_string("/proc/sys/kernel/unprivileged_userns_clone") {
+        if val.trim() == "0" {
+            return false;
+        }
+    }
+    // RHEL / Rocky / AlmaLinux / openSUSE / hardened kernels using max_user_namespaces=0.
+    if let Ok(val) = std::fs::read_to_string("/proc/sys/user/max_user_namespaces") {
         if val.trim() == "0" {
             return false;
         }

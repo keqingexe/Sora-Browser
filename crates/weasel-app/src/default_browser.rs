@@ -225,10 +225,14 @@ pub fn set_as_default_browser() -> (bool, bool) {
         let exec_cmd = if let Ok(appimage) = env::var("APPIMAGE") {
             if !appimage.trim().is_empty() {
                 format_exec(appimage.trim())
+            } else if Path::new("/usr/bin/weasel-browser").exists() {
+                format_exec("/usr/bin/weasel-browser")
             } else {
                 let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("weasel-app"));
                 format_exec(&exe.display().to_string())
             }
+        } else if Path::new("/usr/bin/weasel-browser").exists() {
+            format_exec("/usr/bin/weasel-browser")
         } else {
             let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("weasel-app"));
             format_exec(&exe.display().to_string())
@@ -481,6 +485,16 @@ pub fn pick_open_file(title: &str) -> Option<PathBuf> {
                 return Some(PathBuf::from(p));
             }
         }
+        if let Some(p) = run_cmd_stdout("yad", &["--file", "--title", title]) {
+            if !p.is_empty() {
+                return Some(PathBuf::from(p));
+            }
+        }
+        if let Some(p) = run_cmd_stdout("qarma", &["--file-selection", "--title", title]) {
+            if !p.is_empty() {
+                return Some(PathBuf::from(p));
+            }
+        }
         None
     }
     #[cfg(target_os = "windows")]
@@ -501,7 +515,7 @@ pub fn pick_open_file(title: &str) -> Option<PathBuf> {
     }
 }
 
-/// Opens a native OS file-save dialog (`zenity`/`kdialog` on Linux, PowerShell on Windows).
+/// Opens a native OS file-save dialog (`zenity`/`kdialog`/`yad`/`qarma` on Linux, PowerShell on Windows).
 pub fn pick_save_file(title: &str, default_name: &str) -> Option<PathBuf> {
     #[cfg(target_os = "linux")]
     {
@@ -522,6 +536,38 @@ pub fn pick_save_file(title: &str, default_name: &str) -> Option<PathBuf> {
             }
         }
         if let Some(p) = run_cmd_stdout("kdialog", &["--getsavefilename", default_name, "--title", title]) {
+            if !p.is_empty() {
+                return Some(PathBuf::from(p));
+            }
+        }
+        if let Some(p) = run_cmd_stdout(
+            "yad",
+            &[
+                "--file",
+                "--save",
+                "--confirm-overwrite",
+                "--title",
+                title,
+                "--filename",
+                default_name,
+            ],
+        ) {
+            if !p.is_empty() {
+                return Some(PathBuf::from(p));
+            }
+        }
+        if let Some(p) = run_cmd_stdout(
+            "qarma",
+            &[
+                "--file-selection",
+                "--save",
+                "--confirm-overwrite",
+                "--title",
+                title,
+                "--filename",
+                default_name,
+            ],
+        ) {
             if !p.is_empty() {
                 return Some(PathBuf::from(p));
             }
@@ -609,6 +655,8 @@ pub fn create_desktop_shortcut(url: &str, title: &str) -> Result<PathBuf, String
             let local_bin = home_dir().join(".local/bin/weasel-browser");
             if local_bin.exists() {
                 local_bin.to_string_lossy().to_string()
+            } else if Path::new("/usr/bin/weasel-browser").exists() {
+                "/usr/bin/weasel-browser".to_string()
             } else if let Ok(appimage) = env::var("APPIMAGE") {
                 if !appimage.trim().is_empty() {
                     appimage

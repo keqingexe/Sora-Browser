@@ -216,7 +216,18 @@ pub fn detect_install_kind() -> InstallKind {
             if is_rpm {
                 return InstallKind::LinuxRpm;
             }
-            return InstallKind::LinuxDeb;
+            let is_deb = Command::new("dpkg-query")
+                .args(["-W", "-f=${Status}", "weasel-browser"])
+                .output()
+                .map(|o| {
+                    o.status.success()
+                        && String::from_utf8_lossy(&o.stdout).contains("install ok installed")
+                })
+                .unwrap_or(false);
+            if is_deb {
+                return InstallKind::LinuxDeb;
+            }
+            return InstallKind::PortableOrSource;
         }
         if let Ok(exe) = env::current_exe() {
             if let Some(parent) = exe.parent() {
@@ -1096,6 +1107,11 @@ where
                     .status()
                     .map(|s| s.success())
                     .unwrap_or(false)
+                    || Command::new("pkexec")
+                        .args(["zypper", "--non-interactive", "install", "--allow-unsigned-rpm", &path_str])
+                        .status()
+                        .map(|s| s.success())
+                        .unwrap_or(false)
                     || Command::new("pkexec")
                         .args(["rpm", "-Uvh", &path_str])
                         .status()
