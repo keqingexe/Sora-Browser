@@ -96,7 +96,15 @@ export interface InstalledExtension {
   popupUrl: string | null;
 }
 
-export type ThemeId = 'midnight-coral' | 'cyber-violet' | 'emerald-gold' | 'noir-cream';
+export type ThemeId =
+  | 'midnight-coral'
+  | 'cyber-violet'
+  | 'emerald-gold'
+  | 'noir-cream'
+  | 'crimson-ash'
+  | 'rose-espresso'
+  | 'ochre-onyx'
+  | 'plum-dusk';
 export type SearchEngineId = 'duckduckgo' | 'google' | 'brave' | 'startpage';
 export type SleepTimeoutOption = '5' | '15' | '30' | 'off';
 

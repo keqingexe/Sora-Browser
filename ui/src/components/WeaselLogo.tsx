@@ -7,6 +7,10 @@ export const THEME_LOGO_MAP: Record<ThemeId, string> = {
   'cyber-violet': weaselLogo,
   'emerald-gold': weaselLogo,
   'noir-cream': weaselLogo,
+  'crimson-ash': weaselLogo,
+  'rose-espresso': weaselLogo,
+  'ochre-onyx': weaselLogo,
+  'plum-dusk': weaselLogo,
 };
 
 export function getLogoForTheme(_theme?: string | null): string {

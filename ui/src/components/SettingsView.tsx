@@ -81,7 +81,15 @@ interface SettingsViewProps {
 const THEMES: {
   id: ThemeId;
   name: string;
-  subtitleKey: 'themeMidnightDesc' | 'themeVioletDesc' | 'themeEmeraldDesc' | 'themeNoirDesc';
+  subtitleKey:
+    | 'themeMidnightDesc'
+    | 'themeVioletDesc'
+    | 'themeEmeraldDesc'
+    | 'themeNoirDesc'
+    | 'themeCrimsonDesc'
+    | 'themeRoseDesc'
+    | 'themeOchreDesc'
+    | 'themePlumDesc';
   bg: string;
   surface: string;
   accentFrom: string;
@@ -95,6 +103,51 @@ const THEMES: {
     surface: '#1A1918',
     accentFrom: '#E37E3F',
     accentTo: '#D16B30',
+  },
+  {
+    id: 'noir-cream',
+    name: 'Noir & Cream',
+    subtitleKey: 'themeNoirDesc',
+    bg: '#121212',
+    surface: '#1B1B1B',
+    accentFrom: '#D1CFC0',
+    accentTo: '#B8B2A1',
+  },
+  {
+    id: 'crimson-ash',
+    name: 'Crimson & Ash',
+    subtitleKey: 'themeCrimsonDesc',
+    bg: '#121011',
+    surface: '#1B1718',
+    accentFrom: '#D96B73',
+    accentTo: '#C4565F',
+  },
+  {
+    id: 'rose-espresso',
+    name: 'Rose & Espresso',
+    subtitleKey: 'themeRoseDesc',
+    bg: '#131010',
+    surface: '#1C1818',
+    accentFrom: '#D89194',
+    accentTo: '#C27A7E',
+  },
+  {
+    id: 'ochre-onyx',
+    name: 'Ochre & Onyx',
+    subtitleKey: 'themeOchreDesc',
+    bg: '#111110',
+    surface: '#1A1917',
+    accentFrom: '#DAB76A',
+    accentTo: '#C49F52',
+  },
+  {
+    id: 'plum-dusk',
+    name: 'Plum & Dusk',
+    subtitleKey: 'themePlumDesc',
+    bg: '#111014',
+    surface: '#19171E',
+    accentFrom: '#B096C9',
+    accentTo: '#987EB2',
   },
   {
     id: 'cyber-violet',
@@ -113,15 +166,6 @@ const THEMES: {
     surface: '#181C19',
     accentFrom: '#94B299',
     accentTo: '#7C9C82',
-  },
-  {
-    id: 'noir-cream',
-    name: 'Noir & Cream',
-    subtitleKey: 'themeNoirDesc',
-    bg: '#121212',
-    surface: '#1B1B1B',
-    accentFrom: '#D1CFC0',
-    accentTo: '#B8B2A1',
   },
 ];
 

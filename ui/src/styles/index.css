@@ -72,6 +72,74 @@
     --v-accent-contrast: #121212;
   }
 
+  [data-theme='crimson-ash'] {
+    color-scheme: dark;
+    --v-bg: #121011;
+    --v-surface: #1b1718;
+    --v-input-bg: #231e20;
+    --v-radial-top: #2c2123;
+    --v-accent-from: #d96b73;
+    --v-accent-to: #c4565f;
+    --v-accent-solid: #d96b73;
+    --v-accent-glow: rgba(217, 107, 115, 0.2);
+    --v-accent-soft: rgba(217, 107, 115, 0.14);
+    --v-accent-border: rgba(217, 107, 115, 0.45);
+    --v-text: #f5f1f2;
+    --v-muted: #a19597;
+    --v-accent-contrast: #121011;
+  }
+
+  [data-theme='rose-espresso'] {
+    color-scheme: dark;
+    --v-bg: #131010;
+    --v-surface: #1c1818;
+    --v-input-bg: #241f1f;
+    --v-radial-top: #2c2424;
+    --v-accent-from: #d89194;
+    --v-accent-to: #c27a7e;
+    --v-accent-solid: #d89194;
+    --v-accent-glow: rgba(216, 145, 148, 0.19);
+    --v-accent-soft: rgba(216, 145, 148, 0.13);
+    --v-accent-border: rgba(216, 145, 148, 0.43);
+    --v-text: #f6f2f1;
+    --v-muted: #a39796;
+    --v-accent-contrast: #131010;
+  }
+
+  [data-theme='ochre-onyx'] {
+    color-scheme: dark;
+    --v-bg: #111110;
+    --v-surface: #1a1917;
+    --v-input-bg: #22211d;
+    --v-radial-top: #2b2820;
+    --v-accent-from: #dab76a;
+    --v-accent-to: #c49f52;
+    --v-accent-solid: #dab76a;
+    --v-accent-glow: rgba(218, 183, 106, 0.19);
+    --v-accent-soft: rgba(218, 183, 106, 0.13);
+    --v-accent-border: rgba(218, 183, 106, 0.44);
+    --v-text: #f5f3ed;
+    --v-muted: #a19b8d;
+    --v-accent-contrast: #111110;
+  }
+
+  [data-theme='plum-dusk'] {
+    color-scheme: dark;
+    --v-bg: #111014;
+    --v-surface: #19171e;
+    --v-input-bg: #211f27;
+    --v-radial-top: #282430;
+    --v-accent-from: #b096c9;
+    --v-accent-to: #987eb2;
+    --v-accent-solid: #b096c9;
+    --v-accent-glow: rgba(176, 150, 201, 0.19);
+    --v-accent-soft: rgba(176, 150, 201, 0.13);
+    --v-accent-border: rgba(176, 150, 201, 0.43);
+    --v-text: #f3f1f6;
+    --v-muted: #9a94a3;
+    --v-accent-contrast: #111014;
+  }
+
   * {
     box-sizing: border-box;
   }

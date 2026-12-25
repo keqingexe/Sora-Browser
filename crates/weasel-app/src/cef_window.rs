@@ -5663,6 +5663,10 @@ fn theme_bg_color(theme: &str) -> u32 {
         "cyber-violet" => 0xFF101215,
         "emerald-gold" => 0xFF101311,
         "noir-cream" => 0xFF121212,
+        "crimson-ash" => 0xFF121011,
+        "rose-espresso" => 0xFF131010,
+        "ochre-onyx" => 0xFF111110,
+        "plum-dusk" => 0xFF111014,
         _ => 0xFF111111,
     }
 }
