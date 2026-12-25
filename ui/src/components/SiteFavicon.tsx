@@ -91,8 +91,9 @@ export const SiteFavicon: React.FC<SiteFaviconProps> = ({
     );
   }
 
+  const cleanTitle = title.trim().replace(/^www\./i, '');
   const cleanHost = host.replace(/^www\./, '');
-  const initial = (title.trim()[0] || cleanHost[0] || 'M').toUpperCase();
+  const initial = (cleanTitle[0] || cleanHost[0] || 'M').toUpperCase();
   if (fallbackClassName) {
     return <span className={`select-none ${fallbackClassName}`}>{initial}</span>;
   }

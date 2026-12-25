@@ -226,9 +226,31 @@ function playSoftWeaselChime(force = false) {
 }
 
 const PINNED_TABS_KEY = 'weasel.pinnedTabs.v1';
+const SESSION_TABS_KEY = 'weasel.sessionTabs.v1';
 const BOOKMARKS_KEY = 'weasel.bookmarks.v1';
 const BOOKMARK_FOLDERS_KEY = 'weasel.bookmarkFolders.v1';
 const DEFAULT_BOOKMARK_FOLDERS = ['Genel', 'Geliştirme', 'Koleksiyon'];
+const VALID_WORKSPACES: WorkspaceId[] = ['genel', 'gelistirme', 'medya'];
+
+function isIncognitoLaunch(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return new URLSearchParams(window.location.search).get('incognito') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function isSafeWorkspaceId(value: unknown): value is WorkspaceId {
+  return typeof value === 'string' && VALID_WORKSPACES.includes(value as WorkspaceId);
+}
+
+interface InitialSessionState {
+  tabs: BrowserTab[];
+  activeTabId: string;
+  activeWorkspace: WorkspaceId;
+  restored: boolean;
+}
 
 function loadInitialTabsWithPinned(): BrowserTab[] {
   if (typeof window === 'undefined') return INITIAL_TABS;
@@ -249,7 +271,7 @@ function loadInitialTabsWithPinned(): BrowserTab[] {
         estimatedRamMb: 64,
         isLoading: false,
         loadProgress: 100,
-        isSecure: p.url.startsWith('https://') || p.url.startsWith('weasel://') || p.url.startsWith('weasel://'),
+        isSecure: p.url.startsWith('https://') || p.url.startsWith('weasel://'),
         history: [p.url],
         historyIndex: 0,
       }));
@@ -257,6 +279,93 @@ function loadInitialTabsWithPinned(): BrowserTab[] {
   } catch {
     return INITIAL_TABS;
   }
+}
+
+function loadInitialSession(): InitialSessionState {
+  if (typeof window === 'undefined' || isIncognitoLaunch()) {
+    return {
+      tabs: INITIAL_TABS,
+      activeTabId: INITIAL_TABS[0].id,
+      activeWorkspace: 'genel',
+      restored: false,
+    };
+  }
+  try {
+    const raw = window.localStorage.getItem(SESSION_TABS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as {
+        activeTabId?: unknown;
+        activeWorkspace?: unknown;
+        tabs?: unknown;
+      };
+      if (parsed && Array.isArray(parsed.tabs) && parsed.tabs.length > 0) {
+        const seenIds = new Set<string>();
+        const restoredTabs: BrowserTab[] = [];
+        for (let i = 0; i < parsed.tabs.length; i += 1) {
+          const item = parsed.tabs[i] as Record<string, unknown>;
+          if (!item || typeof item.id !== 'string' || typeof item.url !== 'string') continue;
+          const url = item.url.trim();
+          if (!url) continue;
+          const id = seenIds.has(item.id) ? `${item.id}-${i}` : item.id;
+          seenIds.add(id);
+          const historyRaw = Array.isArray(item.history)
+            ? item.history.filter((h): h is string => typeof h === 'string' && h.length > 0)
+            : [];
+          const history = historyRaw.length > 0 ? historyRaw : [url];
+          const rawIdx = typeof item.historyIndex === 'number' ? item.historyIndex : history.length - 1;
+          const historyIndex = Math.min(Math.max(0, Math.floor(rawIdx)), history.length - 1);
+          const workspace: WorkspaceId = isSafeWorkspaceId(item.workspace) ? item.workspace : 'genel';
+          const title =
+            typeof item.title === 'string' && item.title.trim().length > 0 ? item.title : url;
+          restoredTabs.push({
+            id,
+            workspace,
+            title,
+            url,
+            pinned: Boolean(item.pinned),
+            lifecycle: 'background',
+            estimatedRamMb: 64,
+            isLoading: false,
+            loadProgress: 100,
+            isSecure:
+              url.startsWith('https://') ||
+              url.startsWith('weasel://') ||
+              url.startsWith('file://'),
+            history,
+            historyIndex,
+          });
+        }
+        if (restoredTabs.length > 0) {
+          const wantedActiveId =
+            typeof parsed.activeTabId === 'string' ? parsed.activeTabId : '';
+          const activeTab =
+            restoredTabs.find((t) => t.id === wantedActiveId) ?? restoredTabs[0];
+          const finalTabs = restoredTabs.map((t) =>
+            t.id === activeTab.id ? { ...t, lifecycle: 'active' as const } : t
+          );
+          return {
+            tabs: finalTabs,
+            activeTabId: activeTab.id,
+            activeWorkspace: isSafeWorkspaceId(parsed.activeWorkspace)
+              ? parsed.activeWorkspace
+              : activeTab.workspace,
+            restored: true,
+          };
+        }
+      }
+    }
+  } catch {
+    // Fall back to pinned tabs / default welcome tab
+  }
+
+  const fallbackTabs = loadInitialTabsWithPinned();
+  const hasRestoredPinned = fallbackTabs.some((t) => t.pinned);
+  return {
+    tabs: fallbackTabs,
+    activeTabId: INITIAL_TABS[0].id,
+    activeWorkspace: 'genel',
+    restored: hasRestoredPinned,
+  };
 }
 
 const LEGACY_DEFAULT_BOOKMARK_IDS = new Set(['bm-1', 'bm-2', 'bm-3', 'bm-4']);
@@ -306,9 +415,19 @@ function loadPersistedBookmarkFolders(): string[] {
 }
 
 export const App: React.FC = () => {
-  const [tabs, setTabs] = useState<BrowserTab[]>(loadInitialTabsWithPinned);
-  const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>('genel');
-  const [activeTabId, setActiveTabId] = useState<string>(INITIAL_TABS[0].id);
+  const initialSessionRef = useRef<InitialSessionState | null>(null);
+  if (initialSessionRef.current === null) {
+    initialSessionRef.current = loadInitialSession();
+  }
+  const didHydrateSessionTabsRef = useRef(false);
+  const lastSavedSessionJsonRef = useRef<string>('');
+  const [tabs, setTabs] = useState<BrowserTab[]>(() => initialSessionRef.current!.tabs);
+  const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>(
+    () => initialSessionRef.current!.activeWorkspace
+  );
+  const [activeTabId, setActiveTabId] = useState<string>(
+    () => initialSessionRef.current!.activeTabId
+  );
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(loadPersistedBookmarks);
   const [bookmarkFolders, setBookmarkFolders] = useState<string[]>(loadPersistedBookmarkFolders);
   const [downloads, setDownloads] = useState<DownloadEntry[]>([]);
@@ -460,17 +579,74 @@ export const App: React.FC = () => {
     };
   }, [mediaOpen, downloadsOpen, glanceState]);
 
-  // Persist pinned tabs across restarts
+  // Hydrate and load all restored tabs (including background tabs) in the native CEF engine on startup
   useEffect(() => {
+    if (didHydrateSessionTabsRef.current) return;
+    didHydrateSessionTabsRef.current = true;
+    const initial = initialSessionRef.current;
+    if (!initial || !initial.restored) return;
+    const inactiveTabs = initial.tabs.filter((t) => t.id !== initial.activeTabId);
+    const activeTabOnBoot = initial.tabs.find((t) => t.id === initial.activeTabId);
+    for (const tab of inactiveTabs) {
+      weaselIpc.send({
+        domain: 'tab',
+        payload: { action: 'create', tab_id: tab.id, url: tab.url, activate: false },
+      });
+    }
+    if (activeTabOnBoot) {
+      weaselIpc.send({
+        domain: 'tab',
+        payload: {
+          action: 'create',
+          tab_id: activeTabOnBoot.id,
+          url: activeTabOnBoot.url,
+          activate: true,
+        },
+      });
+    }
+  }, []);
+
+  // Persist pinned tabs and full open tab session across restarts
+  useEffect(() => {
+    if (isIncognitoLaunch()) return;
     try {
       const pinned = tabs
         .filter((t) => t.pinned)
         .map((t) => ({ id: t.id, title: t.title, url: t.url }));
       window.localStorage.setItem(PINNED_TABS_KEY, JSON.stringify(pinned));
+
+      const sessionPayload = JSON.stringify({
+        version: 1,
+        activeTabId,
+        activeWorkspace,
+        tabs: tabs.map((t) => {
+          const fullHistory =
+            Array.isArray(t.history) && t.history.length > 0 ? t.history : [t.url];
+          const trimStart = Math.max(0, fullHistory.length - 30);
+          const trimmedHistory = fullHistory.slice(trimStart);
+          const adjustedIdx = Math.min(
+            Math.max(0, (t.historyIndex ?? fullHistory.length - 1) - trimStart),
+            trimmedHistory.length - 1
+          );
+          return {
+            id: t.id,
+            workspace: t.workspace,
+            title: t.title,
+            url: t.url,
+            pinned: Boolean(t.pinned),
+            history: trimmedHistory,
+            historyIndex: adjustedIdx,
+          };
+        }),
+      });
+      if (sessionPayload !== lastSavedSessionJsonRef.current) {
+        lastSavedSessionJsonRef.current = sessionPayload;
+        window.localStorage.setItem(SESSION_TABS_KEY, sessionPayload);
+      }
     } catch {
       // Ignore storage errors
     }
-  }, [tabs]);
+  }, [tabs, activeTabId, activeWorkspace]);
 
   // Persist bookmarks & folders across restarts
   useEffect(() => {

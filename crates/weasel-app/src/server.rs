@@ -27,6 +27,7 @@ const SHARED_UI_STATE_KEYS: &[&str] = &[
     "weasel.bookmarks.v1",
     "weasel.bookmarkFolders.v1",
     "weasel.pinnedTabs.v1",
+    "weasel.sessionTabs.v1",
     "weasel.topSites.v1",
     "weasel.searchHistory.v1",
     "weasel.lang",
@@ -276,6 +277,7 @@ fn cef_ui_bridge_script(system_locale: &str) -> String {
       'weasel.bookmarks.v1',
       'weasel.bookmarkFolders.v1',
       'weasel.pinnedTabs.v1',
+      'weasel.sessionTabs.v1',
       'weasel.topSites.v1',
       'weasel.searchHistory.v1',
       'weasel.lang',
@@ -1309,6 +1311,184 @@ fn detect_favicon_mime(bytes: &[u8]) -> Option<&'static str> {
     None
 }
 
+fn fetch_favicon_bytes(url: &str) -> Option<(&'static str, Vec<u8>)> {
+    if !url.starts_with("https://") || is_ssrf_blocked_url(url) {
+        return None;
+    }
+    let out = std::process::Command::new("curl")
+        .args([
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--max-redirs",
+            "4",
+            "--max-filesize",
+            "524288",
+            "--max-time",
+            "5",
+            "-A",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36",
+            "--",
+            url,
+        ])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let mime = detect_favicon_mime(&out.stdout)?;
+    Some((mime, out.stdout))
+}
+
+fn fetch_html_head_snippet(url: &str, max_bytes: usize) -> Option<String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+
+    if !url.starts_with("https://") || is_ssrf_blocked_url(url) {
+        return None;
+    }
+    let mut child = Command::new("curl")
+        .args([
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--max-redirs",
+            "4",
+            "--max-time",
+            "5",
+            "-A",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36",
+            "-H",
+            "Accept: text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+            "--",
+            url,
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+
+    let mut buf = Vec::with_capacity(max_bytes.min(65536));
+    if let Some(mut stdout) = child.stdout.take() {
+        let _ = stdout.by_ref().take(max_bytes as u64).read_to_end(&mut buf);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+
+    if buf.is_empty() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+fn extract_html_attr(tag: &str, attr_name: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let needle = attr_name.as_bytes();
+    let mut i = 0;
+    while i + needle.len() < bytes.len() {
+        if bytes[i..].starts_with(needle) {
+            let prev_ok = i == 0 || bytes[i - 1].is_ascii_whitespace() || bytes[i - 1] == b'<';
+            let mut j = i + needle.len();
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if prev_ok && j < bytes.len() && bytes[j] == b'=' {
+                j += 1;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j >= bytes.len() {
+                    return None;
+                }
+                let raw = tag.as_bytes();
+                let value = if raw[j] == b'"' || raw[j] == b'\'' {
+                    let quote = raw[j];
+                    let start = j + 1;
+                    let end = raw[start..].iter().position(|&b| b == quote).map(|p| start + p)?;
+                    &tag[start..end]
+                } else {
+                    let start = j;
+                    let end = raw[start..]
+                        .iter()
+                        .position(|&b| b.is_ascii_whitespace() || b == b'>' || b == b'/')
+                        .map(|p| start + p)
+                        .unwrap_or(raw.len());
+                    &tag[start..end]
+                };
+                return Some(value.replace("&amp;", "&").trim().to_string());
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn extract_favicon_urls_from_html(html: &str, base_url: &str) -> Vec<String> {
+    let Ok(base) = url::Url::parse(base_url) else {
+        return Vec::new();
+    };
+    // Only scan up to </head> (or the first 128 KB) to stay fast.
+    let lower = html.to_ascii_lowercase();
+    let limit = lower
+        .find("</head>")
+        .map(|idx| idx + 7)
+        .unwrap_or_else(|| html.len().min(131_072));
+    let slice = &html[..limit.min(html.len())];
+    let slice_lower = &lower[..limit.min(lower.len())];
+
+    let mut ranked: Vec<(u8, String)> = Vec::new();
+    let mut pos = 0;
+    while let Some(rel_start) = slice_lower[pos..].find("<link") {
+        let start = pos + rel_start;
+        let after = start + 5;
+        if after < slice_lower.len() {
+            let next_b = slice_lower.as_bytes()[after];
+            if !next_b.is_ascii_whitespace() && next_b != b'>' && next_b != b'/' {
+                pos = after;
+                continue;
+            }
+        }
+        let Some(rel_end) = slice[start..].find('>') else {
+            break;
+        };
+        let tag = &slice[start..=start + rel_end];
+        pos = start + rel_end + 1;
+
+        let Some(rel_val) = extract_html_attr(tag, "rel") else {
+            continue;
+        };
+        let rel_lower = rel_val.to_ascii_lowercase();
+        let tokens: Vec<&str> = rel_lower.split_whitespace().collect();
+        let is_standard_icon = tokens.contains(&"icon");
+        let is_apple_icon = tokens.contains(&"apple-touch-icon")
+            || tokens.contains(&"apple-touch-icon-precomposed");
+        if !is_standard_icon && !is_apple_icon {
+            continue;
+        }
+        let Some(href) = extract_html_attr(tag, "href") else {
+            continue;
+        };
+        if href.is_empty() || href.starts_with("data:") {
+            continue;
+        }
+        let Ok(resolved) = base.join(&href) else {
+            continue;
+        };
+        if resolved.scheme() != "https" {
+            continue;
+        }
+        let url_str = resolved.to_string();
+        let rank = if is_standard_icon { 0 } else { 1 };
+        if !ranked.iter().any(|(_, u)| u == &url_str) {
+            ranked.push((rank, url_str));
+        }
+    }
+
+    ranked.sort_by_key(|(rank, _)| *rank);
+    ranked.into_iter().take(6).map(|(_, u)| u).collect()
+}
+
 fn fetch_or_load_favicon(host: &str) -> Option<(&'static str, Vec<u8>)> {
     use std::collections::HashMap;
     use std::time::{Duration, Instant, SystemTime};
@@ -1346,40 +1526,47 @@ fn fetch_or_load_favicon(host: &str) -> Option<(&'static str, Vec<u8>)> {
         }
     }
 
-    let mut candidates = vec![format!("https://{host}/favicon.ico")];
-    if !host.starts_with("www.") {
-        candidates.push(format!("https://www.{host}/favicon.ico"));
+    let save_and_return = |mime: &'static str, bytes: Vec<u8>| -> Option<(&'static str, Vec<u8>)> {
+        let _ = std::fs::create_dir_all(&cache_dir);
+        let _ = std::fs::write(&cache_file, &bytes);
+        Some((mime, bytes))
+    };
+
+    // 1. Fast direct `/favicon.ico` probe (handles the majority of sites in one request).
+    let direct_ico = format!("https://{host}/favicon.ico");
+    if let Some((mime, bytes)) = fetch_favicon_bytes(&direct_ico) {
+        return save_and_return(mime, bytes);
     }
 
-    for url in candidates {
-        if is_ssrf_blocked_url(&url) {
-            continue;
-        }
-        let out = std::process::Command::new("curl")
-            .args([
-                "-fsSL",
-                "--proto",
-                "=https",
-                "--max-redirs",
-                "4",
-                "--max-filesize",
-                "262144",
-                "--max-time",
-                "6",
-                "-A",
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36",
-                "--",
-                &url,
-            ])
-            .output();
-        if let Ok(o) = out {
-            if o.status.success() {
-                if let Some(mime) = detect_favicon_mime(&o.stdout) {
-                    let _ = std::fs::create_dir_all(&cache_dir);
-                    let _ = std::fs::write(&cache_file, &o.stdout);
-                    return Some((mime, o.stdout));
+    // 2. Discover icons declared via HTML `<link rel="icon" ...>` / `apple-touch-icon`
+    //    (handles sites like Instagram, Gemini, Google Search, Google Support).
+    let mut html_origins = vec![format!("https://{host}/")];
+    if !host.starts_with("www.") {
+        html_origins.push(format!("https://www.{host}/"));
+    }
+    for page_url in html_origins {
+        if let Some(html) = fetch_html_head_snippet(&page_url, 131_072) {
+            for icon_url in extract_favicon_urls_from_html(&html, &page_url) {
+                if let Some((mime, bytes)) = fetch_favicon_bytes(&icon_url) {
+                    return save_and_return(mime, bytes);
                 }
             }
+            break;
+        }
+    }
+
+    // 3. Common fallback icon paths when HTML didn't yield a usable icon.
+    let mut fallbacks = vec![
+        format!("https://{host}/favicon.png"),
+        format!("https://{host}/favicon.svg"),
+        format!("https://{host}/apple-touch-icon.png"),
+    ];
+    if !host.starts_with("www.") {
+        fallbacks.push(format!("https://www.{host}/favicon.ico"));
+    }
+    for url in fallbacks {
+        if let Some((mime, bytes)) = fetch_favicon_bytes(&url) {
+            return save_and_return(mime, bytes);
         }
     }
 
