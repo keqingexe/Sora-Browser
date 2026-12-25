@@ -5660,10 +5660,10 @@ fn theme_icon_png(_theme: &str) -> &'static [u8] {
 
 fn theme_bg_color(theme: &str) -> u32 {
     match theme {
-        "cyber-violet" => 0xFF090712,
-        "emerald-gold" => 0xFF07110E,
+        "cyber-violet" => 0xFF101215,
+        "emerald-gold" => 0xFF101311,
         "noir-cream" => 0xFF121212,
-        _ => 0xFF0B0C10,
+        _ => 0xFF111111,
     }
 }
 

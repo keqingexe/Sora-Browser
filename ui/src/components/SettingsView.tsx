@@ -89,30 +89,30 @@ const THEMES: {
 }[] = [
   {
     id: 'midnight-coral',
-    name: 'Midnight Ember & Electric Coral',
+    name: 'Weasel Amber',
     subtitleKey: 'themeMidnightDesc',
-    bg: '#0B0C10',
-    surface: '#131620',
-    accentFrom: '#FF5E5B',
-    accentTo: '#FF9966',
+    bg: '#111111',
+    surface: '#1A1918',
+    accentFrom: '#E37E3F',
+    accentTo: '#D16B30',
   },
   {
     id: 'cyber-violet',
-    name: 'Cyber Violet & Amethyst',
+    name: 'Slate & Mist',
     subtitleKey: 'themeVioletDesc',
-    bg: '#090712',
-    surface: '#130F24',
-    accentFrom: '#8B5CF6',
-    accentTo: '#EC4899',
+    bg: '#101215',
+    surface: '#181B20',
+    accentFrom: '#93ACC6',
+    accentTo: '#7C96B2',
   },
   {
     id: 'emerald-gold',
-    name: 'Emerald & Liquid Gold',
+    name: 'Moss & Stone',
     subtitleKey: 'themeEmeraldDesc',
-    bg: '#07110E',
-    surface: '#0E1E19',
-    accentFrom: '#10B981',
-    accentTo: '#F59E0B',
+    bg: '#101311',
+    surface: '#181C19',
+    accentFrom: '#94B299',
+    accentTo: '#7C9C82',
   },
   {
     id: 'noir-cream',
@@ -650,7 +650,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       style={{
                         background: `linear-gradient(135deg, ${tItem.accentFrom}, ${tItem.accentTo})`,
                       }}
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white"
+                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[var(--v-accent-contrast)]"
                     >
                       <Check className="h-3 w-3" />
                     </span>

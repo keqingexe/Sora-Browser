@@ -514,7 +514,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                     },
                   });
                 }}
-                className="weasel-accent-gradient rounded-md px-3 py-0.5 text-[10.5px] font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40"
+                className="weasel-accent-gradient rounded-md px-3 py-0.5 text-[10.5px] font-semibold shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40"
               >
                 {t('autofillBtn')}
               </button>
@@ -584,7 +584,7 @@ export const FloatingPopoverApp: React.FC<FloatingPopoverAppProps> = ({ kind: in
                 setPwSavedDone(true);
                 setTimeout(() => closeCurrent(), 350);
               }}
-              className="weasel-accent-gradient inline-flex items-center gap-1 rounded-md px-3 py-0.5 text-[10.5px] font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40"
+              className="weasel-accent-gradient inline-flex items-center gap-1 rounded-md px-3 py-0.5 text-[10.5px] font-semibold shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40"
             >
               {pwSavedDone ? (
                 <>
