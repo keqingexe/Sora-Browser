@@ -53,7 +53,7 @@ export const TopTabBar: React.FC<TopTabBarProps> = ({
         if ((e.target as HTMLElement).closest('.weasel-no-drag')) return;
         onToggleMaximize();
       }}
-      className="weasel-drag-region relative z-30 flex h-[44px] w-full shrink-0 items-center bg-[var(--v-bg)] px-2"
+      className="weasel-drag-region relative z-30 flex h-[44px] w-full shrink-0 items-center bg-transparent px-2"
     >
       {/* Far Left: Theme-Aware Weasel Icon */}
       <div className="weasel-no-drag mr-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg">

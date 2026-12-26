@@ -1740,7 +1740,7 @@ export const App: React.FC = () => {
     new URLSearchParams(window.location.search).get('incognito') === '1';
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--v-bg)] text-[var(--v-text)]">
+    <div className="weasel-chrome-bg flex h-screen w-screen flex-col overflow-hidden text-[var(--v-text)]">
       {/* Top Window Titlebar / Drag Bar (Firefox-style grab handle + OS window controls) */}
       <header
         onMouseDown={(e) => {
@@ -1753,7 +1753,7 @@ export const App: React.FC = () => {
           setWindowState((s) => ({ ...s, isMaximized: !s.isMaximized }));
           weaselIpc.send({ domain: 'window', payload: { action: 'toggleMaximize' } });
         }}
-        className="weasel-drag-region group relative z-30 flex h-[38px] w-full shrink-0 select-none items-center justify-between border-b border-white/[0.08] bg-[var(--v-surface)]/95 px-2 shadow-[0_1px_0_rgba(255,255,255,0.03)]"
+        className="weasel-drag-region group relative z-30 flex h-[38px] w-full shrink-0 select-none items-center justify-between border-b border-white/[0.06] bg-[var(--v-surface)]/45 px-2 backdrop-blur-md transition-colors duration-300"
       >
         {/* Left: Sidebar Toggle, New Window Button & Brand (brand itself remains draggable) */}
         <div className="flex shrink-0 items-center gap-1.5">

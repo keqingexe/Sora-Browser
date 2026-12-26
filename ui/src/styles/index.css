@@ -6,53 +6,59 @@
   :root,
   [data-theme='midnight-coral'] {
     color-scheme: dark;
-    --v-bg: #111111;
-    --v-surface: #1a1918;
-    --v-input-bg: #22201e;
-    --v-radial-top: #2a231d;
-    --v-accent-from: #e37e3f;
-    --v-accent-to: #d16b30;
-    --v-accent-solid: #e37e3f;
-    --v-accent-glow: rgba(227, 126, 63, 0.2);
-    --v-accent-soft: rgba(227, 126, 63, 0.14);
-    --v-accent-border: rgba(227, 126, 63, 0.45);
-    --v-text: #f5f2ee;
-    --v-muted: #9e9790;
-    --v-accent-contrast: #111111;
+    --v-bg: #1b1512;
+    --v-surface: #241c18;
+    --v-input-bg: #2c221d;
+    --v-radial-top: #3d2b20;
+    --v-chrome-wash: rgba(235, 160, 110, 0.14);
+    --v-chrome-wash-2: rgba(196, 114, 68, 0.08);
+    --v-accent-from: #eba06e;
+    --v-accent-to: #dc844f;
+    --v-accent-solid: #eba06e;
+    --v-accent-glow: rgba(235, 160, 110, 0.18);
+    --v-accent-soft: rgba(235, 160, 110, 0.13);
+    --v-accent-border: rgba(235, 160, 110, 0.38);
+    --v-text: #f8f3ee;
+    --v-muted: #b5a599;
+    --v-accent-contrast: #1b1512;
   }
 
   [data-theme='cyber-violet'] {
     color-scheme: dark;
-    --v-bg: #101215;
-    --v-surface: #181b20;
-    --v-input-bg: #1f2329;
-    --v-radial-top: #242a33;
-    --v-accent-from: #93acc6;
-    --v-accent-to: #7c96b2;
-    --v-accent-solid: #93acc6;
-    --v-accent-glow: rgba(147, 172, 198, 0.18);
-    --v-accent-soft: rgba(147, 172, 198, 0.13);
-    --v-accent-border: rgba(147, 172, 198, 0.42);
-    --v-text: #f1f4f8;
-    --v-muted: #8f99a6;
-    --v-accent-contrast: #101215;
+    --v-bg: #141920;
+    --v-surface: #1c232d;
+    --v-input-bg: #232b37;
+    --v-radial-top: #2b384a;
+    --v-chrome-wash: rgba(172, 196, 220, 0.15);
+    --v-chrome-wash-2: rgba(118, 152, 188, 0.08);
+    --v-accent-from: #acc4dc;
+    --v-accent-to: #92aecb;
+    --v-accent-solid: #acc4dc;
+    --v-accent-glow: rgba(172, 196, 220, 0.17);
+    --v-accent-soft: rgba(172, 196, 220, 0.12);
+    --v-accent-border: rgba(172, 196, 220, 0.36);
+    --v-text: #f2f6fa;
+    --v-muted: #9eabba;
+    --v-accent-contrast: #141920;
   }
 
   [data-theme='emerald-gold'] {
     color-scheme: dark;
-    --v-bg: #101311;
-    --v-surface: #181c19;
-    --v-input-bg: #1f2420;
-    --v-radial-top: #242b26;
-    --v-accent-from: #94b299;
-    --v-accent-to: #7c9c82;
-    --v-accent-solid: #94b299;
-    --v-accent-glow: rgba(148, 178, 153, 0.18);
-    --v-accent-soft: rgba(148, 178, 153, 0.13);
-    --v-accent-border: rgba(148, 178, 153, 0.42);
-    --v-text: #f1f5f2;
-    --v-muted: #8f9c92;
-    --v-accent-contrast: #101311;
+    --v-bg: #141a16;
+    --v-surface: #1c241f;
+    --v-input-bg: #232d27;
+    --v-radial-top: #293b31;
+    --v-chrome-wash: rgba(173, 201, 179, 0.15);
+    --v-chrome-wash-2: rgba(120, 160, 130, 0.08);
+    --v-accent-from: #adc9b3;
+    --v-accent-to: #92b399;
+    --v-accent-solid: #adc9b3;
+    --v-accent-glow: rgba(173, 201, 179, 0.17);
+    --v-accent-soft: rgba(173, 201, 179, 0.12);
+    --v-accent-border: rgba(173, 201, 179, 0.36);
+    --v-text: #f2f7f3;
+    --v-muted: #9eb0a2;
+    --v-accent-contrast: #141a16;
   }
 
   [data-theme='noir-cream'] {
@@ -61,12 +67,14 @@
     --v-surface: #1b1b1b;
     --v-input-bg: #22211f;
     --v-radial-top: #2b2824;
+    --v-chrome-wash: rgba(209, 207, 192, 0.06);
+    --v-chrome-wash-2: rgba(184, 178, 161, 0.03);
     --v-accent-from: #d1cfc0;
     --v-accent-to: #b8b2a1;
     --v-accent-solid: #d1cfc0;
-    --v-accent-glow: rgba(209, 207, 192, 0.2);
-    --v-accent-soft: rgba(209, 207, 192, 0.14);
-    --v-accent-border: rgba(209, 207, 192, 0.45);
+    --v-accent-glow: rgba(209, 207, 192, 0.18);
+    --v-accent-soft: rgba(209, 207, 192, 0.13);
+    --v-accent-border: rgba(209, 207, 192, 0.4);
     --v-text: #f5f3ea;
     --v-muted: #a39f93;
     --v-accent-contrast: #121212;
@@ -74,70 +82,78 @@
 
   [data-theme='crimson-ash'] {
     color-scheme: dark;
-    --v-bg: #121011;
-    --v-surface: #1b1718;
-    --v-input-bg: #231e20;
-    --v-radial-top: #2c2123;
-    --v-accent-from: #d96b73;
-    --v-accent-to: #c4565f;
-    --v-accent-solid: #d96b73;
-    --v-accent-glow: rgba(217, 107, 115, 0.2);
-    --v-accent-soft: rgba(217, 107, 115, 0.14);
-    --v-accent-border: rgba(217, 107, 115, 0.45);
-    --v-text: #f5f1f2;
-    --v-muted: #a19597;
-    --v-accent-contrast: #121011;
+    --v-bg: #1c1315;
+    --v-surface: #261a1d;
+    --v-input-bg: #2f2024;
+    --v-radial-top: #3f242a;
+    --v-chrome-wash: rgba(228, 140, 149, 0.14);
+    --v-chrome-wash-2: rgba(176, 86, 98, 0.08);
+    --v-accent-from: #e48c95;
+    --v-accent-to: #d1727c;
+    --v-accent-solid: #e48c95;
+    --v-accent-glow: rgba(228, 140, 149, 0.18);
+    --v-accent-soft: rgba(228, 140, 149, 0.13);
+    --v-accent-border: rgba(228, 140, 149, 0.38);
+    --v-text: #f9f2f3;
+    --v-muted: #b8a2a6;
+    --v-accent-contrast: #1c1315;
   }
 
   [data-theme='rose-espresso'] {
     color-scheme: dark;
-    --v-bg: #131010;
-    --v-surface: #1c1818;
-    --v-input-bg: #241f1f;
-    --v-radial-top: #2c2424;
-    --v-accent-from: #d89194;
-    --v-accent-to: #c27a7e;
-    --v-accent-solid: #d89194;
-    --v-accent-glow: rgba(216, 145, 148, 0.19);
-    --v-accent-soft: rgba(216, 145, 148, 0.13);
-    --v-accent-border: rgba(216, 145, 148, 0.43);
-    --v-text: #f6f2f1;
-    --v-muted: #a39796;
-    --v-accent-contrast: #131010;
+    --v-bg: #1e1617;
+    --v-surface: #281e1f;
+    --v-input-bg: #312527;
+    --v-radial-top: #422d30;
+    --v-chrome-wash: rgba(232, 173, 178, 0.15);
+    --v-chrome-wash-2: rgba(194, 128, 134, 0.08);
+    --v-accent-from: #e8adb2;
+    --v-accent-to: #d6959b;
+    --v-accent-solid: #e8adb2;
+    --v-accent-glow: rgba(232, 173, 178, 0.17);
+    --v-accent-soft: rgba(232, 173, 178, 0.12);
+    --v-accent-border: rgba(232, 173, 178, 0.37);
+    --v-text: #faf4f4;
+    --v-muted: #bba7a9;
+    --v-accent-contrast: #1e1617;
   }
 
   [data-theme='ochre-onyx'] {
     color-scheme: dark;
-    --v-bg: #111110;
-    --v-surface: #1a1917;
-    --v-input-bg: #22211d;
-    --v-radial-top: #2b2820;
-    --v-accent-from: #dab76a;
-    --v-accent-to: #c49f52;
-    --v-accent-solid: #dab76a;
-    --v-accent-glow: rgba(218, 183, 106, 0.19);
-    --v-accent-soft: rgba(218, 183, 106, 0.13);
-    --v-accent-border: rgba(218, 183, 106, 0.44);
-    --v-text: #f5f3ed;
-    --v-muted: #a19b8d;
-    --v-accent-contrast: #111110;
+    --v-bg: #1a1813;
+    --v-surface: #232019;
+    --v-input-bg: #2b271f;
+    --v-radial-top: #3b3424;
+    --v-chrome-wash: rgba(230, 200, 130, 0.14);
+    --v-chrome-wash-2: rgba(186, 152, 84, 0.08);
+    --v-accent-from: #e6c882;
+    --v-accent-to: #d4b166;
+    --v-accent-solid: #e6c882;
+    --v-accent-glow: rgba(230, 200, 130, 0.17);
+    --v-accent-soft: rgba(230, 200, 130, 0.12);
+    --v-accent-border: rgba(230, 200, 130, 0.37);
+    --v-text: #f8f5ee;
+    --v-muted: #b5ad9b;
+    --v-accent-contrast: #1a1813;
   }
 
   [data-theme='plum-dusk'] {
     color-scheme: dark;
-    --v-bg: #111014;
-    --v-surface: #19171e;
-    --v-input-bg: #211f27;
-    --v-radial-top: #282430;
-    --v-accent-from: #b096c9;
-    --v-accent-to: #987eb2;
-    --v-accent-solid: #b096c9;
-    --v-accent-glow: rgba(176, 150, 201, 0.19);
-    --v-accent-soft: rgba(176, 150, 201, 0.13);
-    --v-accent-border: rgba(176, 150, 201, 0.43);
-    --v-text: #f3f1f6;
-    --v-muted: #9a94a3;
-    --v-accent-contrast: #111014;
+    --v-bg: #18151e;
+    --v-surface: #211d29;
+    --v-input-bg: #292433;
+    --v-radial-top: #362d47;
+    --v-chrome-wash: rgba(199, 177, 222, 0.15);
+    --v-chrome-wash-2: rgba(148, 122, 186, 0.08);
+    --v-accent-from: #c7b1de;
+    --v-accent-to: #b097cb;
+    --v-accent-solid: #c7b1de;
+    --v-accent-glow: rgba(199, 177, 222, 0.17);
+    --v-accent-soft: rgba(199, 177, 222, 0.12);
+    --v-accent-border: rgba(199, 177, 222, 0.37);
+    --v-text: #f5f2f9;
+    --v-muted: #aba3b8;
+    --v-accent-contrast: #18151e;
   }
 
   * {
@@ -158,16 +174,28 @@
     font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
     user-select: none;
     -webkit-font-smoothing: antialiased;
+    transition: background-color 0.35s ease, color 0.25s ease;
   }
 }
 
+.weasel-chrome-bg {
+  background:
+    radial-gradient(65% 55% at 0% 0%, var(--v-chrome-wash) 0%, transparent 72%),
+    radial-gradient(55% 65% at 100% 100%, var(--v-chrome-wash-2) 0%, transparent 70%),
+    var(--v-bg);
+  transition: background-color 0.35s ease, color 0.25s ease;
+}
+
 .weasel-radial-bg {
-  background: radial-gradient(
-    ellipse at top,
-    var(--v-radial-top) 0%,
-    var(--v-surface) 45%,
-    var(--v-bg) 100%
-  );
+  background:
+    radial-gradient(85% 60% at 50% 0%, var(--v-chrome-wash) 0%, transparent 65%),
+    radial-gradient(
+      ellipse at top,
+      var(--v-radial-top) 0%,
+      var(--v-surface) 52%,
+      var(--v-bg) 100%
+    );
+  transition: background-color 0.35s ease;
 }
 
 .weasel-accent-gradient {

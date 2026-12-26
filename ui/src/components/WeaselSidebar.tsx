@@ -204,7 +204,7 @@ export const WeaselSidebar: React.FC<WeaselSidebarProps> = ({
     <motion.aside
       animate={{ width: collapsed ? 56 : 230 }}
       transition={{ type: 'spring', stiffness: 360, damping: 34 }}
-      className="flex min-h-0 self-stretch shrink-0 flex-col bg-[var(--v-bg)] text-[var(--v-text)] overflow-hidden"
+      className="flex min-h-0 self-stretch shrink-0 flex-col bg-transparent text-[var(--v-text)] overflow-hidden"
     >
       {/* Top: Back / Forward / Reload + Compact URL/Search Pill */}
       <div className="shrink-0 space-y-2 pb-2.5">
