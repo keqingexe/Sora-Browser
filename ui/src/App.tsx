@@ -135,10 +135,12 @@ function normalizeNavigationInput(
   }
 
   if (trimmed.startsWith('view-source:')) {
+    const inner = trimmed.slice('view-source:'.length);
+    const display = inner.replace(/^https?:\/\//i, '');
     return {
       url: trimmed,
-      title: `Kaynak · ${trimmed.replace(/^view-source:/, '')}`,
-      isSecure: true,
+      title: `Kaynak · ${display || inner}`,
+      isSecure: /^https:\/\//i.test(inner) || /^file:\/\//i.test(inner),
       kind: 'url',
       rawQuery: trimmed,
     };
@@ -330,7 +332,9 @@ function loadInitialSession(): InitialSessionState {
             isSecure:
               url.startsWith('https://') ||
               url.startsWith('weasel://') ||
-              url.startsWith('file://'),
+              url.startsWith('file://') ||
+              url.startsWith('view-source:https://') ||
+              url.startsWith('view-source:file://'),
             history,
             historyIndex,
           });
@@ -668,7 +672,9 @@ export const App: React.FC = () => {
     const onZoomKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       const isWeb =
-        activeTab.url.startsWith('http://') || activeTab.url.startsWith('https://');
+        activeTab.url.startsWith('http://') ||
+        activeTab.url.startsWith('https://') ||
+        activeTab.url.startsWith('view-source:');
       if (!isWeb) return;
       if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
         e.preventDefault();
@@ -840,35 +846,49 @@ export const App: React.FC = () => {
   useEffect(() => {
     return weaselIpc.onHistoryVisit((record) => {
       if (!record?.url) return;
-      if (!record.url.startsWith('http://') && !record.url.startsWith('https://')) return;
-      try {
-        const parsed = new URL(record.url);
-        const h = parsed.hostname.toLowerCase();
-        const searchQuery =
-          (h.includes('google.') ||
-            h.includes('duckduckgo.') ||
-            h.includes('search.brave.') ||
-            h.includes('bing.')) &&
-          parsed.searchParams.get('q')
-            ? parsed.searchParams.get('q')!.trim()
-            : '';
-        if (searchQuery) {
-          addHistoryEntry(searchQuery, searchQuery, 'search');
-        }
-      } catch {
-        // Ignore malformed URL
+      const isViewSource = record.url.startsWith('view-source:');
+      if (!isViewSource && !record.url.startsWith('http://') && !record.url.startsWith('https://')) {
+        return;
       }
-      addHistoryEntry(record.url, record.title, 'url');
-      recordVisit(record.url, record.title);
+      if (!isViewSource) {
+        try {
+          const parsed = new URL(record.url);
+          const h = parsed.hostname.toLowerCase();
+          const searchQuery =
+            (h.includes('google.') ||
+              h.includes('duckduckgo.') ||
+              h.includes('search.brave.') ||
+              h.includes('bing.')) &&
+            parsed.searchParams.get('q')
+              ? parsed.searchParams.get('q')!.trim()
+              : '';
+          if (searchQuery) {
+            addHistoryEntry(searchQuery, searchQuery, 'search');
+          }
+        } catch {
+          // Ignore malformed URL
+        }
+        addHistoryEntry(record.url, record.title, 'url');
+        recordVisit(record.url, record.title);
+      }
       setTabs((prev) =>
         prev.map((t) => {
           if (t.id !== record.tabId) return t;
-          if (!t.url.startsWith('http://') && !t.url.startsWith('https://')) return t;
+          if (
+            !t.url.startsWith('http://') &&
+            !t.url.startsWith('https://') &&
+            !t.url.startsWith('view-source:')
+          ) {
+            return t;
+          }
           return {
             ...t,
             url: record.url,
             title: record.title || t.title,
-            isSecure: record.url.startsWith('https://'),
+            isSecure:
+              record.url.startsWith('https://') ||
+              record.url.startsWith('view-source:https://') ||
+              record.url.startsWith('view-source:file://'),
           };
         })
       );
@@ -1165,16 +1185,18 @@ export const App: React.FC = () => {
         payload: { action: 'create', tab_id: id, url: normalized.url, activate: true },
       });
       if (normalized.url !== 'weasel://newtab') {
-        if (normalized.kind === 'search') {
-          addHistoryEntry(normalized.rawQuery, normalized.rawQuery, 'search');
-        } else if (normalized.kind === 'url') {
-          addHistoryEntry(normalized.url, normalized.title, 'url');
-          recordVisit(normalized.url, normalized.title);
+        if (!normalized.url.startsWith('view-source:')) {
+          if (normalized.kind === 'search') {
+            addHistoryEntry(normalized.rawQuery, normalized.rawQuery, 'search');
+          } else if (normalized.kind === 'url') {
+            addHistoryEntry(normalized.url, normalized.title, 'url');
+            recordVisit(normalized.url, normalized.title);
+          }
+          weaselIpc.send({
+            domain: 'history',
+            payload: { action: 'recordVisit', url: normalized.url, title: normalized.title },
+          });
         }
-        weaselIpc.send({
-          domain: 'history',
-          payload: { action: 'recordVisit', url: normalized.url, title: normalized.title },
-        });
         triggerLoadingAnimation(id);
       }
     },
@@ -1439,7 +1461,10 @@ export const App: React.FC = () => {
   );
 
   const handleBack = useCallback(() => {
-    const isWeb = activeTab.url.startsWith('http://') || activeTab.url.startsWith('https://');
+    const isWeb =
+      activeTab.url.startsWith('http://') ||
+      activeTab.url.startsWith('https://') ||
+      activeTab.url.startsWith('view-source:');
     if (isWeb && activeTab.canGoBack) {
       weaselIpc.send({ domain: 'tab', payload: { action: 'goBack', tab_id: activeTab.id } });
       triggerLoadingAnimation(activeTab.id);
@@ -1463,7 +1488,10 @@ export const App: React.FC = () => {
   }, [activeTab, triggerLoadingAnimation]);
 
   const handleForward = useCallback(() => {
-    const isWeb = activeTab.url.startsWith('http://') || activeTab.url.startsWith('https://');
+    const isWeb =
+      activeTab.url.startsWith('http://') ||
+      activeTab.url.startsWith('https://') ||
+      activeTab.url.startsWith('view-source:');
     if (isWeb && activeTab.canGoForward) {
       weaselIpc.send({ domain: 'tab', payload: { action: 'goForward', tab_id: activeTab.id } });
       triggerLoadingAnimation(activeTab.id);
@@ -1650,10 +1678,19 @@ export const App: React.FC = () => {
         }
       } else if (key === 'p') {
         e.preventDefault();
-        if (activeTab.url.startsWith('http://') || activeTab.url.startsWith('https://')) {
+        if (
+          activeTab.url.startsWith('http://') ||
+          activeTab.url.startsWith('https://') ||
+          activeTab.url.startsWith('view-source:')
+        ) {
           weaselIpc.send({ domain: 'tab', payload: { action: 'print', tab_id: activeTab.id } });
         } else {
           window.print();
+        }
+      } else if (key === 'u' && !e.shiftKey && !e.altKey) {
+        if (activeTab.url.startsWith('http://') || activeTab.url.startsWith('https://')) {
+          e.preventDefault();
+          handleNewTab(`view-source:${activeTab.url}`);
         }
       }
     };
@@ -1675,7 +1712,7 @@ export const App: React.FC = () => {
       window.removeEventListener('weasel-open-task-manager', onOpenTm);
       window.removeEventListener('weasel-bookmarks-imported', onBookmarksImported);
     };
-  }, [activeTab.id, handleNewTab, handleSaveBookmark]);
+  }, [activeTab.id, activeTab.url, handleNewTab, handleSaveBookmark]);
 
   // Sync persisted paused shield hosts to CEF on mount
   useEffect(() => {

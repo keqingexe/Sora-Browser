@@ -603,6 +603,21 @@ fn is_external_web_url(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://")
 }
 
+fn is_view_source_url(url: &str) -> bool {
+    let Some(inner) = url.strip_prefix("view-source:") else {
+        return false;
+    };
+    !inner.is_empty()
+        && (inner.starts_with("http://")
+            || inner.starts_with("https://")
+            || inner.starts_with("file://")
+            || inner.starts_with("data:"))
+}
+
+fn is_cef_navigable_url(url: &str) -> bool {
+    is_external_web_url(url) || is_view_source_url(url)
+}
+
 fn is_pdf_url(url: &str) -> bool {
     let base = url.split(['?', '#']).next().unwrap_or(url).to_lowercase();
     if base.ends_with(".pdf")
@@ -793,7 +808,7 @@ fn sync_cef_layout_and_tabs() {
         let active_is_external = st
             .tab_urls
             .get(&st.active_tab_id)
-            .map(|u| is_external_web_url(u) && !is_pdf_url(u))
+            .map(|u| (is_external_web_url(u) && !is_pdf_url(u)) || is_view_source_url(u))
             .unwrap_or(false);
         let should_show_content =
             active_is_external && !st.overlay_focused && st.glance_url.is_none();
@@ -1966,7 +1981,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                         st.active_tab_id = id.clone();
                     }
                 });
-                if is_external_web_url(&url) {
+                if is_cef_navigable_url(&url) {
                     ensure_tab_browser_view(&id, &url);
                 }
                 sync_cef_layout_and_tabs();
@@ -1978,7 +1993,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     st.tab_urls.insert(tab_id.clone(), url.clone());
                     st.tab_last_active.insert(tab_id.clone(), Instant::now());
                 });
-                if is_external_web_url(&url) {
+                if is_cef_navigable_url(&url) {
                     ensure_tab_browser_view(&tab_id, &url);
                 }
                 sync_cef_layout_and_tabs();
@@ -1995,11 +2010,11 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     st.tab_last_active.insert(tab_id.clone(), Instant::now());
                     if let Some(u) = url {
                         st.tab_urls.insert(tab_id.clone(), u.clone());
-                        if is_external_web_url(&u) && !st.tab_views.contains_key(&tab_id) {
+                        if is_cef_navigable_url(&u) && !st.tab_views.contains_key(&tab_id) {
                             need_load = Some(u);
                         }
                     } else if let Some(existing_u) = st.tab_urls.get(&tab_id).cloned() {
-                        if is_external_web_url(&existing_u) && !st.tab_views.contains_key(&tab_id) {
+                        if is_cef_navigable_url(&existing_u) && !st.tab_views.contains_key(&tab_id) {
                             need_load = Some(existing_u);
                         }
                     }
@@ -2169,7 +2184,7 @@ fn handle_cef_ipc_on_ui(cmd: IpcCommand) {
                     }
                 });
                 if let Some(u) = url_opt {
-                    if is_external_web_url(&u) {
+                    if is_cef_navigable_url(&u) {
                         ensure_tab_browser_view(&tab_id, &u);
                     }
                 }
@@ -4192,7 +4207,7 @@ wrap_display_handler! {
                 return;
             };
             let url_str = url_cef.to_string();
-            if !is_external_web_url(&url_str) {
+            if !is_cef_navigable_url(&url_str) {
                 return;
             }
             CEF_STATE.with(|cell| {
@@ -4200,7 +4215,15 @@ wrap_display_handler! {
                     st.tab_urls.insert(self.tab_id.clone(), url_str.clone());
                 }
             });
-            let fallback_title = extract_origin_host(&url_str);
+            let fallback_title = if let Some(inner) = url_str.strip_prefix("view-source:") {
+                let display = inner
+                    .strip_prefix("https://")
+                    .or_else(|| inner.strip_prefix("http://"))
+                    .unwrap_or(inner);
+                format!("Kaynak · {display}")
+            } else {
+                extract_origin_host(&url_str)
+            };
             emit_cef_ui_event(
                 "history",
                 json!({
@@ -4226,7 +4249,7 @@ wrap_display_handler! {
             let url_str = browser
                 .and_then(|b| b.main_frame())
                 .map(|f| CefString::from(&f.url()).to_string())
-                .filter(|u| is_external_web_url(u))
+                .filter(|u| is_cef_navigable_url(u))
                 .or_else(|| {
                     CEF_STATE.with(|cell| {
                         cell.try_borrow()
@@ -4235,17 +4258,29 @@ wrap_display_handler! {
                     })
                 })
                 .unwrap_or_default();
-            if !is_external_web_url(&url_str) {
+            if !is_cef_navigable_url(&url_str) {
                 return;
             }
+            let emitted_title = if let Some(inner) = url_str.strip_prefix("view-source:") {
+                let display = inner
+                    .strip_prefix("https://")
+                    .or_else(|| inner.strip_prefix("http://"))
+                    .unwrap_or(inner);
+                format!("Kaynak · {display}")
+            } else {
+                title_str.clone()
+            };
             emit_cef_ui_event(
                 "history",
                 json!({
                     "tabId": self.tab_id,
                     "url": url_str,
-                    "title": title_str
+                    "title": emitted_title
                 }),
             );
+            if is_view_source_url(&url_str) {
+                return;
+            }
 
             // Detect real-time unread message badges in page title (e.g. "(1) Instagram", "(2) WhatsApp")
             let (unread, clean_title) = parse_title_unread_count(&title_str);
@@ -5159,6 +5194,7 @@ const CMD_SEARCH_SELECTION: i32 = 26506;
 const CMD_COPY_PAGE_URL: i32 = 26507;
 const CMD_INSPECT_ELEMENT: i32 = 26508;
 const CMD_OPEN_LINK_GLANCE: i32 = 26509;
+const CMD_VIEW_PAGE_SOURCE: i32 = 26510;
 
 fn percent_encode_query(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len() * 2);
@@ -5261,7 +5297,7 @@ wrap_life_span_handler! {
             {
                 return 0;
             }
-            if is_external_web_url(&url) {
+            if is_cef_navigable_url(&url) {
                 emit_cef_ui_event(
                     "ui",
                     json!({
@@ -5408,10 +5444,13 @@ wrap_context_menu_handler! {
             model.set_enabled(id_fwd, if can_fwd { 1 } else { 0 });
             add(sys::cef_menu_id_t::MENU_ID_RELOAD as i32, "Yenile");
 
+            let page_url = CefString::from(&params.page_url()).to_string();
             model.add_separator();
             add(CMD_COPY_PAGE_URL, "Sayfa adresini kopyala");
             add(sys::cef_menu_id_t::MENU_ID_PRINT as i32, "Yazdır...");
-            add(sys::cef_menu_id_t::MENU_ID_VIEW_SOURCE as i32, "Sayfa kaynağını görüntüle");
+            if !page_url.is_empty() && !is_view_source_url(&page_url) {
+                add(CMD_VIEW_PAGE_SOURCE, "Sayfa kaynağını görüntüle");
+            }
             add(CMD_INSPECT_ELEMENT, "İncele");
         }
 
@@ -5429,7 +5468,7 @@ wrap_context_menu_handler! {
             match command_id {
                 CMD_OPEN_LINK_NEW_TAB => {
                     let url = CefString::from(&params.link_url()).to_string();
-                    if is_external_web_url(&url) {
+                    if is_cef_navigable_url(&url) {
                         emit_cef_ui_event(
                             "ui",
                             json!({ "type": "open-url-new-tab", "url": url }),
@@ -5492,6 +5531,24 @@ wrap_context_menu_handler! {
                 CMD_COPY_PAGE_URL => {
                     let url = CefString::from(&params.page_url()).to_string();
                     std::thread::spawn(move || default_browser::copy_text_to_clipboard(&url));
+                    1
+                }
+                id if id == CMD_VIEW_PAGE_SOURCE
+                    || id == sys::cef_menu_id_t::MENU_ID_VIEW_SOURCE as i32 =>
+                {
+                    let mut page_url = CefString::from(&params.page_url()).to_string();
+                    if page_url.is_empty() {
+                        if let Some(frame) = browser.and_then(|b| b.main_frame()) {
+                            page_url = CefString::from(&frame.url()).to_string();
+                        }
+                    }
+                    if !page_url.is_empty() && !is_view_source_url(&page_url) {
+                        let view_source_url = format!("view-source:{page_url}");
+                        emit_cef_ui_event(
+                            "ui",
+                            json!({ "type": "open-url-new-tab", "url": view_source_url }),
+                        );
+                    }
                     1
                 }
                 CMD_INSPECT_ELEMENT => {
@@ -5583,7 +5640,7 @@ wrap_request_handler! {
             _user_gesture: i32,
         ) -> i32 {
             let url = target_url.map(|s| s.to_string()).unwrap_or_default();
-            if is_external_web_url(&url) && target_disposition != WindowOpenDisposition::CURRENT_TAB {
+            if is_cef_navigable_url(&url) && target_disposition != WindowOpenDisposition::CURRENT_TAB {
                 emit_cef_ui_event(
                     "ui",
                     json!({
@@ -5615,6 +5672,54 @@ wrap_request_handler! {
     }
 }
 
+#[cfg(target_os = "linux")]
+type CefOsKeyEvent = sys::XEvent;
+#[cfg(target_os = "windows")]
+type CefOsKeyEvent = sys::MSG;
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+wrap_keyboard_handler! {
+    struct WeaselTabKeyboardHandler;
+
+    impl KeyboardHandler {
+        fn on_pre_key_event(
+            &self,
+            browser: Option<&mut Browser>,
+            event: Option<&KeyEvent>,
+            _os_event: Option<&mut CefOsKeyEvent>,
+            _is_keyboard_shortcut: Option<&mut std::os::raw::c_int>,
+        ) -> i32 {
+            let Some(ev) = event else {
+                return 0;
+            };
+            if ev.type_ != KeyEventType::RAWKEYDOWN && ev.type_ != KeyEventType::KEYDOWN {
+                return 0;
+            }
+            let ctrl = (ev.modifiers & (sys::cef_event_flags_t::EVENTFLAG_CONTROL_DOWN.0 as u32)) != 0;
+            let alt = (ev.modifiers & (sys::cef_event_flags_t::EVENTFLAG_ALT_DOWN.0 as u32)) != 0;
+            let shift = (ev.modifiers & (sys::cef_event_flags_t::EVENTFLAG_SHIFT_DOWN.0 as u32)) != 0;
+            let meta = (ev.modifiers & (sys::cef_event_flags_t::EVENTFLAG_COMMAND_DOWN.0 as u32)) != 0;
+
+            // Ctrl+U -> Open current page source in a new tab (`view-source:<url>`)
+            if ctrl && !alt && !shift && !meta && ev.windows_key_code == 0x55 {
+                let page_url = browser
+                    .and_then(|b| b.main_frame())
+                    .map(|f| CefString::from(&f.url()).to_string())
+                    .unwrap_or_default();
+                if is_external_web_url(&page_url) {
+                    let view_source_url = format!("view-source:{page_url}");
+                    emit_cef_ui_event(
+                        "ui",
+                        json!({ "type": "open-url-new-tab", "url": view_source_url }),
+                    );
+                    return 1;
+                }
+            }
+            0
+        }
+    }
+}
+
 wrap_client! {
     struct WeaselTabClient {
         tab_id: String,
@@ -5627,6 +5732,11 @@ wrap_client! {
 
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
             Some(WeaselTabContextMenuHandler::new())
+        }
+
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> {
+            Some(WeaselTabKeyboardHandler::new())
         }
 
         fn load_handler(&self) -> Option<LoadHandler> {

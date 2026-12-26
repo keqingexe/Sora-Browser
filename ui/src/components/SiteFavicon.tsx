@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Globe, Sparkles } from 'lucide-react';
+import { Code2, Globe, Sparkles } from 'lucide-react';
 
 interface SiteFaviconProps {
   url?: string;
@@ -49,12 +49,22 @@ export const SiteFavicon: React.FC<SiteFaviconProps> = ({
   const [failed, setFailed] = useState(false);
 
   const isInternal = Boolean(url && url.startsWith('weasel://'));
-  const host = isInternal ? '' : extractHost(url, hostname);
+  const isViewSource = Boolean(url && url.startsWith('view-source:'));
+  const host = isInternal || isViewSource ? '' : extractHost(url, hostname);
   const canFetch = Boolean(host && host.includes('.') && host !== 'localhost');
 
   useEffect(() => {
     setFailed(false);
   }, [host, faviconUrl]);
+
+  if (isViewSource) {
+    return (
+      <Code2
+        style={{ width: size, height: size }}
+        className={`shrink-0 ${sparkleClassName || (isActive ? 'text-[#C5A059]' : 'text-[#9E9791]')} ${className}`}
+      />
+    );
+  }
 
   if (isInternal) {
     return (
